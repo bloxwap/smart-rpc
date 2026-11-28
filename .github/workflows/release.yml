@@ -131,7 +131,8 @@ jobs:
 
       - name: Publish prepared tarball
         run: |
-          tarballs=(package/*.tgz)
+          # The leading ./ stops npm reading "package/name.tgz" as a GitHub owner/repo shorthand.
+          tarballs=(./package/*.tgz)
           test "${#tarballs[@]}" -eq 1
           npm publish "${tarballs[0]}" --access public --provenance --ignore-scripts
 
