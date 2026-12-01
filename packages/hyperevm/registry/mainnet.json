@@ -1,7 +1,7 @@
 {
   "version": 1,
   "chainId": 999,
-  "updatedAt": "2026-11-27T14:07:34.214Z",
+  "updatedAt": "2026-12-01T06:54:29.326Z",
   "policy": {
     "windowMs": 2419200000,
     "minObservations": 3,
@@ -18,12 +18,28 @@
       "weight": 1,
       "rank": 1,
       "stats": {
-        "observations": 5,
-        "successes": 5,
+        "observations": 6,
+        "successes": 6,
         "uptime": 1,
-        "latencyMs": 177.7,
+        "latencyMs": 225.6,
         "tailMs": 336.9,
-        "medianLag": 1,
+        "medianLag": 1.5,
+        "established": true,
+        "precompileOk": true
+      }
+    },
+    {
+      "url": "https://rpc.hyperliquid.xyz/evm",
+      "eligible": true,
+      "weight": 1,
+      "rank": 2,
+      "stats": {
+        "observations": 6,
+        "successes": 5,
+        "uptime": 0.8333,
+        "latencyMs": 193.3,
+        "tailMs": 283.9,
+        "medianLag": 0,
         "established": true,
         "precompileOk": true
       }
@@ -32,30 +48,14 @@
       "url": "https://rpc.purroofgroup.com",
       "eligible": true,
       "weight": 0.15,
-      "rank": 2,
-      "stats": {
-        "observations": 1,
-        "successes": 1,
-        "uptime": 1,
-        "latencyMs": 393.6,
-        "tailMs": 393.6,
-        "medianLag": 0,
-        "established": false,
-        "precompileOk": true
-      }
-    },
-    {
-      "url": "https://rpc.hyperliquid.xyz/evm",
-      "eligible": true,
-      "weight": 0.15,
       "rank": 3,
       "stats": {
-        "observations": 7,
-        "successes": 5,
-        "uptime": 0.7143,
-        "latencyMs": 186.5,
-        "tailMs": 283.9,
-        "medianLag": 0,
+        "observations": 2,
+        "successes": 2,
+        "uptime": 1,
+        "latencyMs": 426.5,
+        "tailMs": 459.4,
+        "medianLag": 0.5,
         "established": false,
         "precompileOk": true
       }
@@ -66,10 +66,10 @@
       "weight": 1,
       "rank": 4,
       "stats": {
-        "observations": 7,
-        "successes": 7,
+        "observations": 6,
+        "successes": 6,
         "uptime": 1,
-        "latencyMs": 644.6,
+        "latencyMs": 649.3,
         "tailMs": 662.5,
         "medianLag": 0,
         "established": true,
@@ -82,10 +82,10 @@
       "weight": 0.15,
       "rank": 5,
       "stats": {
-        "observations": 7,
+        "observations": 6,
         "successes": 4,
-        "uptime": 0.5714,
-        "latencyMs": 269.6,
+        "uptime": 0.6667,
+        "latencyMs": 273.8,
         "tailMs": 291.8,
         "medianLag": 1,
         "established": false,
@@ -98,12 +98,12 @@
       "weight": 1,
       "rank": 6,
       "stats": {
-        "observations": 7,
-        "successes": 7,
+        "observations": 6,
+        "successes": 6,
         "uptime": 1,
-        "latencyMs": 810.3,
+        "latencyMs": 661.9,
         "tailMs": 3086.7,
-        "medianLag": 8,
+        "medianLag": 5.5,
         "established": true,
         "precompileOk": true
       }
