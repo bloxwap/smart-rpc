@@ -34,7 +34,9 @@
       "esbuild"
     ],
     "overrides": {
-      "esbuild": ">=0.28.1"
+      "esbuild": ">=0.28.1",
+      "cross-spawn": ">=7.1.0",
+      "ws": ">=8.23.0"
     }
   }
 }
