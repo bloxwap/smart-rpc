@@ -12,6 +12,7 @@ export default defineConfig({
       "@smart-rpc/ethereum": new URL("../ethereum/src/index.ts", import.meta.url).pathname,
       "@smart-rpc/hyperevm": new URL("../hyperevm/src/index.ts", import.meta.url).pathname,
       "@smart-rpc/solana": new URL("../solana/src/index.ts", import.meta.url).pathname,
+      "@smart-rpc/tron": new URL("../tron/src/index.ts", import.meta.url).pathname,
     },
   },
 });

@@ -12,6 +12,7 @@ export default defineConfig({
     ethereum: "src/ethereum.ts",
     hyperevm: "src/hyperevm.ts",
     solana: "src/solana.ts",
+    tron: "src/tron.ts",
     bsc: "src/bsc.ts",
     polygon: "src/polygon.ts",
     base: "src/base.ts",

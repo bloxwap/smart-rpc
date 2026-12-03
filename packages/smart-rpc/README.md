@@ -66,4 +66,41 @@ import { MAINNET_REGISTRY, DEVNET_REGISTRY, TESTNET_REGISTRY } from "@bloxwap/sm
 
 An explicit `endpoints` array replaces defaults for the selected network. For `hyperevm()` serving both networks, `endpoints` replaces mainnet and `testnetEndpoints` replaces testnet. For `hyperevm({ chainId: 998 })`, `endpoints` selects testnet endpoints. The official HyperEVM mainnet RPC retains its 1.5 requests/second, burst 3 budget.
 
+## Keyed providers
+
+Pass runtime API keys or client IDs to `createProviders()` to automatically expand keyed endpoints across every supported transport ahead of built-in public defaults. Blank values are ignored, and keys are redacted from events, snapshots, and errors.
+
+```ts
+import { createProviders, createSmartRpc } from "@bloxwap/smart-rpc";
+import { ethereum } from "@bloxwap/smart-rpc/ethereum";
+import { hyperevm } from "@bloxwap/smart-rpc/hyperevm";
+import { solana } from "@bloxwap/smart-rpc/solana";
+
+const providers = createProviders({
+  alchemy: process.env.ALCHEMY_API_KEY,
+  drpc: process.env.DRPC_API_KEY,
+  dwellir: process.env.DWELLIR_API_KEY,
+  thirdweb: process.env.THIRDWEB_CLIENT_ID,
+  onfinality: process.env.ONFINALITY_API_KEY,
+  trongrid: process.env.TRONGRID_API_KEY,
+});
+
+const rpc = createSmartRpc({
+  transports: [ethereum({ providers }), hyperevm({ providers }), solana({ providers })],
+});
+```
+
+| Key option | Provider | Credential | Default budget | Supported networks |
+| --- | --- | --- | --- | --- |
+| `alchemy` | Alchemy | API key | 12 rps / 20 burst | Ethereum, OP Mainnet, BNB Smart Chain, Gnosis, Polygon, Monad, opBNB, HyperEVM (mainnet & testnet), Mantle, Base, Arbitrum One, Celo, Avalanche, Ink, Celo Sepolia, Solana (mainnet & devnet), Tron mainnet |
+| `drpc` | dRPC | API key (`dkey`) | 20 rps / 30 burst | Ethereum, OP Mainnet, Flare, BNB Smart Chain, Gnosis, Polygon, X Layer, opBNB, HyperEVM (mainnet & testnet), Mantle, Base, Arbitrum One, Celo, Etherlink, Avalanche, Ink, Celo Sepolia, Solana (mainnet & devnet), Tron (mainnet, Shasta & Nile) |
+| `dwellir` | Dwellir | API key | 15 rps / 20 burst | Ethereum, OP Mainnet, BNB Smart Chain, Polygon, HyperEVM (mainnet & testnet), Mantle, Base, Arbitrum One, Avalanche, Solana mainnet, Tron mainnet |
+| `thirdweb` | thirdweb | Client ID | 10 rps / 20 burst | Any EVM chain (`eip155:<chainId>`) |
+| `onfinality` | OnFinality | API key | 10 rps / 15 burst | Ethereum, OP Mainnet, BNB Smart Chain, Polygon, HyperEVM mainnet, Base, Arbitrum One, Avalanche |
+| `trongrid` | TronGrid | Pro API key (`TRON-PRO-API-KEY`) | 15 rps / 30 burst | Tron (mainnet, Shasta & Nile) |
+| `definitions` + `keys` | Custom multi-chain | Custom resolver | Configurable | Any custom `ProviderDefinition` registered by name |
+| `custom` | Per-chain URLs | Dedicated URL / headers | Configurable | Any CAIP-2 chain ID (e.g. QuickNode, Chainstack, Helius, or private nodes) |
+
+Each key accepts either a string or an options object (`{ key, weight, weighting, rps, burst, providerBudget, crossChainBudget, headers, chains, scope }`). Set `includePublicDefaults: false` to route exclusively to keyed endpoints on chains they cover.
+
 Provider inventory, restrictions, API-key options, and the repository's `pnpm check:rpcs` verification command are documented in [Public RPCs](https://github.com/bloxwap/smart-rpc/blob/main/apps/docs/content/docs/public-rpcs.md).

@@ -13,6 +13,7 @@
     "@smart-rpc/ethereum",
     "@smart-rpc/hyperevm",
     "@smart-rpc/solana",
+    "@smart-rpc/tron",
     "@smart-rpc/bsc",
     "@smart-rpc/polygon",
     "@smart-rpc/base",

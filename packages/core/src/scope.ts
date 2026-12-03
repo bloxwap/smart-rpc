@@ -28,8 +28,18 @@ export type SolanaRequestCategory =
   | "writes"
   | "meta";
 
-/** Union of EVM and Solana request categories, safe to share across multi-chain providers. */
-export type RequestCategory = EvmRequestCategory | SolanaRequestCategory;
+/** High-level Tron request categories covering both native HTTP API (`/wallet/*`, `/walletsolidity/*`) and `/jsonrpc`. */
+export type TronRequestCategory =
+  | "state"
+  | "gas"
+  | "writes"
+  | "blocks"
+  | "transactions"
+  | "logs"
+  | "meta";
+
+/** Union of EVM, Solana, and Tron request categories, safe to share across multi-chain providers. */
+export type RequestCategory = EvmRequestCategory | SolanaRequestCategory | TronRequestCategory;
 
 export interface RequestScopeConfig {
   /** Allow only methods in these categories (plus `allowMethods` when set). */
@@ -177,11 +187,82 @@ export const SOLANA_CATEGORY_METHODS: Readonly<Record<SolanaRequestCategory, rea
   meta: ["getGenesisHash", "getVersion", "getHealth", "getIdentity", "getClusterNodes", "minimumLedgerSlot"],
 };
 
+/** Tron native HTTP API method memberships (normalized without leading `/`) for each {@link TronRequestCategory}. */
+export const TRON_CATEGORY_METHODS: Readonly<Record<TronRequestCategory, readonly string[]>> = {
+  state: [
+    "wallet/getaccount",
+    "wallet/getaccountresource",
+    "wallet/getaccountnet",
+    "wallet/getaccountbalance",
+    "wallet/getcontract",
+    "wallet/getcontractinfo",
+    "wallet/triggerconstantcontract",
+    "wallet/getassetissuebyid",
+    "wallet/getassetissuebyname",
+    "wallet/getassetissuelist",
+    "wallet/getreward",
+    "wallet/getbrokerage",
+    "walletsolidity/getaccount",
+    "walletsolidity/triggerconstantcontract",
+    "walletsolidity/getreward",
+    "walletsolidity/getbrokerage",
+  ],
+  gas: [
+    "wallet/estimateenergy",
+    "wallet/getenergyprices",
+    "wallet/getbandwidthprices",
+    "wallet/getburn",
+    "walletsolidity/estimateenergy",
+    "walletsolidity/getburn",
+  ],
+  writes: [
+    "wallet/broadcasttransaction",
+    "wallet/broadcasthex",
+    "wallet/createtransaction",
+    "wallet/triggersmartcontract",
+    "wallet/deploycontract",
+    "wallet/freezebalancev2",
+    "wallet/unfreezebalancev2",
+    "wallet/delegateresource",
+    "wallet/undelegateresource",
+    "wallet/withdrawbalance",
+    "wallet/votewitnessaccount",
+    "wallet/createaccount",
+    "wallet/transferasset",
+  ],
+  blocks: [
+    "wallet/getnowblock",
+    "wallet/getblockbynum",
+    "wallet/getblockbyid",
+    "wallet/getblockbylatestnum",
+    "wallet/getblockbylimitnext",
+    "walletsolidity/getnowblock",
+    "walletsolidity/getblockbynum",
+    "walletsolidity/getblockbyid",
+  ],
+  transactions: [
+    "wallet/gettransactionbyid",
+    "wallet/gettransactioninfobyid",
+    "wallet/gettransactioninfobyblocknum",
+    "walletsolidity/gettransactionbyid",
+    "walletsolidity/gettransactioninfobyid",
+    "walletsolidity/gettransactioninfobyblocknum",
+  ],
+  logs: ["eth_getLogs"],
+  meta: [
+    "wallet/getchainparameters",
+    "wallet/getnodeinfo",
+    "wallet/listwitnesses",
+    "wallet/validateaddress",
+  ],
+};
+
 const ALL_CATEGORIES: ReadonlySet<string> = new Set([
   ...Object.keys(EVM_CATEGORY_METHODS),
   "debug",
   "trace",
   ...Object.keys(SOLANA_CATEGORY_METHODS),
+  ...Object.keys(TRON_CATEGORY_METHODS),
 ]);
 
 const EVM_METHOD_TO_CATEGORY: ReadonlyMap<string, EvmRequestCategory> = new Map(
@@ -196,9 +277,20 @@ const SOLANA_METHOD_TO_CATEGORY: ReadonlyMap<string, SolanaRequestCategory> = ne
   ),
 );
 
-/** Classify an EVM or Solana JSON-RPC method into its {@link RequestCategory}, or undefined if unknown. */
-export function categorizeRpcMethod(method: string, protocol: "evm" | "solana"): RequestCategory | undefined {
+const TRON_METHOD_TO_CATEGORY: ReadonlyMap<string, TronRequestCategory> = new Map(
+  Object.entries(TRON_CATEGORY_METHODS).flatMap(([category, methods]) =>
+    methods.map((method) => [method, category as TronRequestCategory] as const),
+  ),
+);
+
+/** Classify an EVM, Solana, or Tron RPC method into its {@link RequestCategory}, or undefined if unknown. */
+export function categorizeRpcMethod(method: string, protocol: "evm" | "solana" | "tron"): RequestCategory | undefined {
   if (protocol === "solana") return SOLANA_METHOD_TO_CATEGORY.get(method);
+  if (protocol === "tron") {
+    const normalized = method.startsWith("/") ? method.slice(1).toLowerCase() : method.toLowerCase();
+    const native = TRON_METHOD_TO_CATEGORY.get(normalized);
+    if (native) return native;
+  }
   const direct = EVM_METHOD_TO_CATEGORY.get(method);
   if (direct) return direct;
   if (method.startsWith("debug_")) return "debug";
@@ -226,7 +318,7 @@ export function validateRequestScope(scope: RequestScope | undefined, label = "s
  */
 export function compileRequestScope(
   scope: RequestScope | undefined,
-  protocol: "evm" | "solana",
+  protocol: "evm" | "solana" | "tron",
   identityMethod?: string,
 ): ((method: string) => boolean) | undefined {
   if (scope === undefined) return undefined;

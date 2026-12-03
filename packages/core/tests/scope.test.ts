@@ -7,6 +7,7 @@ import {
   createPoolScope,
   EVM_CATEGORY_METHODS,
   SOLANA_CATEGORY_METHODS,
+  TRON_CATEGORY_METHODS,
   validateRequestScope,
   type RequestCategory,
 } from "../src/index.js";
@@ -38,6 +39,16 @@ describe("request scoping", () => {
     expect(categorizeRpcMethod("sendTransaction", "solana")).toBe("writes");
     expect(categorizeRpcMethod("getGenesisHash", "solana")).toBe("meta");
     expect(categorizeRpcMethod("unknownSolanaMethod", "solana")).toBeUndefined();
+
+    expect(Object.keys(TRON_CATEGORY_METHODS)).toContain("writes");
+    expect(categorizeRpcMethod("wallet/getaccount", "tron")).toBe("state");
+    expect(categorizeRpcMethod("/wallet/getNowBlock", "tron")).toBe("blocks");
+    expect(categorizeRpcMethod("wallet/broadcasttransaction", "tron")).toBe("writes");
+    expect(categorizeRpcMethod("wallet/estimateenergy", "tron")).toBe("gas");
+    expect(categorizeRpcMethod("walletsolidity/gettransactioninfobyid", "tron")).toBe("transactions");
+    expect(categorizeRpcMethod("eth_getBalance", "tron")).toBe("state");
+    expect(categorizeRpcMethod("eth_getLogs", "tron")).toBe("logs");
+    expect(categorizeRpcMethod("wallet/unknown", "tron")).toBeUndefined();
   });
 
   test("compiles allowlists, denylists, exact method overrides, and identity exemptions", () => {
