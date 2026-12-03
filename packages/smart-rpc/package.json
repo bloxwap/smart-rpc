@@ -22,6 +22,10 @@
       "types": "./dist/solana.d.ts",
       "import": "./dist/solana.js"
     },
+    "./tron": {
+      "types": "./dist/tron.d.ts",
+      "import": "./dist/tron.js"
+    },
     "./ethereum": {
       "types": "./dist/ethereum.d.ts",
       "import": "./dist/ethereum.js"
@@ -125,6 +129,7 @@
     "@smart-rpc/ethereum": "workspace:*",
     "@smart-rpc/hyperevm": "workspace:*",
     "@smart-rpc/solana": "workspace:*",
+    "@smart-rpc/tron": "workspace:*",
     "tsup": "^8.5.0",
     "typescript": "5.9.3",
     "vitest": "^4.1.12",

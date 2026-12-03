@@ -16,6 +16,9 @@
       "@smart-rpc/solana": [
         "../solana/src/index.ts"
       ],
+      "@smart-rpc/tron": [
+        "../tron/src/index.ts"
+      ],
       "@smart-rpc/bsc": [
         "../bsc/src/index.ts"
       ],

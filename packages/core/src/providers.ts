@@ -71,6 +71,8 @@ export interface ProviderResolvedUrl {
   readonly url: string;
   /** Redacted display URL safe for events, snapshots, and errors. */
   readonly publicUrl: string;
+  /** Optional provider authentication headers (e.g. `TRON-PRO-API-KEY`). */
+  readonly headers?: Readonly<Record<string, string>> | undefined;
   readonly unsupportedMethods?: readonly string[] | undefined;
   readonly capabilities?: ProviderEndpointCapabilities | undefined;
 }
@@ -141,6 +143,8 @@ export interface ProvidersOptions {
   readonly thirdweb?: ProviderKeyInput | undefined;
   /** OnFinality API key (expands across supported EVM chains). */
   readonly onfinality?: ProviderKeyInput | undefined;
+  /** TronGrid Pro API key (`TRON-PRO-API-KEY` header; expands across Tron mainnet, Shasta, and Nile). */
+  readonly trongrid?: ProviderKeyInput | undefined;
   /** Additional multi-chain provider definitions to extend the built-in catalog. */
   readonly definitions?: readonly ProviderDefinition[] | undefined;
   /** Keys for additional or overridden providers by definition `name`. */
@@ -206,6 +210,8 @@ const ALCHEMY_SLUGS: Readonly<Record<string, string>> = {
   "eip155:11142220": "celo-sepolia",
   "solana:mainnet": "solana-mainnet",
   "solana:devnet": "solana-devnet",
+  "tron:mainnet": "tron-mainnet",
+  "tron:0x2b6653dc": "tron-mainnet",
 };
 
 const DRPC_SLUGS: Readonly<Record<string, string>> = {
@@ -229,6 +235,12 @@ const DRPC_SLUGS: Readonly<Record<string, string>> = {
   "eip155:11142220": "celo-sepolia",
   "solana:mainnet": "solana",
   "solana:devnet": "solana-devnet",
+  "tron:mainnet": "tron",
+  "tron:0x2b6653dc": "tron",
+  "tron:shasta": "tron-shasta",
+  "tron:0x94a9059e": "tron-shasta",
+  "tron:nile": "tron-nile",
+  "tron:0xcd8690dc": "tron-nile",
 };
 
 const DWELLIR_SLUGS: Readonly<Record<string, string>> = {
@@ -243,6 +255,8 @@ const DWELLIR_SLUGS: Readonly<Record<string, string>> = {
   "eip155:42161": "arbitrum-mainnet",
   "eip155:43114": "avalanche-mainnet",
   "solana:mainnet": "solana-mainnet",
+  "tron:mainnet": "tron-mainnet",
+  "tron:0x2b6653dc": "tron-mainnet",
 };
 
 const ONFINALITY_PATHS: Readonly<Record<string, string>> = {
@@ -254,6 +268,15 @@ const ONFINALITY_PATHS: Readonly<Record<string, string>> = {
   "eip155:8453": "https://base.api.onfinality.io/rpc",
   "eip155:42161": "https://arbitrum.api.onfinality.io/rpc",
   "eip155:43114": "https://avalanche.api.onfinality.io/rpc",
+};
+
+const TRONGRID_PATHS: Readonly<Record<string, string>> = {
+  "tron:mainnet": "https://api.trongrid.io",
+  "tron:0x2b6653dc": "https://api.trongrid.io",
+  "tron:shasta": "https://api.shasta.trongrid.io",
+  "tron:0x94a9059e": "https://api.shasta.trongrid.io",
+  "tron:nile": "https://nile.trongrid.io",
+  "tron:0xcd8690dc": "https://nile.trongrid.io",
 };
 
 /** Built-in multi-chain keyed provider definitions. */
@@ -335,6 +358,20 @@ export const BUILTIN_PROVIDERS: readonly ProviderDefinition[] = [
       };
     },
   },
+  {
+    name: "trongrid",
+    defaultRps: 15,
+    defaultBurst: 30,
+    resolve(chainId, key) {
+      const base = TRONGRID_PATHS[chainId];
+      if (!base) return undefined;
+      return {
+        url: base,
+        publicUrl: base,
+        headers: { "TRON-PRO-API-KEY": key },
+      };
+    },
+  },
 ];
 
 interface ActiveProvider {
@@ -374,6 +411,7 @@ export function createProviders(options: ProvidersOptions = {}): RpcProviders {
     ["dwellir", options.dwellir],
     ["thirdweb", options.thirdweb],
     ["onfinality", options.onfinality],
+    ["trongrid", options.trongrid],
     ...Object.entries(options.keys ?? {}),
   ];
 
@@ -454,7 +492,9 @@ export function createProviders(options: ProvidersOptions = {}): RpcProviders {
         transport: inferEndpointTransport(target.url),
         rps: config.rps ?? definition.defaultRps,
         burst: config.burst ?? (config.rps === undefined ? definition.defaultBurst : undefined),
-        headers: config.headers,
+        headers: target.headers
+          ? { ...target.headers, ...config.headers }
+          : config.headers,
         providerGroup: config.providerBudget ? `provider:${definition.name}` : undefined,
         providerBudget: config.providerBudget,
         crossChainBudget: config.providerBudget ? (config.crossChainBudget ?? true) : undefined,

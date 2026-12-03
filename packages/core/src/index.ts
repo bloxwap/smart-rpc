@@ -189,11 +189,13 @@ export {
   compileRequestScope,
   EVM_CATEGORY_METHODS,
   SOLANA_CATEGORY_METHODS,
+  TRON_CATEGORY_METHODS,
   validateRequestScope,
   type EvmRequestCategory,
   type RequestCategory,
   type RequestScope,
   type SolanaRequestCategory,
+  type TronRequestCategory,
 } from "./scope.js";
 export type { PublicRpcEndpoint } from "./registry.js";
 export {

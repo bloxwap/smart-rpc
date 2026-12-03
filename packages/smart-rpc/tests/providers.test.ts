@@ -35,6 +35,7 @@ import {
   requestLogs as hlRequestLogs,
 } from "../src/hyperevm.js";
 import { DEVNET_GENESIS_HASH, MAINNET_GENESIS_HASH, solana } from "../src/solana.js";
+import { TRON_MAINNET_CHAIN_ID, tron } from "../src/tron.js";
 
 describe("multi-chain createProviders() through @bloxwap/smart-rpc", () => {
   test("one provider bundle scales reads across Ethereum, Base, HyperEVM, and Solana without leaking keys", async () => {
@@ -49,6 +50,10 @@ describe("multi-chain createProviders() through @bloxwap/smart-rpc", () => {
         }
         if (url.includes("base-mainnet")) return Response.json({ jsonrpc: "2.0", id: body.id, result: "0x2105" });
         if (url.includes("hyperliquid-mainnet")) return Response.json({ jsonrpc: "2.0", id: body.id, result: "0x3e7" });
+        if (url.includes("tron-mainnet")) return Response.json({ jsonrpc: "2.0", id: body.id, result: `0x${TRON_MAINNET_CHAIN_ID.toString(16)}` });
+      }
+      if (url.endsWith("/wallet/getnowblock")) {
+        return Response.json({ block_header: { raw_data: { number: 88_545_775 } } });
       }
       if (body.method === "getGenesisHash") {
         return Response.json({ jsonrpc: "2.0", id: body.id, result: MAINNET_GENESIS_HASH });
@@ -67,8 +72,9 @@ describe("multi-chain createProviders() through @bloxwap/smart-rpc", () => {
     const baseTransport = base(opts);
     const hlTransport = hyperevm({ ...opts, chainId: 999 });
     const solTransport = solana(opts);
+    const tronTransport = tron(opts);
     const rpc = createSmartRpc({
-      transports: [ethTransport, baseTransport, hlTransport, solTransport],
+      transports: [ethTransport, baseTransport, hlTransport, solTransport, tronTransport],
     });
 
     try {
@@ -76,8 +82,11 @@ describe("multi-chain createProviders() through @bloxwap/smart-rpc", () => {
       await expect(rpc.request({ chainId: "eip155:8453", method: "eth_blockNumber" })).resolves.toBe("0x123");
       await expect(rpc.request({ chainId: "eip155:999", method: "eth_blockNumber" })).resolves.toBe("0x123");
       await expect(rpc.request({ chainId: "solana:mainnet", method: "getSlot" })).resolves.toBe(12345);
+      await expect(rpc.request({ chainId: "tron:mainnet", method: "wallet/getnowblock" })).resolves.toEqual({
+        block_header: { raw_data: { number: 88_545_775 } },
+      });
 
-      // Dwellir had weight 3 (higher than Alchemy/thirdweb at 2), so it served all four chains first.
+      // Dwellir had weight 3 (higher than Alchemy/thirdweb at 2), so it served all five chains first.
       expect(seenUrls).toEqual([
         "https://api-ethereum-mainnet.n.dwellir.com/multi-secret-dw",
         "https://api-ethereum-mainnet.n.dwellir.com/multi-secret-dw",
@@ -87,9 +96,11 @@ describe("multi-chain createProviders() through @bloxwap/smart-rpc", () => {
         "https://api-hyperliquid-mainnet-evm.n.dwellir.com/multi-secret-dw",
         "https://api-solana-mainnet.n.dwellir.com/multi-secret-dw",
         "https://api-solana-mainnet.n.dwellir.com/multi-secret-dw",
+        "https://api-tron-mainnet.n.dwellir.com/multi-secret-dw/jsonrpc",
+        "https://api-tron-mainnet.n.dwellir.com/multi-secret-dw/wallet/getnowblock",
       ]);
 
-      for (const transport of [ethTransport, baseTransport, hlTransport, solTransport]) {
+      for (const transport of [ethTransport, baseTransport, hlTransport, solTransport, tronTransport]) {
         const serialized = JSON.stringify(transport.snapshot());
         expect(serialized).not.toContain("multi-secret-alc");
         expect(serialized).not.toContain("multi-secret-dw");
@@ -104,6 +115,7 @@ describe("multi-chain createProviders() through @bloxwap/smart-rpc", () => {
       expect(baseTransport.priority()).toBe("high");
       expect(hlTransport.priority()).toBe("high");
       expect(solTransport.priority()).toBe("high");
+      expect(tronTransport.priority()).toBe("high");
     } finally {
       rpc.close();
     }

@@ -26,7 +26,7 @@ describe("createProviders", () => {
       onfinality: "onf-secret-5",
     });
 
-    expect(BUILTIN_PROVIDERS.map((p) => p.name)).toEqual(["alchemy", "drpc", "dwellir", "thirdweb", "onfinality"]);
+    expect(BUILTIN_PROVIDERS.map((p) => p.name)).toEqual(["alchemy", "drpc", "dwellir", "thirdweb", "onfinality", "trongrid"]);
     expect(providers.configuredProviders).toEqual(["alchemy", "drpc", "dwellir", "thirdweb", "onfinality"]);
     expect(providers.supports("eip155:999")).toBe(true);
     expect(providers.supports("solana:mainnet")).toBe(true);
@@ -130,6 +130,22 @@ describe("createProviders", () => {
 
     // Dwellir was restricted via chains allowlist to eip155:999, so Ethereum gets only Alchemy.
     expect(providers.endpointsFor("eip155:1").map((e) => e.provider)).toEqual(["alchemy"]);
+
+    // TronGrid expands across mainnet, shasta, and nile with TRON-PRO-API-KEY header and merges custom headers.
+    const tronProviders = createProviders({
+      trongrid: { key: "tg-secret", headers: { "x-extra": "1" } },
+      alchemy: "alc-tron",
+      dwellir: "dw-tron",
+      drpc: "drpc-tron",
+    });
+    expect(tronProviders.endpointsFor("tron:mainnet").find((e) => e.provider === "trongrid")).toMatchObject({
+      url: "https://api.trongrid.io",
+      publicUrl: "https://api.trongrid.io",
+      headers: { "TRON-PRO-API-KEY": "tg-secret", "x-extra": "1" },
+    });
+    expect(tronProviders.endpointsFor("tron:shasta").map((e) => e.provider)).toEqual(["drpc", "trongrid"]);
+    expect(tronProviders.endpointsFor("tron:nile").map((e) => e.provider)).toEqual(["drpc", "trongrid"]);
+    expect(tronProviders.endpointsFor("eip155:1").some((e) => e.provider === "trongrid")).toBe(false);
   });
 
   test("supports registering additional custom multi-chain provider definitions", () => {
