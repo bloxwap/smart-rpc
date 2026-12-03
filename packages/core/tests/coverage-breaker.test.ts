@@ -52,7 +52,12 @@ describe("retryAfterMs edges", () => {
   const withHeader = (value: unknown): object => ({ headers: { get: (): unknown => value } });
 
   test("headers whose get is not a function are skipped, and the cause is read instead", () => {
+    expect(retryAfterMs({ headers: null })).toBe(0);
+    expect(retryAfterMs({ headers: "raw" })).toBe(0);
+    expect(retryAfterMs({ headers: {} })).toBe(0);
     expect(retryAfterMs({ headers: { get: "retry-after" } })).toBe(0);
+    expect(retryAfterMs({ headers: { get: (): unknown => null } })).toBe(0);
+    expect(retryAfterMs({ headers: { get: (): unknown => 5 }, cause: withHeader("2") })).toBe(2_000);
     expect(retryAfterMs({ headers: { get: 5 }, cause: withHeader("3") })).toBe(3_000);
   });
 

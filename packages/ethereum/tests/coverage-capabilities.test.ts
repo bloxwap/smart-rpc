@@ -32,6 +32,14 @@ describe("block selectors", () => {
     // An object naming neither field carries nothing to refuse.
     expect(supportsEvmRequest(pruned, { method: "eth_call", params: [{}, {}] })).toBe(true);
   });
+
+  test("subscriptions: false refuses eth_subscribe and eth_unsubscribe without blocking other methods", () => {
+    expect(supportsEvmRequest({ subscriptions: false }, { method: "eth_subscribe", params: ["newHeads"] })).toBe(false);
+    expect(supportsEvmRequest({ subscriptions: false }, { method: "eth_unsubscribe", params: ["0x1"] })).toBe(false);
+    expect(supportsEvmRequest({ subscriptions: false }, { method: "eth_blockNumber" })).toBe(true);
+    expect(supportsEvmRequest({ subscriptions: true }, { method: "eth_subscribe", params: ["newHeads"] })).toBe(true);
+    expect(supportsEvmRequest({ subscriptions: true }, { method: "eth_unsubscribe", params: ["0x1"] })).toBe(true);
+  });
 });
 
 describe("eth_getLogs filters", () => {

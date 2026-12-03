@@ -77,4 +77,18 @@ describe("scoreboard edges", () => {
     for (let inflight = 0; inflight < 5; inflight += 1) scoreboard.begin("c", 10_000);
     expect(scoreboard.pick("eth_call", new Set(), "p2c", () => 1)?.id).toBe("a");
   });
+
+  test("head history trims to the newest 16 samples within staleMs", () => {
+    const { clock, scoreboard } = board(["a", "b"]);
+    for (let i = 1; i <= 20; i += 1) {
+      clock.now = i * 100;
+      scoreboard.noteHead("a", 100 + i);
+    }
+    const latest = scoreboard.noteHead("b", 120);
+    expect(latest).toEqual({ best: 120, lag: 0, trusted: true });
+    expect(scoreboard.heads(30_000)).toEqual([
+      { id: "a", head: 120, ageMs: 0, trusted: true },
+      { id: "b", head: 120, ageMs: 0, trusted: true },
+    ]);
+  });
 });

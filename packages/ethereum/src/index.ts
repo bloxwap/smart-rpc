@@ -17,3 +17,11 @@ export {
 } from "./viem.js";
 export { supportsEvmRequest, type EthereumEndpointCapabilities, type EvmBlockTag } from "./capabilities.js";
 export { requestLogs, type LogRangeOptions } from "./logs.js";
+export {
+  createWebSocketPool,
+  type WebSocketPool,
+  type WebSocketPoolEndpoint,
+  type WebSocketPoolEvent,
+  type WebSocketPoolHead,
+  type WebSocketPoolOptions,
+} from "./ws-pool.js";

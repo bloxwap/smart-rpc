@@ -31,8 +31,14 @@ export const DEFAULT_CACHE_REFRESH_INTERVAL_MS = 1_000;
 /** Keys refreshed in the background. */
 export const DEFAULT_CACHE_HOT_KEYS = 64;
 
+/** Reads of a key before it enters the hot set for background refresh. */
+export const DEFAULT_CACHE_HOT_MIN_READS = 1;
+
 /** A key not read for this long is no longer refreshed. */
 export const DEFAULT_CACHE_HOT_IDLE_MS = 30_000;
+
+/** Maximum background refreshes launched in one refresh round. */
+export const DEFAULT_CACHE_MAX_REFRESHES_PER_TICK = 64;
 
 /** Entries kept, least recently used first out. */
 export const DEFAULT_CACHE_MAX_ENTRIES = 1_000;
@@ -48,6 +54,8 @@ export interface CacheOptions {
   maxStaleBlocks?: number | undefined;
   /** Milliseconds a cached fresh answer may be served. Default: 2000. */
   maxAgeMs?: number | undefined;
+  /** Milliseconds a cached timed answer (such as a precompile call) may be served. `0` disables caching timed calls. Default: `maxAgeMs`. */
+  timedMaxAgeMs?: number | undefined;
   /**
    * Milliseconds between head ticks while keys are hot. `false` disables ticks; observed heads still refresh keys.
    * Default: 1000.
@@ -55,8 +63,12 @@ export interface CacheOptions {
   refreshInterval?: number | false | undefined;
   /** Keys kept hot, least recently read first out. Default: 64. */
   hotKeys?: number | undefined;
+  /** Reads of a key required before it enters the hot set for background refresh. Default: 1. */
+  hotMinReads?: number | undefined;
   /** A key not read for this many milliseconds stops being refreshed. Default: 30000. */
   hotIdleMs?: number | undefined;
+  /** Maximum background refreshes launched in a single refresh round. Default: 64. */
+  maxRefreshesPerTick?: number | undefined;
   /** Entries kept. Default: 1000. */
   maxEntries?: number | undefined;
   /** Approximate bytes kept. Default: 8 MiB. */
@@ -76,9 +88,12 @@ export interface CacheConfig {
   enabled: boolean;
   maxStaleBlocks: number;
   maxAgeMs: number;
+  timedMaxAgeMs: number;
   refreshInterval: number | false;
   hotKeys: number;
+  hotMinReads: number;
   hotIdleMs: number;
+  maxRefreshesPerTick: number;
   maxEntries: number;
   maxBytes: number;
   logsWindow: number;
@@ -128,27 +143,33 @@ export interface CachePolicy {
 
 export function resolveCache(value: boolean | CacheOptions | undefined): CacheConfig {
   const options = typeof value === "object" ? value : {};
+  const maxAgeMs = options.maxAgeMs ?? DEFAULT_CACHE_MAX_AGE_MS;
   const config: CacheConfig = {
     enabled: value !== false,
     maxStaleBlocks: options.maxStaleBlocks ?? DEFAULT_CACHE_MAX_STALE_BLOCKS,
-    maxAgeMs: options.maxAgeMs ?? DEFAULT_CACHE_MAX_AGE_MS,
+    maxAgeMs,
+    timedMaxAgeMs: options.timedMaxAgeMs ?? maxAgeMs,
     refreshInterval:
       options.refreshInterval === undefined ? DEFAULT_CACHE_REFRESH_INTERVAL_MS : options.refreshInterval,
     hotKeys: options.hotKeys ?? DEFAULT_CACHE_HOT_KEYS,
+    hotMinReads: options.hotMinReads ?? DEFAULT_CACHE_HOT_MIN_READS,
     hotIdleMs: options.hotIdleMs ?? DEFAULT_CACHE_HOT_IDLE_MS,
+    maxRefreshesPerTick: options.maxRefreshesPerTick ?? DEFAULT_CACHE_MAX_REFRESHES_PER_TICK,
     maxEntries: options.maxEntries ?? DEFAULT_CACHE_MAX_ENTRIES,
     maxBytes: options.maxBytes ?? DEFAULT_CACHE_MAX_BYTES,
     logsWindow: options.logsWindow ?? DEFAULT_CACHE_LOGS_WINDOW,
     copyResults: options.copyResults ?? true,
     immutableParams: options.immutableParams ?? false,
   };
-  for (const name of ["maxStaleBlocks", "maxAgeMs", "hotKeys", "hotIdleMs", "maxEntries", "maxBytes"] as const) {
+  for (const name of ["maxStaleBlocks", "maxAgeMs", "timedMaxAgeMs", "hotKeys", "hotIdleMs", "maxEntries", "maxBytes"] as const) {
     if (!Number.isFinite(config[name]) || config[name] < 0) {
       throw new Error(`smart-rpc cache.${name} must be a finite number, 0 or more, got ${String(config[name])}.`);
     }
   }
-  if (!Number.isInteger(config.logsWindow) || config.logsWindow < 1) {
-    throw new Error(`smart-rpc cache.logsWindow must be a positive integer, got ${String(config.logsWindow)}.`);
+  for (const name of ["logsWindow", "hotMinReads", "maxRefreshesPerTick"] as const) {
+    if (!Number.isInteger(config[name]) || config[name] < 1) {
+      throw new Error(`smart-rpc cache.${name} must be a positive integer, got ${String(config[name])}.`);
+    }
   }
   if (config.refreshInterval !== false && !(Number.isFinite(config.refreshInterval) && config.refreshInterval > 0)) {
     throw new Error(
@@ -184,6 +205,7 @@ interface Stored {
   kind: "latest" | "timed" | "number" | "immutable";
   result: unknown;
   at: number;
+  wallAt: number;
   block: number | undefined;
   /** True only when a pin or the result itself proves `block` is the execution height. */
   exact?: boolean | undefined;
@@ -245,6 +267,7 @@ export class ReadCache {
   /** A consecutive hit is already newest; avoid rebuilding the Map's insertion order. */
   #newestKey: string | undefined;
   readonly #hot = new Map<string, HotKey>();
+  readonly #reads = new Map<string, number>();
   readonly #plans = new WeakMap<object, Map<string, CachePlan | null>>();
   readonly #logIndex: LogIndex;
   #bytes = 0;
@@ -254,7 +277,9 @@ export class ReadCache {
   #generation = 0;
   #servedHead = -1;
   #timer: ReturnType<typeof setTimeout> | undefined;
+  #armedAt = 0;
   #dueAt = 0;
+  #warm = false;
   #roundQueued = false;
   #closed = false;
 
@@ -274,6 +299,7 @@ export class ReadCache {
   invalidate(): void {
     this.#generation += 1;
     this.#entries.clear();
+    this.#reads.clear();
     this.#newestKey = undefined;
     this.#logIndex.invalidate();
     this.#bytes = 0;
@@ -300,34 +326,56 @@ export class ReadCache {
     return toHexQuantity(this.#servedHead);
   }
 
+  /** A pool may pass its live head reader to capture a request-time fallback only when needed. */
   lookup(
     method: string,
     params: unknown,
     idempotent: boolean,
-    context?: CacheLookupContext,
+    context?: CacheLookupContext | CacheSource["head"],
   ): CacheHit | CacheMiss | undefined {
     if (!idempotent || this.#closed) return undefined;
     const plan = this.#plan(method, params);
     if (!plan) return undefined;
-    const now = this.#source?.now() ?? context?.now ?? Date.now();
-    const log = plan.kind === "logs" ? this.#lookupLogs(plan, now, context) : undefined;
+    const supplied = typeof context === "object" ? context : undefined;
+    const now = this.#source?.now() ?? supplied?.now ?? Date.now();
+    // The pool supplies its head reader lazily. A miss retains the request-time
+    // observation for its fill, even when that observation is undefined.
+    let observedHead: CacheLookupContext["head"] | null = null;
+    const requestHead = (): CacheLookupContext["head"] => {
+      if (typeof context !== "function") return supplied?.head;
+      if (observedHead === null) observedHead = context(method);
+      return observedHead;
+    };
+    const lookupHead = (): CacheLookupContext["head"] => {
+      const headMethod = plan.kind === "logs" ? "eth_getLogs" : plan.method;
+      if (typeof context === "function" && headMethod === method) return requestHead();
+      return this.#source?.head(headMethod) ?? requestHead();
+    };
+    const log = plan.kind === "logs" ? this.#lookupLogs(plan, now, lookupHead()?.block) : undefined;
     const hit = log?.hit
       ? { result: log.result, stale: log.stale }
       : plan.kind === "logs"
         ? undefined
-        : this.#serve(plan, now, context);
-    const hot = this.#source && (plan.kind === "latest" || plan.kind === "timed" || plan.kind === "logs")
-      ? this.#watch(plan, now)
-      : undefined;
+        : this.#serve(plan, now, lookupHead);
+    const source = this.#source;
+    if (source) {
+      const hot =
+        plan.kind === "latest" || plan.kind === "logs" || (plan.kind === "timed" && this.#config.timedMaxAgeMs > 0)
+          ? this.#watch(plan, now)
+          : undefined;
+      if (hot) {
+        hot.pending = !hit;
+        this.touch();
+      }
+    }
     if (hit) {
-      if (hot) hot.pending = false;
       this.#hits += 1;
       // LogIndex already applies this cache's copyResults policy when selecting logs.
       return { hit: true, result: log?.hit ? hit.result : this.#copy(hit.result), stale: hit.stale };
     }
-    if (hot) hot.pending = true;
     this.#misses += 1;
     const generation = this.#generation;
+    const fillContext = typeof context === "function" && plan.kind !== "logs" ? { now, head: requestHead() } : supplied;
     const miss: CacheMiss = {
       hit: false,
       fill: (result: unknown, block: number | undefined): void => {
@@ -335,7 +383,7 @@ export class ReadCache {
         if (plan.kind === "logs") {
           if (log && !log.hit) this.#fillLog(plan, log.fetch, result, block, now);
         } else {
-          this.#fill(plan, result, block, context);
+          this.#fill(plan, result, block, fillContext);
         }
       },
     };
@@ -346,8 +394,11 @@ export class ReadCache {
   /** Re-arm a tick timer a Worker runtime dropped with the invocation that set it. */
   touch(): void {
     if (this.#hot.size === 0 || this.#closed) return;
+    /* v8 ignore next -- @preserve hot keys are only added when a source exists */
+    if (!this.#source) return;
+    if (!this.#warm && this.#source.head(this.#source.probeMethod) === undefined) return;
     if (this.#timer !== undefined && Date.now() < this.#dueAt) return;
-    this.#arm();
+    this.#arm(this.#source);
   }
 
   /** A head moved. Refresh hot keys behind it once the current task yields. */
@@ -363,6 +414,7 @@ export class ReadCache {
   /** Stop ticks. Existing entries remain for calls already in flight, but new fills are ignored. */
   close(): void {
     this.#closed = true;
+    this.#reads.clear();
     if (this.#timer !== undefined) clearTimeout(this.#timer);
     this.#timer = undefined;
   }
@@ -391,10 +443,10 @@ export class ReadCache {
     return plan;
   }
 
-  #lookupLogs(plan: CachePlan, now: number, context: CacheLookupContext | undefined) {
+  #lookupLogs(plan: CachePlan, now: number, head: number | undefined) {
     if (!plan.log) return undefined;
     return this.#logIndex.lookup(plan.log, {
-      head: this.#head("eth_getLogs", context)?.block,
+      head,
       now,
       maxStaleBlocks: this.#config.maxStaleBlocks,
       maxAgeMs: this.#config.maxAgeMs,
@@ -442,8 +494,12 @@ export class ReadCache {
 
   #storeLogFetch(plan: CachePlan, fetch: LogIndexFetch, result: unknown, now: number): boolean {
     if (this.#closed || !fetch.fill(result, this.#source?.now() ?? now)) return false;
+    this.#warm = true;
     const hot = this.#hot.get(plan.key);
-    if (hot) hot.pending = false;
+    if (hot) {
+      hot.pending = false;
+      this.touch();
+    }
     this.#accountLogs();
     return true;
   }
@@ -467,11 +523,12 @@ export class ReadCache {
   #serve(
     plan: CachePlan,
     now: number,
-    context: CacheLookupContext | undefined,
+    head: () => CacheLookupContext["head"],
   ): { result: unknown; stale: number | null } | undefined {
     if (plan.kind === "timed") {
+      if (this.#config.timedMaxAgeMs === 0) return undefined;
       const entry = this.#value(plan.key, "timed");
-      if (!entry || now - entry.at > this.#config.maxAgeMs) return undefined;
+      if (!entry || now - entry.at > this.#config.timedMaxAgeMs) return undefined;
       return { result: entry.result, stale: null };
     }
     if (plan.kind === "immutable") {
@@ -484,7 +541,7 @@ export class ReadCache {
       if (latest?.block === plan.block && latest.exact === true) {
         return plan.immutable
           ? { result: latest.result, stale: 0 }
-          : this.#fresh(latest, now, this.#head(plan.method, context));
+          : this.#fresh(latest, now, head());
       }
       const entry = this.#entries.get(plan.exact);
       if (entry?.kind === "immutable") {
@@ -493,10 +550,10 @@ export class ReadCache {
       }
       if (entry?.kind !== "number") return undefined;
       this.#value(plan.exact, "number");
-      return this.#fresh(entry, now, this.#head(plan.method, context));
+      return this.#fresh(entry, now, head());
     }
     const entry = this.#value(plan.key, "latest");
-    return entry ? this.#fresh(entry, now, this.#head(plan.method, context)) : undefined;
+    return entry ? this.#fresh(entry, now, head()) : undefined;
   }
 
   #fresh(
@@ -525,6 +582,7 @@ export class ReadCache {
     const now = this.#source?.now() ?? context?.now ?? Date.now();
     const stored = this.#store(result);
     if (plan.kind === "timed") {
+      if (this.#config.timedMaxAgeMs === 0) return;
       this.#set(plan.key, {
         kind: "timed",
         result: stored.result,
@@ -570,29 +628,39 @@ export class ReadCache {
   }
 
   #watch(plan: CachePlan, now: number): HotKey | undefined {
-    if (this.#config.maxEntries === 0 || this.#config.maxBytes === 0) return undefined;
+    if (this.#config.hotKeys === 0 || this.#config.maxEntries === 0 || this.#config.maxBytes === 0) return undefined;
     const existing = this.#hot.get(plan.key);
     if (existing) {
       this.#hot.delete(plan.key);
       existing.lastReadAt = now;
       existing.plan = plan;
       this.#hot.set(plan.key, existing);
-    } else {
-      this.#hot.set(plan.key, { plan, lastReadAt: now, refreshing: false, pending: false });
-      while (this.#hot.size > this.#config.hotKeys) {
-        const oldest = this.#hot.keys().next().value;
-        /* v8 ignore next -- @preserve the loop only runs while the map is over capacity */
-        if (oldest === undefined) break;
-        this.#hot.delete(oldest);
-      }
+      return existing;
     }
-    this.touch();
-    return this.#hot.get(plan.key);
+    if (this.#config.hotMinReads > 1) {
+      const reads = (this.#reads.get(plan.key) ?? 0) + 1;
+      if (reads < this.#config.hotMinReads) {
+        this.#reads.delete(plan.key);
+        this.#reads.set(plan.key, reads);
+        if (this.#reads.size > this.#config.maxEntries) {
+          this.#reads.delete(this.#reads.keys().next().value as string);
+        }
+        return undefined;
+      }
+      this.#reads.delete(plan.key);
+    }
+    const entry: HotKey = { plan, lastReadAt: now, refreshing: false, pending: false };
+    this.#hot.set(plan.key, entry);
+    if (this.#hot.size > this.#config.hotKeys) {
+      this.#hot.delete(this.#hot.keys().next().value as string);
+    }
+    return entry;
   }
 
-  #arm(): void {
-    if (this.#config.refreshInterval === false || this.#closed) return;
+  #arm(source: CacheSource): void {
+    if (this.#config.refreshInterval === false) return;
     if (this.#timer !== undefined) clearTimeout(this.#timer);
+    this.#armedAt = source.now();
     this.#dueAt = Date.now() + this.#config.refreshInterval;
     this.#timer = setTimeout(() => {
       this.#timer = undefined;
@@ -603,14 +671,21 @@ export class ReadCache {
 
   async #tick(): Promise<void> {
     const source = this.#source;
-    /* v8 ignore next -- @preserve the timer is only armed when a source exists */
-    if (!source) return;
+    const interval = this.#config.refreshInterval;
+    /* v8 ignore next -- @preserve the timer is only armed when a source and interval exist */
+    if (!source || interval === false) return;
     this.#expireHot(source.now());
     if (this.#hot.size === 0 || this.#closed) return;
-    this.#arm();
+    const armedAt = this.#armedAt;
+    this.#arm(source);
     if (!source.active()) return;
     this.#round(true);
-    if (source.ready(source.probeMethod)) await source.probe();
+    if (source.ready(source.probeMethod)) {
+      const head = source.head(source.probeMethod);
+      if (!head || head.ageMs >= interval || (head.ageMs === 0 && source.now() === armedAt)) {
+        await source.probe();
+      }
+    }
   }
 
   #round(tick: boolean): void {
@@ -618,12 +693,15 @@ export class ReadCache {
     if (!source || this.#closed) return;
     this.#expireHot(source.now());
     if (!source.active()) return;
+    let started = 0;
     for (const hot of [...this.#hot.values()]) {
+      if (started >= this.#config.maxRefreshesPerTick) break;
       if (hot.refreshing || hot.pending) continue;
       if (hot.plan.kind === "logs") {
         if (hot.plan.log?.to !== "latest" || !source.ready(hot.plan.method)) continue;
-        const pending = this.#lookupLogs(hot.plan, source.now(), undefined);
+        const pending = this.#lookupLogs(hot.plan, source.now(), source.head("eth_getLogs")?.block);
         if (!pending || pending.hit) continue;
+        started += 1;
         hot.refreshing = true;
         void this.#readLog(hot.plan, pending.fetch).finally(() => {
           hot.refreshing = false;
@@ -632,6 +710,7 @@ export class ReadCache {
       }
       const params = this.#stale(hot.plan, tick);
       if (params === undefined || !source.ready(hot.plan.method)) continue;
+      started += 1;
       hot.refreshing = true;
       void this.#read(hot.plan.method, params).finally(() => {
         hot.refreshing = false;
@@ -649,13 +728,21 @@ export class ReadCache {
     const source = this.#source;
     /* v8 ignore next -- @preserve the caller returns first when there is no source */
     if (!source) return undefined;
-    if (plan.kind === "timed") return tick ? plan.params : undefined;
+    const interval = this.#config.refreshInterval === false ? 0 : this.#config.refreshInterval;
+    if (plan.kind === "timed") {
+      if (!tick) return undefined;
+      const entry = this.#value(plan.key, "timed");
+      if (entry) {
+        const age = Math.max(source.now() - entry.at, Date.now() - entry.wallAt);
+        if (age + interval < this.#config.timedMaxAgeMs) return undefined;
+      }
+      return plan.params;
+    }
     /* v8 ignore next -- @preserve logs and timed plans are handled before this call */
     if (plan.kind !== "latest") return undefined;
     const head = source.head(plan.method)?.block;
     const entry = this.#value(plan.key, "latest");
     if (head === undefined) return undefined;
-    const interval = this.#config.refreshInterval === false ? 0 : this.#config.refreshInterval;
     if (entry?.block !== undefined && entry.block >= head && source.now() - entry.at + interval <= this.#config.maxAgeMs) {
       return undefined;
     }
@@ -715,15 +802,19 @@ export class ReadCache {
     return entry;
   }
 
-  #set(key: string, entry: Stored): void {
+  #set(key: string, entry: Omit<Stored, "wallAt">): void {
+    this.#warm = true;
     const hot = this.#hot.get(key);
-    if (hot) hot.pending = false;
+    if (hot) {
+      hot.pending = false;
+      this.touch();
+    }
     const previous = this.#entries.get(key);
     if (previous) {
       this.#bytes -= previous.bytes;
       this.#entries.delete(key);
     }
-    this.#entries.set(key, entry);
+    this.#entries.set(key, { ...entry, wallAt: Date.now() });
     this.#newestKey = key;
     this.#bytes += entry.bytes;
     for (const [oldest, old] of this.#entries) {
@@ -761,12 +852,14 @@ const BLOCK_SLOTS: ReadonlyMap<string, BlockSlot> = new Map([
   ["eth_getStorageAt", { index: 2, implied: true, latest: true, state: true }],
   ["eth_getTransactionCount", { index: 1, implied: true, latest: false, state: true }],
   ["eth_getBlockByNumber", { index: 0, implied: false, latest: true, state: false }],
+  ["eth_getSystemTxsByBlockNumber", { index: 0, implied: false, latest: true, state: false }],
   ["eth_getBlockTransactionCountByNumber", { index: 0, implied: false, latest: false, state: false }],
   ["eth_getTransactionByBlockNumberAndIndex", { index: 0, implied: false, latest: false, state: false }],
 ]);
 
 const BY_HASH: ReadonlySet<string> = new Set([
   "eth_getBlockByHash",
+  "eth_getSystemTxsByBlockHash",
   "eth_getTransactionByHash",
   "eth_getTransactionReceipt",
   "eth_getBlockTransactionCountByHash",
@@ -782,6 +875,7 @@ const INCLUSION: ReadonlySet<string> = new Set([
 
 const ALWAYS_IMMUTABLE: ReadonlySet<string> = new Set([
   "eth_getBlockByHash",
+  "eth_getSystemTxsByBlockHash",
   "eth_getBlockTransactionCountByHash",
   "eth_getTransactionByBlockHashAndIndex",
 ]);

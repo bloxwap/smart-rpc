@@ -1,3 +1,5 @@
+import { isPrecompileCall } from "@smart-rpc/core";
+
 /** Endpoint facts. Omitted values are unknown, never a promise of provider support. */
 export type EvmBlockTag = "latest" | "pending" | "safe" | "finalized" | "earliest";
 
@@ -10,6 +12,8 @@ export interface EthereumEndpointCapabilities {
   subscriptions?: boolean | undefined;
   /** Whether latest state may be rewritten to a numeric block. */
   pinning?: boolean | undefined;
+  /** False when this endpoint cannot execute chain-specific read precompiles such as HyperCore 0x...0800-0x...08ff. */
+  precompiles?: boolean | undefined;
   /** HTTP batching remains opt-in through the transport's batch option. */
   batch?: boolean | undefined;
   maxBatchSize?: number | undefined;
@@ -31,6 +35,7 @@ const STATE_SLOTS: Readonly<Record<string, number>> = {
 
 const BLOCK_SLOTS: Readonly<Record<string, number>> = {
   eth_getBlockByNumber: 0,
+  eth_getSystemTxsByBlockNumber: 0,
   eth_getBlockTransactionCountByNumber: 0,
   eth_getUncleCountByBlockNumber: 0,
   eth_getTransactionByBlockNumberAndIndex: 0,
@@ -53,6 +58,7 @@ export function supportsEvmRequest(
   if (capabilities.trace === false && method.startsWith("trace_")) return false;
   if (capabilities.subscriptions === false && (method === "eth_subscribe" || method === "eth_unsubscribe")) return false;
   const params = Array.isArray(request.params) ? request.params : [];
+  if (capabilities.precompiles === false && method === "eth_call" && isPrecompileCall(params[0])) return false;
   const stateSlot = STATE_SLOTS[method];
   const blockSlot = stateSlot ?? BLOCK_SLOTS[method];
   if (blockSlot !== undefined) {

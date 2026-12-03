@@ -4,6 +4,7 @@
  * @module
  */
 
+import type { EndpointTier, EndpointTransport, RpcPriority } from "./priority.js";
 import type { MethodStat } from "./score.js";
 
 /** A listener receives one of these for every routing decision it asked to see. */
@@ -107,6 +108,12 @@ export type RpcEvent =
       method: string;
       outcome: "hit" | "miss" | "refresh";
       stale: number | null;
+    }
+  | {
+      /** Runtime connector priority changed. */
+      type: "priority";
+      previous: RpcPriority;
+      priority: RpcPriority;
     };
 
 /** One endpoint as the pool currently scores it. */
@@ -114,6 +121,8 @@ export interface EndpointSnapshot {
   id: string;
   url: string;
   weight: number;
+  tier: EndpointTier;
+  transport: EndpointTransport;
   quarantined: boolean;
   ejected: boolean;
   inflight: number;

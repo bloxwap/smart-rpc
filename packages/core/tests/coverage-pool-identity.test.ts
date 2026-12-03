@@ -90,10 +90,10 @@ describe("chain identity", () => {
     client.close();
   });
 
-  test("probes re-check a verified endpoint once the probe interval has passed", async () => {
+  test("probes re-check a verified endpoint once identityRefreshMs has passed", async () => {
     let clock = 0;
     const a = node("a", (method) => (method === "eth_chainId" ? "0x1" : "0x10"));
-    const client = pool([a.config], { verifyIdentity: true, now: () => clock });
+    const client = pool([a.config], { verifyIdentity: true, identityRefreshMs: 4_000, now: () => clock });
     await client.probe();
     expect(a.calls).toEqual(["eth_chainId", "eth_blockNumber"]);
     clock = 3_999;
@@ -147,7 +147,7 @@ describe("chain identity", () => {
       throw new Error("identity unreachable");
     });
     const log = recorder();
-    const client = pool([a.config], { verifyIdentity: true, now: () => clock, onEvent: log.onEvent });
+    const client = pool([a.config], { verifyIdentity: true, identityRefreshMs: 4_000, now: () => clock, onEvent: log.onEvent });
     await client.probe();
 
     clock = 4_000;
@@ -267,7 +267,7 @@ describe("background probes and request budgets", () => {
     vi.useFakeTimers();
     vi.setSystemTime(0);
     const a = node("a", (method) => (method === "eth_chainId" ? "0x1" : "0x10"), { budget: { rps: 0.001, burst } });
-    const client = pool([a.config], { verifyIdentity: true, headLag: true, now: () => Date.now() });
+    const client = pool([a.config], { verifyIdentity: true, identityRefreshMs: 4_000, headLag: true, now: () => Date.now() });
     await client.request(read);
     expect(a.calls).toEqual(["eth_chainId", "eth_getBalance"]);
     await vi.advanceTimersByTimeAsync(4_000);

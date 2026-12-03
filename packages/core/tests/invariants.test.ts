@@ -171,7 +171,7 @@ describe("clock, heads, and identity", () => {
     });
     await expect(client.request({ method: "eth_chainId" })).resolves.toBe("0x1");
     chain = "0x2";
-    now = 4_000;
+    now = 300_000;
     await client.probe();
     await expect(client.request({ method: "eth_getBalance", params: ["0x1", "latest"] })).rejects.toBeInstanceOf(ChainMismatchError);
     expect(client.snapshot()[0]?.quarantined).toBe(true);

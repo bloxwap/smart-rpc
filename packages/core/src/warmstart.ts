@@ -94,6 +94,9 @@ export class WarmStart {
   readonly #saveIntervalMs: number;
   /** `"idle"` before the first request, `"loading"` while `load` runs, `"ready"` once it settled. */
   #load: "idle" | "loading" | "ready" = "idle";
+  #baseNow = 0;
+  #baseWall = 0;
+  #elapsed = 0;
   #lastSaveAt = 0;
   #loadStartedAt = 0;
   #timer: ReturnType<typeof setTimeout> | undefined;
@@ -148,8 +151,11 @@ export class WarmStart {
       return undefined;
     }
     this.#load = "loading";
-    this.#lastSaveAt = Date.now();
-    this.#loadStartedAt = this.#lastSaveAt;
+    this.#baseNow = this.#options.now();
+    this.#baseWall = Date.now();
+    this.#elapsed = 0;
+    this.#lastSaveAt = this.#baseNow;
+    this.#loadStartedAt = this.#baseNow;
     this.#schedule();
     let loaded: unknown;
     try {
@@ -217,17 +223,31 @@ export class WarmStart {
     this.#report("load", toError(error));
   }
 
+  /**
+   * Monotonic timer clock anchored at the first request. Advances with `options.now()`, and also follows
+   * `Date.now()` forward so timer-driven tests with a frozen custom `now` still make progress.
+   */
+  #clock(): number {
+    this.#elapsed = Math.max(
+      this.#elapsed,
+      this.#options.now() - this.#baseNow,
+      Date.now() - this.#baseWall,
+    );
+    return this.#baseNow + this.#elapsed;
+  }
+
   #schedule(): void {
     /* v8 ignore next -- @preserve touch returns first once closed */
     if (this.#closed) return;
+    const now = this.#clock();
     if (this.#timer !== undefined) {
       // Workers cancel an invocation's timers when it ends, and nothing clears `#timer` then. Past its due time,
       // arm it again from this request.
-      if (Date.now() < this.#dueAt) return;
+      if (now < this.#dueAt) return;
       clearTimeout(this.#timer);
     }
-    const wait = Math.max(0, this.#lastSaveAt + this.#saveIntervalMs - Date.now());
-    this.#dueAt = Date.now() + wait;
+    const wait = Math.max(0, this.#lastSaveAt + this.#saveIntervalMs - now);
+    this.#dueAt = now + wait;
     this.#timer = setTimeout(() => {
       this.#timer = undefined;
       this.#save();
@@ -237,13 +257,13 @@ export class WarmStart {
   }
 
   #save(): void {
-    if (this.#load === "loading" && Date.now() - this.#loadStartedAt >= this.#options.loadTimeoutMs) {
+    if (this.#load === "loading" && this.#clock() - this.#loadStartedAt >= this.#options.loadTimeoutMs) {
       this.#load = "ready";
       this.#report("load", new Error(`The score load did not settle within ${this.#options.loadTimeoutMs}ms.`));
     }
     // Until the load settles, a save would overwrite stored books this instance has not read. The next request retries.
     if (!this.#options.persistence || this.#load !== "ready") return;
-    this.#lastSaveAt = Date.now();
+    this.#lastSaveAt = this.#clock();
     const snapshot = this.scores();
     if (this.#writing) {
       this.#queued = snapshot;

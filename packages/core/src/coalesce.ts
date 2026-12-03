@@ -88,9 +88,11 @@ type Run = (signal: AbortSignal | undefined, progress: (waitMs?: number) => void
 export class Coalescer {
   readonly #entries = new Map<string, Entry>();
   readonly #maxWaitMs: number;
+  readonly #now: () => number;
 
-  constructor(maxWaitMs: number) {
+  constructor(maxWaitMs: number, now: () => number = () => Date.now()) {
     this.#maxWaitMs = maxWaitMs;
+    this.#now = now;
   }
 
   get size(): number {
@@ -104,7 +106,7 @@ export class Coalescer {
   request(key: string, signal: AbortSignal | undefined, run: Run, onJoin: () => void): Promise<unknown> {
     if (signal?.aborted) return Promise.reject(abortReason(signal));
     const existing = this.#entries.get(key);
-    if (existing && Date.now() < existing.deadline) {
+    if (existing && this.#now() < existing.deadline) {
       onJoin();
       return this.#wait(key, existing, signal, () => this.request(key, signal, run, ignore));
     }
@@ -117,10 +119,10 @@ export class Coalescer {
       promise: Promise.resolve(),
       cancel,
       waiting: 0,
-      deadline: Date.now() + this.#maxWaitMs,
+      deadline: this.#now() + this.#maxWaitMs,
     };
     const progress = (waitMs = 0): void => {
-      entry.deadline = Math.max(entry.deadline, Date.now() + waitMs + this.#maxWaitMs);
+      entry.deadline = Math.max(entry.deadline, this.#now() + waitMs + this.#maxWaitMs);
     };
     let started: Promise<unknown>;
     try {
@@ -167,7 +169,7 @@ export class Coalescer {
         if (!retry) return;
         timer = setTimeout(
           () => {
-            if (Date.now() < entry.deadline) {
+            if (this.#now() < entry.deadline) {
               arm();
               return;
             }
@@ -177,7 +179,7 @@ export class Coalescer {
               retry().then(resolve, reject);
             });
           },
-          Math.max(0, entry.deadline - Date.now()),
+          Math.max(0, entry.deadline - this.#now()),
         );
         unrefTimer(timer);
       };

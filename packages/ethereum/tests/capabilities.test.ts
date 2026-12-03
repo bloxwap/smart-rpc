@@ -37,11 +37,49 @@ describe("endpoint capability routing", () => {
     expect(supportsEvmRequest(caps, { method: "eth_call", params: [{}, { blockHash: "0xab", requireCanonical: true }] })).toBe(false);
     expect(supportsEvmRequest(caps, { method: "eth_getBalance", params: ["0xabc", "finalized"] })).toBe(false);
     expect(supportsEvmRequest(caps, { method: "eth_getBlockByNumber", params: ["0x1", false] })).toBe(true);
+    expect(supportsEvmRequest(caps, { method: "eth_getSystemTxsByBlockNumber", params: ["0x1"] })).toBe(true);
+    expect(supportsEvmRequest(caps, { method: "eth_getSystemTxsByBlockNumber", params: ["finalized"] })).toBe(false);
     expect(supportsEvmRequest(caps, { method: "eth_getLogs", params: [{ fromBlock: "0x1", toBlock: "0x32" }] })).toBe(true);
     expect(supportsEvmRequest(caps, { method: "eth_getLogs", params: [{ fromBlock: "0x1", toBlock: "0x33" }] })).toBe(false);
     expect(supportsEvmRequest(caps, { method: "eth_getLogs", params: [{ topics: [null, null, null, null, null] }] })).toBe(false);
     expect(supportsEvmRequest(caps, { method: "debug_traceTransaction" })).toBe(false);
     expect(supportsEvmRequest(caps, { method: "trace_block", params: ["latest"] })).toBe(false);
+  });
+
+  test("denies HyperCore read precompile eth_call when precompiles is false, while permitting ordinary calls", () => {
+    const noPrecompiles = { precompiles: false };
+    const precompile = "0x0000000000000000000000000000000000000800";
+    const upperPrecompile = "0x00000000000000000000000000000000000008ff";
+    const ordinary = "0x0000000000000000000000000000000000000900";
+    expect(supportsEvmRequest(noPrecompiles, { method: "eth_call", params: [{ to: precompile, data: "0x" }, "latest"] })).toBe(false);
+    expect(supportsEvmRequest(noPrecompiles, { method: "eth_call", params: [{ to: upperPrecompile }, "latest"] })).toBe(false);
+    expect(supportsEvmRequest(noPrecompiles, { method: "eth_call", params: [{ to: ordinary }, "latest"] })).toBe(true);
+    expect(supportsEvmRequest(noPrecompiles, { method: "eth_getBalance", params: [precompile, "latest"] })).toBe(true);
+    expect(supportsEvmRequest({ precompiles: true }, { method: "eth_call", params: [{ to: precompile }, "latest"] })).toBe(true);
+    expect(supportsEvmRequest({}, { method: "eth_call", params: [{ to: precompile }, "latest"] })).toBe(true);
+  });
+
+  test("routes HyperCore precompile eth_call away from endpoints with precompiles: false", async () => {
+    const { calls, fetchFn } = fixture();
+    const precompile = "0x0000000000000000000000000000000000000807";
+    const pool = ethereum({
+      endpoints: [
+        { url: "https://no-precompiles.example", capabilities: { precompiles: false } },
+        { url: "https://precompiles.example", capabilities: { precompiles: true } },
+      ],
+      fetchFn,
+      race: false,
+      headLag: false,
+      cache: false,
+    });
+    try {
+      await expect(pool.request({ method: "eth_call", params: [{ to: precompile, data: "0x01" }, "latest"] })).resolves.toBe("0x2a");
+      const ethCalls = calls.filter((entry) => entry.request.method === "eth_call");
+      expect(ethCalls).toHaveLength(1);
+      expect(ethCalls[0]?.url).toBe("https://precompiles.example/");
+    } finally {
+      pool.close();
+    }
   });
 
   test("routes historical state to a capable endpoint before dispatch, with dedicated headers", async () => {

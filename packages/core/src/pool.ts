@@ -57,7 +57,16 @@ import {
 } from "./evm-methods.js";
 import { assertTimerMs, Operation } from "./operation.js";
 import { isHeadSensitiveRead, LatestPin, resolvePin } from "./pin.js";
-import { nonNegativeHead } from "./quantity.js";
+import {
+  inferEndpointTransport,
+  validateEndpointTier,
+  validateEndpointTransport,
+  validatePriority,
+  type EndpointTier,
+  type EndpointTransport,
+  type RpcPriority,
+} from "./priority.js";
+import { nonNegativeHead, toHexQuantity } from "./quantity.js";
 import { pickRacers, raceCalls, resolveRace } from "./race.js";
 import { backoffMs } from "./retry.js";
 import { resolveScoreConfig } from "./score.js";
@@ -67,23 +76,32 @@ import type {
   EndpointCall,
   HeadLagOptions,
   HedgeOptions,
+  ObservedHead,
   PoolOptions,
   RpcPool,
   RpcRequest,
+  WarmupOptions,
 } from "./types.js";
 import { type ScoreSnapshot, WarmStart } from "./warmstart.js";
+
+/** Default milliseconds before a verified endpoint's chain identity is re-checked during probes (5 minutes). */
+export const DEFAULT_IDENTITY_REFRESH_MS = 300_000;
 
 interface BuiltEndpoint {
   id: string;
   snapshotLabel: string;
   url: string;
   weight: number;
+  weighting: "fixed" | "prior" | undefined;
+  tier: EndpointTier;
+  transport: EndpointTransport;
   call: EndpointCall;
   supports: (method: string) => boolean;
   supportsRequest: (request: { method: string; params?: unknown }) => boolean;
   pinning: boolean;
   providerGroup: string | undefined;
   providerBudget: BudgetConfig | undefined;
+  crossChainBudget: boolean;
   close: (() => void) | undefined;
   retryAfter: () => number;
   budget: BudgetConfig | undefined;
@@ -175,13 +193,14 @@ export function createPool(options: PoolOptions): RpcPool {
   if (sharing) {
     const chainKey = JSON.stringify(options.policy.chainIds);
     const key = JSON.stringify([sharing.key, chainKey]);
-    const budgetKey = JSON.stringify([sharing.budgetKey ?? sharing.key, chainKey]);
+    const sharedBudgetBase = sharing.budgetKey ?? sharing.key;
+    const budgetKey = JSON.stringify([sharedBudgetBase, chainKey]);
     const fingerprint = poolFingerprint(options);
     let built = false;
     try {
       const lease = sharing.scope.acquire(key, budgetKey, now, options.now, fingerprint, (budgets) => {
         built = true;
-        return buildPool(options, budgets, budgetKey, now);
+        return buildPool(options, budgets, budgetKey, sharedBudgetBase, now);
       });
       if (!built) for (const endpoint of options.endpoints) endpoint.close?.();
       return lease;
@@ -190,18 +209,48 @@ export function createPool(options: PoolOptions): RpcPool {
       throw error;
     }
   }
-  return buildPool(options, new Budgets(now), "", now);
+  return buildPool(options, new Budgets(now), "", "", now);
 }
 
-function buildPool(options: PoolOptions, budgetStore: Budgets, budgetNamespace: string, now: () => number): RpcPool {
+function buildPool(
+  options: PoolOptions,
+  budgetStore: Budgets,
+  budgetNamespace: string,
+  sharedBudgetNamespace: string,
+  now: () => number,
+): RpcPool {
   const policy = options.policy;
   const random = options.random ?? Math.random;
-  const headLag = resolveHeadLag(options.headLag, policy.blockTimeMs);
+  const onDemand = options.onDemand === true;
+  const mode = options.mode ?? "default";
+  if (mode !== "default" && mode !== "metered") {
+    throw new Error('smart-rpc mode must be "default" or "metered".');
+  }
+  if (policy.blockHashProbeTop !== undefined) {
+    if (!Number.isSafeInteger(policy.blockHashProbeTop) || policy.blockHashProbeTop < 0) {
+      throw new Error(
+        `smart-rpc policy.blockHashProbeTop must be a non-negative safe integer, got ${String(policy.blockHashProbeTop)}.`,
+      );
+    }
+  }
+  const headLagOption: PoolOptions["headLag"] = !onDemand
+    ? options.headLag
+    : options.headLag === undefined
+      ? { probeInterval: false }
+      : typeof options.headLag === "object"
+        ? { probeInterval: false, ...options.headLag }
+        : options.headLag;
+  const headLag = resolveHeadLag(headLagOption, policy.blockTimeMs);
   const maxUnitsPerSecond = policy.maxUnitsPerSecond ??
     (policy.blockTimeMs === undefined ? undefined : blockCadence(policy.blockTimeMs).maxUnitsPerSecond);
-  const hedge = resolveHedge(options.hedge);
-  const raceRivals = resolveRace(options.race);
-  const routing = options.routing ?? "p2c";
+  const hedge = resolveHedge(
+    options.hedge !== undefined
+      ? options.hedge
+      : mode === "metered"
+        ? { minDelay: 120, multiplier: 1.5 }
+        : undefined,
+  );
+  const raceRivals = resolveRace(options.race ?? (onDemand || mode === "metered" ? false : undefined));
   const coldStart = options.coldStart ?? "weighted";
   if (coldStart !== "weighted" && coldStart !== "ordered") {
     throw new Error('smart-rpc coldStart must be "weighted" or "ordered".');
@@ -228,31 +277,74 @@ function buildPool(options: PoolOptions, budgetStore: Budgets, budgetNamespace: 
   }
   const retryBackoff = retryDelay > 0 ? retryDelay : DEFAULT_RETRY_BACKOFF_MS;
   const verifyIdentity = options.verifyIdentity ?? true;
+  const identityRefreshMs = options.identityRefreshMs ?? DEFAULT_IDENTITY_REFRESH_MS;
+  if (
+    identityRefreshMs !== Number.POSITIVE_INFINITY &&
+    (!Number.isFinite(identityRefreshMs) || identityRefreshMs < 0 || identityRefreshMs > MAX_TIMER_MS)
+  ) {
+    throw new Error(
+      `smart-rpc identityRefreshMs must be a finite number from 0 to ${MAX_TIMER_MS} milliseconds, or Infinity, got ${String(identityRefreshMs)}.`,
+    );
+  }
   const breaker = new Breaker(resolveBreaker(options.breaker), now);
   const built = buildEndpoints(options);
   const budgetId = (id: string): string => budgetNamespace === "" ? id : JSON.stringify([budgetNamespace, id]);
+  const providerGroupId = (group: string, crossChain: boolean): string =>
+    crossChain && sharedBudgetNamespace !== ""
+      ? JSON.stringify([sharedBudgetNamespace, group])
+      : budgetId(group);
   const budgets = {
-    configure(id: string, config: BudgetConfig | undefined, group?: string, provider?: BudgetConfig): void {
-      budgetStore.configure(budgetId(id), config, group === undefined ? undefined : budgetId(group), provider);
+    configure(
+      id: string,
+      config: BudgetConfig | undefined,
+      group?: string,
+      provider?: BudgetConfig,
+      crossChain = false,
+    ): void {
+      budgetStore.configure(
+        budgetId(id),
+        config,
+        group === undefined ? undefined : providerGroupId(group, crossChain),
+        provider,
+      );
     },
-    has: (id: string): boolean => budgetStore.has(budgetId(id)),
-    take: (id: string): boolean => budgetStore.take(budgetId(id)),
+    costFor: (id: string, method?: string): number => budgetStore.costFor(budgetId(id), method),
+    has: (id: string, method?: string): boolean => {
+      const bid = budgetId(id);
+      return budgetStore.has(bid, budgetStore.costFor(bid, method));
+    },
+    take: (id: string, method?: string): boolean => {
+      const bid = budgetId(id);
+      return budgetStore.take(bid, budgetStore.costFor(bid, method));
+    },
     remaining: (id: string): number | null => budgetStore.remaining(budgetId(id)),
-    refillMs: (ids: Iterable<string>): number => budgetStore.refillMs([...ids].map(budgetId)),
+    refillMs: (ids: Iterable<string>, method?: string): number =>
+      Math.min(...[...ids].map((id) => {
+        const bid = budgetId(id);
+        return budgetStore.refillMs([bid], budgetStore.costFor(bid, method));
+      })),
     heldMs: (id: string): number => budgetStore.heldMs(budgetId(id)),
     rateLimited: (id: string, retryAfter: number): RateLimitOutcome => budgetStore.rateLimited(budgetId(id), retryAfter),
     served: (id: string): void => budgetStore.served(budgetId(id)),
   };
-  for (const endpoint of built) budgets.configure(endpoint.id, endpoint.budget, endpoint.providerGroup, endpoint.providerBudget);
+  for (const endpoint of built) {
+    budgets.configure(
+      endpoint.id,
+      endpoint.budget,
+      endpoint.providerGroup,
+      endpoint.providerBudget,
+      endpoint.crossChainBudget,
+    );
+  }
   /**
    * True when `id` can take a speculative or background request and still keep one token for a caller.
    * Race rivals, hedges, cache refreshes and cache head ticks only spend spare tokens, so they never make a
    * foreground call wait for a refill or push a provider over its documented rate. Unbudgeted endpoints are
    * always spare.
    */
-  const spare = (id: string): boolean => {
+  const spare = (id: string, method?: string): boolean => {
     const remaining = budgets.remaining(id);
-    return remaining === null || remaining >= 2;
+    return remaining === null || remaining >= budgets.costFor(id, method) + 1;
   };
   const operations = new WeakMap<AbortSignal, Operation>();
   const stateful = policy.statefulMethods;
@@ -328,11 +420,15 @@ function buildPool(options: PoolOptions, budgetStore: Budgets, budgetNamespace: 
   );
   const quarantined = (id: string): boolean => gates.get(id)?.mismatch !== undefined;
   const byId = new Map(built.map((endpoint) => [endpoint.id, endpoint]));
+  let budgetMethod: string | undefined;
   const board = new Scoreboard(
     built.map((endpoint, index) => ({
       id: endpoint.id,
       url: endpoint.url,
       weight: endpoint.weight,
+      weighting: endpoint.weighting,
+      tier: endpoint.tier,
+      transport: endpoint.transport,
       index,
       supports: (method: string): boolean => !quarantined(endpoint.id) && supports(endpoint, method),
     })),
@@ -340,6 +436,8 @@ function buildPool(options: PoolOptions, budgetStore: Budgets, budgetNamespace: 
       perMethod,
       coldStart,
       weighting,
+      priority: options.priority,
+      priorityMultipliers: options.priorityMultipliers,
       headLag: headLag.enabled,
       maxLag: headLag.maxLag,
       staleMs: headLag.staleMs,
@@ -348,9 +446,24 @@ function buildPool(options: PoolOptions, budgetStore: Budgets, budgetNamespace: 
       config: scoreConfig,
       now,
       ejected: (id: string): boolean => breaker.isOpen(id),
-      spent: (id: string): boolean => !budgets.has(id),
+      spent: (id: string): boolean => !budgets.has(id, budgetMethod),
     },
   );
+  const pickFromBoard = (
+    method: string,
+    exclude: ReadonlySet<string>,
+    pickMode: "best" | "p2c",
+    priority?: RpcPriority,
+  ): RankedEndpoint | undefined => {
+    budgetMethod = method;
+    try { return board.pick(method, exclude, pickMode, random, priority); }
+    finally { budgetMethod = undefined; }
+  };
+  const pickUnsampledFromBoard = (method: string, exclude: ReadonlySet<string>): RankedEndpoint | undefined => {
+    budgetMethod = method;
+    try { return board.pickUnsampled(method, exclude); }
+    finally { budgetMethod = undefined; }
+  };
   const warm = new WarmStart(board, {
     persistence: options.persist,
     endpoints: built.map((endpoint) => ({ id: endpoint.id, label: endpoint.snapshotLabel })),
@@ -373,7 +486,8 @@ function buildPool(options: PoolOptions, budgetStore: Budgets, budgetNamespace: 
         policy.probeMethod,
       )
     : undefined;
-  const coalescer = new Coalescer(timeout + Math.min(timeout, INFLIGHT_GRACE_MS));
+  const coalesceWait = timeout + Math.min(timeout, INFLIGHT_GRACE_MS);
+  const coalescer = new Coalescer(coalesceWait, now);
   const routeCacheRead = (
     method: string,
     params: unknown,
@@ -382,6 +496,7 @@ function buildPool(options: PoolOptions, budgetStore: Budgets, budgetNamespace: 
     parent: AbortSignal | undefined,
     batchOperation: Operation | undefined,
     background: boolean,
+    priority?: RpcPriority,
   ): Promise<{ result: unknown; block: number | undefined }> => {
     const original = pin?.pinTop(method, originalParams) ?? { params: originalParams, holders: undefined, block: undefined };
     if (pinRequired && original.block === undefined) return Promise.reject(new EndpointCapabilityError(method));
@@ -396,11 +511,18 @@ function buildPool(options: PoolOptions, budgetStore: Budgets, budgetNamespace: 
     if (!built.some((endpoint) => !barred.has(endpoint.id) && supports(endpoint, method))) {
       return Promise.reject(new EndpointCapabilityError(method));
     }
-    return sendShared(method, sentParams, parent, true, false, barred, batchOperation, background).then(
+    return sendShared(method, sentParams, parent, true, false, barred, batchOperation, background, priority).then(
       (result) => ({ result, block }),
     );
   };
-  const cacheConfig = resolveCache(options.cache ?? (policy.cachePolicy ? true : false));
+  const cacheOption: PoolOptions["cache"] = !onDemand
+    ? options.cache
+    : options.cache === undefined
+      ? { refreshInterval: false, hotKeys: 0 }
+      : typeof options.cache === "object"
+        ? { refreshInterval: false, hotKeys: 0, ...options.cache }
+        : options.cache;
+  const cacheConfig = resolveCache(cacheOption ?? (policy.cachePolicy ? true : false));
   const cache = cacheConfig.enabled && policy.cachePolicy
     ? new ReadCache(cacheConfig, policy.cachePolicy, {
         now,
@@ -419,7 +541,7 @@ function buildPool(options: PoolOptions, budgetStore: Budgets, budgetNamespace: 
           true,
         ),
         ready: (method: string): boolean => built.some((endpoint) =>
-          !quarantined(endpoint.id) && supports(endpoint, method) && !breaker.isOpen(endpoint.id) && spare(endpoint.id)),
+          !quarantined(endpoint.id) && supports(endpoint, method) && !breaker.isOpen(endpoint.id) && spare(endpoint.id, method)),
         emit,
       })
     : undefined;
@@ -458,8 +580,8 @@ function buildPool(options: PoolOptions, budgetStore: Budgets, budgetNamespace: 
     /* v8 ignore next -- @preserve every built endpoint has a gate */
     if (!gate) return Promise.resolve(undefined);
     if (gate.mismatch) return Promise.resolve(gate.mismatch);
-    // Probes re-check on the probe interval. A user call keeps the last match so a low quota is not spent twice.
-    if (gate.verified && (now() - gate.verifiedAt < DEFAULT_PROBE_MS || !allowRefresh)) return Promise.resolve(undefined);
+    // Probes re-check on identityRefreshMs. A user call keeps the last match so a low quota is not spent twice.
+    if (gate.verified && (now() - gate.verifiedAt < identityRefreshMs || !allowRefresh)) return Promise.resolve(undefined);
     if (!endpoint.supports(policy.identityMethod)) return Promise.resolve(new EndpointCapabilityError(policy.identityMethod));
     let pending: Promise<Error | undefined>;
     try { pending = gate.pending ?? startCheck(endpoint, gate, operation); }
@@ -471,7 +593,9 @@ function buildPool(options: PoolOptions, budgetStore: Budgets, budgetNamespace: 
   const startCheck = (endpoint: BuiltEndpoint, gate: ChainGate, operation?: Operation): Promise<Error | undefined> => {
     operation?.check();
     /* v8 ignore next -- @preserve callers check the budget synchronously before starting a check */
-    if (!budgets.take(endpoint.id)) return Promise.resolve(new BudgetExhaustedError([endpoint.id], budgets.refillMs([endpoint.id])));
+    if (!budgets.take(endpoint.id, policy.identityMethod)) {
+      return Promise.resolve(new BudgetExhaustedError([endpoint.id], budgets.refillMs([endpoint.id], policy.identityMethod)));
+    }
     operation?.take();
     const started = now();
     // Identity checks are shared by concurrent callers. Only their own deadline,
@@ -501,6 +625,8 @@ function buildPool(options: PoolOptions, budgetStore: Budgets, budgetNamespace: 
         gate.mismatch = new ChainMismatchError(endpoint.url, policy.expectedIdentity, reported);
         cache?.invalidate();
         pin?.reset();
+        lastBestHead = undefined;
+        externalHead = undefined;
         emit({
           type: "quarantine",
           endpoint: endpoint.url,
@@ -549,8 +675,9 @@ function buildPool(options: PoolOptions, budgetStore: Budgets, budgetNamespace: 
     parent: AbortSignal | undefined,
     errors: Error[],
     skipEjected: boolean,
+    priority: RpcPriority,
   ): RankedEndpoint | undefined | Promise<boolean> => {
-    const endpoint = board.pick(method, exclude, mode, random);
+    const endpoint = pickFromBoard(method, exclude, mode, priority);
     if (!endpoint) {
       if (errors.length === 0) {
         for (const gate of gates.values()) if (gate.mismatch) errors.push(gate.mismatch);
@@ -559,16 +686,16 @@ function buildPool(options: PoolOptions, budgetStore: Budgets, budgetNamespace: 
     }
     if (skipEjected && breaker.isOpen(endpoint.id)) return undefined;
     const target = byId.get(endpoint.id);
-    if (!target || gates.get(endpoint.id)?.verified !== false || !budgets.has(endpoint.id)) return endpoint;
+    if (!target || gates.get(endpoint.id)?.verified !== false || !budgets.has(endpoint.id, policy.identityMethod)) return endpoint;
     // A cold identity check costs a handshake and a round trip before the call even starts. When a verified,
     // funded endpoint can serve now, use it and verify this one in the background. No caller can use an
     // unverified endpoint's own tokens, so its last one may pay for the check; a token shared with provider
     // peers must stay spare. Otherwise a burst-1 endpoint would never be verified while any peer is.
     const unverified = new Set(exclude);
     for (const [id, gate] of gates) if (!gate.verified) unverified.add(id);
-    const ready = board.pick(method, unverified, mode, random);
-    if (ready && !breaker.isOpen(ready.id) && budgets.has(ready.id) && gates.get(ready.id)?.verified === true) {
-      if (target.providerGroup === undefined || spare(endpoint.id)) void checkChain(target);
+    const ready = pickFromBoard(method, unverified, mode, priority);
+    if (ready && !breaker.isOpen(ready.id) && budgets.has(ready.id, method) && gates.get(ready.id)?.verified === true) {
+      if (target.providerGroup === undefined || spare(endpoint.id, policy.identityMethod)) void checkChain(target);
       return ready;
     }
     return untilAborted(checkChain(target, parent ? operations.get(parent) : /* v8 ignore next -- @preserve send always receives a registered signal */ undefined), parent).then((reason) => {
@@ -581,6 +708,8 @@ function buildPool(options: PoolOptions, budgetStore: Budgets, budgetNamespace: 
 
   const observedHeads = new Map<string, number>();
   const observedHashes = new Map<number, string>();
+  let lastBestHead: number | undefined;
+  let externalHead: { block: number; at: number } | undefined;
   const noteBlockIdentity = (result: unknown): void => {
     if (!result || typeof result !== "object" || !("number" in result) || !("hash" in result)) return;
     if (typeof result.hash !== "string" || result.hash.length === 0) return;
@@ -595,6 +724,8 @@ function buildPool(options: PoolOptions, budgetStore: Budgets, budgetNamespace: 
       cache?.invalidate();
       pin?.reset();
       observedHashes.clear();
+      lastBestHead = undefined;
+      externalHead = undefined;
     }
     observedHashes.set(height, result.hash);
     if (observedHashes.size > 128) observedHashes.delete(observedHashes.keys().next().value as number);
@@ -609,7 +740,12 @@ function buildPool(options: PoolOptions, budgetStore: Budgets, budgetNamespace: 
     );
     if (head === null) return;
     const previousHead = observedHeads.get(endpoint.id);
-    if (previousHead !== undefined && head < previousHead) { cache?.invalidate(); pin?.reset(); }
+    if (previousHead !== undefined && head < previousHead) {
+      cache?.invalidate();
+      pin?.reset();
+      lastBestHead = undefined;
+      externalHead = undefined;
+    }
     observedHeads.set(endpoint.id, head);
     const recorded = board.noteHead(endpoint.id, head);
     emit({
@@ -620,7 +756,10 @@ function buildPool(options: PoolOptions, budgetStore: Budgets, budgetNamespace: 
       lag: recorded.lag,
       trusted: recorded.trusted,
     });
-    cache?.headChanged();
+    if ((recorded.trusted || lastBestHead === undefined) && recorded.best > (lastBestHead ?? -1)) {
+      lastBestHead = recorded.best;
+      cache?.headChanged();
+    }
   };
 
   const start = (
@@ -633,7 +772,7 @@ function buildPool(options: PoolOptions, budgetStore: Budgets, budgetNamespace: 
   ): Inflight => {
     const operation = parent ? operations.get(parent) : undefined;
     operation?.check();
-    if (!budgets.take(endpoint.id)) throw new BudgetExhaustedError([endpoint.id], budgets.refillMs([endpoint.id]));
+    if (!budgets.take(endpoint.id, method)) throw new BudgetExhaustedError([endpoint.id], budgets.refillMs([endpoint.id], method));
     operation?.take();
     const state = { ignore: false, timedOut: false, released: false };
     const controller = new AbortController();
@@ -755,7 +894,7 @@ function buildPool(options: PoolOptions, budgetStore: Budgets, budgetNamespace: 
       if (exclude.has(endpoint.id)) continue;
       const lagging = headLag.enabled && board.lagging(endpoint.id) && (head ??= headSensitive(method, params));
       if (lagging || refused.has(endpoint.id)) avoid.add(endpoint.id);
-      else if (!alternative && servable(endpoint.id, method) && budgets.has(endpoint.id)) alternative = true;
+      else if (!alternative && servable(endpoint.id, method) && budgets.has(endpoint.id, method)) alternative = true;
     }
     return alternative ? avoid : NO_BAR;
   };
@@ -776,15 +915,15 @@ function buildPool(options: PoolOptions, budgetStore: Budgets, budgetNamespace: 
       .map((endpoint) => endpoint.id);
   };
 
-  const pickRivals = (method: string, exclude: Set<string>, parent?: AbortSignal): RankedEndpoint[] => {
+  const pickRivals = (method: string, exclude: Set<string>, priority: RpcPriority, parent?: AbortSignal): RankedEndpoint[] => {
     const rivals = pickRacers(raceRivals, exclude, {
       // The rival slot explores first: an endpoint with no latency sample is raced before a measured one,
       // so a fast endpoint listed late is learned instead of hiding behind the prior forever.
       next: (skip: ReadonlySet<string>): RankedEndpoint | undefined =>
-        board.pickUnsampled(method, skip) ?? board.pick(method, skip, "best", random),
+        pickUnsampledFromBoard(method, skip) ?? pickFromBoard(method, skip, "best", priority),
       state: (endpoint: RankedEndpoint): "ready" | "unverified" | "unavailable" => {
         // The first answer wins a race, so a racer must be fresh as well as funded.
-        if (breaker.isOpen(endpoint.id) || !spare(endpoint.id) || board.lagging(endpoint.id)) return "unavailable";
+        if (breaker.isOpen(endpoint.id) || !spare(endpoint.id, method) || board.lagging(endpoint.id)) return "unavailable";
         return gates.get(endpoint.id)?.verified === false ? "unverified" : "ready";
       },
       verify: (endpoint: RankedEndpoint): void => {
@@ -806,16 +945,17 @@ function buildPool(options: PoolOptions, budgetStore: Budgets, budgetNamespace: 
     exclude: Set<string>,
     errors: Error[],
     race: boolean,
+    priority: RpcPriority,
   ): Promise<unknown> => {
     const operation = parent ? operations.get(parent) : /* v8 ignore next -- @preserve send always receives a registered signal */ undefined;
     // Reserve the foreground request before speculative identity checks can spend
     // the last provider token shared by its URLs.
     const lead = start(endpoint, method, params, parent, false, true);
-    const rivals = race && (/* v8 ignore next -- @preserve send always receives a registered signal */ operation?.remaining ?? 1) > 0 ? pickRivals(method, exclude, parent) : [];
+    const rivals = race && (/* v8 ignore next -- @preserve send always receives a registered signal */ operation?.remaining ?? 1) > 0 ? pickRivals(method, exclude, priority, parent) : [];
     const started = [lead];
     const raced = [endpoint.url];
     for (const rival of rivals) {
-      if (!spare(rival.id) || (/* v8 ignore next -- @preserve send always receives a registered signal */ operation?.remaining ?? 1) === 0) continue;
+      if (!spare(rival.id, method) || (/* v8 ignore next -- @preserve send always receives a registered signal */ operation?.remaining ?? 1) === 0) continue;
       started.push(start(rival, method, params, parent, false, true));
       raced.push(rival.url);
     }
@@ -828,8 +968,8 @@ function buildPool(options: PoolOptions, budgetStore: Budgets, budgetNamespace: 
     if (!hedge.enabled || !idempotent) return primary.promise;
     const wait = board.hedgeDelay(endpoint.id, method, hedge.minDelay, hedge.multiplier);
     return raceHedge(primary, wait, (active) => {
-      const next = board.pick(method, exclude, "best", random);
-      if ((/* v8 ignore next -- @preserve send always receives a registered signal */ operation?.remaining ?? 1) === 0 || !next || breaker.isOpen(next.id) || !spare(next.id) || board.lagging(next.id)) {
+      const next = pickFromBoard(method, exclude, "best", priority);
+      if ((/* v8 ignore next -- @preserve send always receives a registered signal */ operation?.remaining ?? 1) === 0 || !next || breaker.isOpen(next.id) || !spare(next.id, method) || board.lagging(next.id)) {
         return undefined;
       }
       exclude.add(next.id);
@@ -841,7 +981,7 @@ function buildPool(options: PoolOptions, budgetStore: Budgets, budgetNamespace: 
       if (!target || gates.get(next.id)?.verified !== false) return launch();
       return untilAborted(checkChain(target, operation), parent).then(
         (reason) =>
-          reason || !active() || breaker.isOpen(next.id) || quarantined(next.id) || !supports(target, method) || !spare(next.id)
+          reason || !active() || breaker.isOpen(next.id) || quarantined(next.id) || !supports(target, method) || !spare(next.id, method)
             ? undefined
             : launch(),
         () => undefined,
@@ -858,6 +998,7 @@ function buildPool(options: PoolOptions, budgetStore: Budgets, budgetNamespace: 
     barred: ReadonlySet<string>,
     progress: (waitMs?: number) => void = noProgress,
     background = false,
+    priority: RpcPriority = board.priority(),
   ): Promise<unknown> => {
     const pause = (ms: number): Promise<void> => {
       progress(ms);
@@ -865,13 +1006,13 @@ function buildPool(options: PoolOptions, budgetStore: Budgets, budgetNamespace: 
     };
     if (background) {
       // Background refreshes use spare capacity only. They never queue for a refill behind caller traffic.
-      const spent = built.filter((endpoint) => !barred.has(endpoint.id) && supports(endpoint, method) && !spare(endpoint.id));
+      const spent = built.filter((endpoint) => !barred.has(endpoint.id) && supports(endpoint, method) && !spare(endpoint.id, method));
       if (spent.length > 0) {
         const allowed = new Set(barred);
         for (const endpoint of spent) allowed.add(endpoint.id);
         if (built.every((endpoint) => allowed.has(endpoint.id) || !supports(endpoint, method))) {
           const ids = spent.map((endpoint) => endpoint.id);
-          throw new BudgetExhaustedError(ids, budgets.refillMs(ids));
+          throw new BudgetExhaustedError(ids, budgets.refillMs(ids, method));
         }
         barred = allowed;
       }
@@ -891,18 +1032,19 @@ function buildPool(options: PoolOptions, budgetStore: Budgets, budgetNamespace: 
     let previous: RankedEndpoint | undefined;
     let round = 0;
     let ejectionWaitMs = 0;
+    const effectiveRouting = options.routing ?? (priority === "high" ? "best" : "p2c");
     for (let attempt = 0; attempt < attempts; attempt += 1) {
       if (parent?.aborted) throw abortError(parent);
       /* v8 ignore else -- @preserve send always receives a registered signal */
       if (parent) operations.get(parent)?.check();
       let wait = attempt > 0 ? retryDelay : 0;
-      let mode: "best" | "p2c" = attempt === 0 && !racing ? routing : "best";
+      let mode: "best" | "p2c" = attempt === 0 && !racing ? effectiveRouting : "best";
       let allowEjected = false;
       let newRound = false;
       let exhausted: BudgetExhaustedError | undefined;
       let endpoint: RankedEndpoint | undefined;
       for (;;) {
-        const picked = pickVerified(method, exclude, mode, parent, errors, !allowEjected);
+        const picked = pickVerified(method, exclude, mode, parent, errors, !allowEjected, priority);
         if (picked instanceof Promise) {
           progress();
           if (await picked) allowEjected = false;
@@ -913,7 +1055,8 @@ function buildPool(options: PoolOptions, budgetStore: Budgets, budgetNamespace: 
           wait = 0;
           continue;
         }
-        if (picked && budgets.has(picked.id)) {
+        const neededMethod = picked && gates.get(picked.id)?.verified === false ? policy.identityMethod : method;
+        if (picked && budgets.has(picked.id, neededMethod)) {
           if (gates.get(picked.id)?.verified === false) {
             const target = byId.get(picked.id);
             /* v8 ignore next -- @preserve every ranked endpoint is in byId */
@@ -931,7 +1074,7 @@ function buildPool(options: PoolOptions, budgetStore: Budgets, budgetNamespace: 
         }
         if (picked) {
           const spent = spentPeers(picked, method, exclude);
-          const refillMs = Math.max(1, budgets.refillMs(spent));
+          const refillMs = Math.max(1, budgets.refillMs(spent, neededMethod));
           if (!background && ejectionWaitMs + refillMs <= MAX_RETRY_BACKOFF_MS) {
             ejectionWaitMs += refillMs;
             await pause(refillMs);
@@ -950,7 +1093,7 @@ function buildPool(options: PoolOptions, budgetStore: Budgets, budgetNamespace: 
           // An endpoint that refused this request shape would refuse it again.
           for (const id of restrictedFor(method, params)) exclude.add(id);
           untried = exclude.size;
-          const candidate = board.pick(method, exclude, "best", random);
+          const candidate = pickFromBoard(method, exclude, "best", priority);
           if (!candidate || ejectionWaitMs + breaker.remaining(candidate.id) > MAX_RETRY_BACKOFF_MS) break;
           await pause(backoffMs(round, retryBackoff, random));
           round += 1;
@@ -959,7 +1102,7 @@ function buildPool(options: PoolOptions, budgetStore: Budgets, budgetNamespace: 
           newRound = true;
           continue;
         }
-        const candidate = board.pick(method, exclude, "best", random);
+        const candidate = pickFromBoard(method, exclude, "best", priority);
         const leftMs = candidate ? breaker.remaining(candidate.id) : 0;
         if (leftMs <= 0 || ejectionWaitMs + leftMs > MAX_RETRY_BACKOFF_MS) break;
         ejectionWaitMs += leftMs;
@@ -984,6 +1127,7 @@ function buildPool(options: PoolOptions, budgetStore: Budgets, budgetNamespace: 
           exclude,
           errors,
           attempt === 0 && racing,
+          priority,
         );
         if (stateful?.create.includes(method) && typeof result === "string") {
           const handle = `0x${(++handleSequence).toString(16)}`;
@@ -1026,17 +1170,23 @@ function buildPool(options: PoolOptions, budgetStore: Budgets, budgetNamespace: 
     barred: ReadonlySet<string>,
     batchOperation?: Operation,
     background = false,
+    priority?: RpcPriority,
   ): Promise<unknown> => {
     const run = async (caller: AbortSignal | undefined, progress = noProgress): Promise<unknown> => {
       const operation = batchOperation ?? new Operation(options.operationBudget, timeout, caller);
       const signal = batchOperation && caller ? AbortSignal.any([operation.signal, caller]) : operation.signal;
       operations.set(signal, operation);
-      try { return await send(method, params, signal, idempotent, rebroadcast, barred, progress, background); }
+      try { return await send(method, params, signal, idempotent, rebroadcast, barred, progress, background, priority); }
       finally { if (!batchOperation) operation.close(); }
     };
-    const share = batchOperation === undefined &&
-      (options.coalesce ?? true) && isCoalescableMethod(method, idempotent, policy.uncoalescedMethods);
-    const key = share ? coalesceKey(method, params) : undefined;
+    const share = (options.coalesce ?? true) && isCoalescableMethod(method, idempotent, policy.uncoalescedMethods);
+    const baseKey = share ? coalesceKey(method, params) : undefined;
+    // Two calls can have identical params while barring different endpoints (for example, per-request capability filters or pinning).
+    const key = baseKey === undefined
+      ? undefined
+      : barred.size === 0
+        ? baseKey
+        : `${baseKey}\u0000${[...barred].sort().join("\u0000")}`;
     if (key === undefined) return run(signal);
     return coalescer.request(
       key,
@@ -1046,10 +1196,21 @@ function buildPool(options: PoolOptions, budgetStore: Budgets, budgetNamespace: 
     );
   };
 
-  const probeCall = (): { method: string; params: unknown } =>
-    policy.blockHashProbe
+  const probeCall = (useBlockHash: boolean): { method: string; params: unknown } =>
+    useBlockHash
       ? { method: "eth_getBlockByNumber", params: ["latest", false] }
       : { method: policy.probeMethod, params: policy.probeParams };
+
+  const hashProbeIds = (): ReadonlySet<string> | undefined => {
+    if (!policy.blockHashProbe || policy.blockHashProbeTop === undefined) return undefined;
+    const top = policy.blockHashProbeTop;
+    if (top === 0) return NO_BAR;
+    const ranked = board
+      .snapshot(policy.probeMethod)
+      .filter((entry) => !quarantined(entry.id) && !breaker.isOpen(entry.id))
+      .sort((left, right) => left.score - right.score);
+    return new Set(ranked.slice(0, top).map((entry) => entry.id));
+  };
 
   let closed = false;
   let probing: Promise<void> | undefined;
@@ -1060,17 +1221,20 @@ function buildPool(options: PoolOptions, budgetStore: Budgets, budgetNamespace: 
     lastProbeAt = now();
     // Background maintenance leaves one token for a foreground call. This matters
     // for low-quota public RPCs whose refill is slower than the probe interval.
-    const funded = (id: string): boolean => {
+    const funded = (id: string, method: string): boolean => {
       const remaining = budgets.remaining(id);
-      return remaining === null || remaining >= (reserveToken ? 2 : 1);
+      return remaining === null || remaining >= budgets.costFor(id, method) + (reserveToken ? 1 : 0);
     };
+    const hashTargets = hashProbeIds();
     const pending = built.map(async (endpoint) => {
-      const probe = probeCall();
-      if (breaker.isOpen(endpoint.id) || !endpoint.supports(probe.method) || !funded(endpoint.id)) return;
+      const useBlockHash = policy.blockHashProbe === true && (hashTargets === undefined || hashTargets.has(endpoint.id));
+      const probe = probeCall(useBlockHash);
+      if (breaker.isOpen(endpoint.id) || !endpoint.supports(probe.method) || !funded(endpoint.id, probe.method)) return;
       const remaining = budgets.remaining(endpoint.id);
-      const refreshBudget = remaining === null || remaining >= (reserveToken ? 3 : 2);
+      const refreshBudget = remaining === null ||
+        remaining >= budgets.costFor(endpoint.id, policy.identityMethod) + budgets.costFor(endpoint.id, probe.method) + (reserveToken ? 1 : 0);
       const reason = await checkChain(endpoint, undefined, refreshBudget);
-      if (reason || !funded(endpoint.id)) return;
+      if (reason || !funded(endpoint.id, probe.method)) return;
       await start(endpoint, probe.method, probe.params, undefined, false, false).promise.then(
         () => undefined,
         () => undefined,
@@ -1086,19 +1250,43 @@ function buildPool(options: PoolOptions, budgetStore: Budgets, budgetNamespace: 
   };
   const probe = (): Promise<void> => runProbe(false);
 
+  const warmup = async (warmupOptions?: WarmupOptions): Promise<void> => {
+    if (closed) return;
+    const maxEndpoints = warmupOptions?.maxEndpoints ?? built.length;
+    if (!Number.isSafeInteger(maxEndpoints) || maxEndpoints < 0) {
+      throw new Error(`smart-rpc warmup.maxEndpoints must be a non-negative safe integer, got ${String(maxEndpoints)}.`);
+    }
+    const candidates: BuiltEndpoint[] = [];
+    for (const endpoint of built) {
+      if (candidates.length >= maxEndpoints) break;
+      const gate = gates.get(endpoint.id);
+      if (
+        gate?.verified !== false ||
+        gate.mismatch !== undefined ||
+        breaker.isOpen(endpoint.id) ||
+        !endpoint.supports(policy.identityMethod) ||
+        !budgets.has(endpoint.id, policy.identityMethod)
+      ) {
+        continue;
+      }
+      candidates.push(endpoint);
+    }
+    await Promise.allSettled(candidates.map((endpoint) => checkChain(endpoint)));
+  };
+
   /** One head sample from the best verified, closed, funded endpoint for cache ticks. */
   const probeBest = async (): Promise<void> => {
     /* v8 ignore next -- @preserve a closed cache never asks for a probe */
     if (closed) return;
-    const probe = probeCall();
-    const picked = board.pick(probe.method, NO_BAR, "best", random);
+    const probe = probeCall(policy.blockHashProbe === true && policy.blockHashProbeTop !== 0);
+    const picked = pickFromBoard(probe.method, NO_BAR, "best");
     // A cache head tick is background work: it may run only when a token remains for a caller.
-    if (!picked || breaker.isOpen(picked.id) || !spare(picked.id)) return;
+    if (!picked || breaker.isOpen(picked.id) || !spare(picked.id, probe.method)) return;
     const target = byId.get(picked.id);
     /* v8 ignore next -- @preserve the pick already filtered on the probe method */
     if (target?.supports(probe.method) !== true) return;
     const reason = await checkChain(target, undefined, true);
-    if (reason || closed || breaker.isOpen(picked.id) || !spare(picked.id)) return;
+    if (reason || closed || breaker.isOpen(picked.id) || !spare(picked.id, probe.method)) return;
     await start(picked, probe.method, probe.params, undefined, false, false).promise.then(
       () => undefined,
       () => undefined,
@@ -1143,7 +1331,34 @@ function buildPool(options: PoolOptions, budgetStore: Budgets, budgetNamespace: 
       if (!reading.trusted || !servable(reading.id, method)) continue;
       if (!best || reading.head > best.block) best = { block: reading.head, ageMs: reading.ageMs };
     }
+    if (externalHead !== undefined) {
+      const ageMs = Math.max(0, now() - externalHead.at);
+      if (ageMs <= headLag.staleMs && (!best || externalHead.block > best.block)) {
+        best = { block: externalHead.block, ageMs };
+      }
+    }
     return best;
+  };
+
+  const observeHead = (head: ObservedHead): void => {
+    if (closed) throw new TransportClosedError();
+    if (!Number.isSafeInteger(head.number) || head.number < 0) return;
+    const hex = toHexQuantity(head.number);
+    if (head.hash !== undefined) {
+      noteBlockIdentity({ number: hex, hash: head.hash, parentHash: head.parentHash });
+    }
+    if (externalHead !== undefined && head.number < externalHead.block) {
+      cache?.invalidate();
+      pin?.reset();
+      observedHashes.clear();
+      lastBestHead = undefined;
+    }
+    externalHead = { block: head.number, at: now() };
+    if (pin?.answersBlockNumber) pin.observe(hex);
+    if (head.number > (lastBestHead ?? -1)) {
+      lastBestHead = head.number;
+      cache?.headChanged();
+    }
   };
 
   const heldHead = (method: string): number | undefined => {
@@ -1163,6 +1378,9 @@ function buildPool(options: PoolOptions, budgetStore: Budgets, budgetNamespace: 
     if (request.chainId !== undefined && !policy.chainIds.includes(request.chainId)) {
       throw new UnknownChainError(request.chainId);
     }
+    const callPriority = request.priority === undefined
+      ? board.priority()
+      : validatePriority(request.priority, "smart-rpc request.priority");
     touch();
     cache?.touch();
     const warming = warm.touch();
@@ -1181,15 +1399,19 @@ function buildPool(options: PoolOptions, budgetStore: Budgets, budgetNamespace: 
     }
     const signal = request.signal;
     if (signal?.aborted) throw abortError(signal);
-    if (method === "eth_blockNumber" && method === policy.probeMethod && idempotent && (pin?.answersBlockNumber || cache)) {
+    if (method === "eth_blockNumber" && method === policy.probeMethod && idempotent && (pin?.answersBlockNumber || cache || externalHead !== undefined)) {
       const pinned = pin?.blockNumber();
       if (pinned !== undefined) return pinned;
-      const local = cache?.blockNumber();
+      const local = cache?.blockNumber() ?? (
+        externalHead !== undefined && Math.max(0, now() - externalHead.at) <= cacheConfig.maxAgeMs
+          ? toHexQuantity(externalHead.block)
+          : undefined
+      );
       if (local !== undefined) return pin?.answersBlockNumber ? pin.observe(local) : local;
-      const upstream = await sendShared(method, params, signal, idempotent, rebroadcast, NO_BAR, batchOperation);
+      const upstream = await sendShared(method, params, signal, idempotent, rebroadcast, NO_BAR, batchOperation, false, callPriority);
       return pin?.answersBlockNumber ? pin.observe(upstream) : upstream;
     }
-    const cached = cache?.lookup(method, params, idempotent, { now: now(), head: newestHead(method) });
+    const cached = cache?.lookup(method, params, idempotent, newestHead);
     if (cached?.hit) {
       emit({ type: "cache", method, outcome: "hit", stale: cached.stale });
       return cached.result;
@@ -1206,6 +1428,7 @@ function buildPool(options: PoolOptions, budgetStore: Budgets, budgetNamespace: 
           signal,
           batchOperation,
           false,
+          callPriority,
         );
         if (signal?.aborted) throw abortError(signal);
         if (batchOperation?.signal.aborted) throw abortError(batchOperation.signal);
@@ -1230,7 +1453,7 @@ function buildPool(options: PoolOptions, budgetStore: Budgets, budgetNamespace: 
       if ((owner && owner.endpoint !== endpoint.id) || !endpoint.supportsRequest({ method, params: pinned.params })) barred.add(endpoint.id);
     }
     if (!built.some((endpoint) => !barred.has(endpoint.id) && supports(endpoint, method))) throw new EndpointCapabilityError(method);
-    const result = await sendShared(method, pinned.params, signal, idempotent, rebroadcast, barred, batchOperation);
+    const result = await sendShared(method, pinned.params, signal, idempotent, rebroadcast, barred, batchOperation, false, callPriority);
     if (handle && stateful?.release.includes(method) && result === true) handles.delete(handle);
     if (!cached || cached.hit) {
       return method === policy.probeMethod && pin?.answersBlockNumber ? pin.observe(result) : result;
@@ -1248,17 +1471,25 @@ function buildPool(options: PoolOptions, budgetStore: Budgets, budgetNamespace: 
         listeners.delete(listener);
       };
     },
-    snapshot: (method = policy.probeMethod): readonly EndpointSnapshot[] =>
-      board.snapshot(method).map((entry) => ({
+    snapshot: (method = policy.probeMethod, priority?: RpcPriority): readonly EndpointSnapshot[] =>
+      board.snapshot(method, priority === undefined ? undefined : validatePriority(priority, "smart-rpc snapshot priority")).map((entry) => ({
         ...entry,
         quarantined: quarantined(entry.id),
         ejected: breaker.isOpen(entry.id),
         tokens: budgets.remaining(entry.id),
         throttledMs: budgets.heldMs(entry.id),
       })),
+    priority: (): RpcPriority => board.priority(),
+    setPriority(next: RpcPriority): void {
+      if (closed) throw new TransportClosedError();
+      const previous = board.setPriority(next);
+      if (previous !== next) emit({ type: "priority", previous, priority: next });
+    },
     scores: (): ScoreSnapshot => warm.scores(),
     restoreScores: (snapshot: unknown): boolean => warm.restore(snapshot),
     probe,
+    warmup,
+    observeHead,
     cacheStats: (): CacheStats => cache?.stats() ?? { hits: 0, misses: 0, refreshes: 0, entries: 0, bytes: 0, hotKeys: 0 },
     close(): void {
       if (closed) return;
@@ -1358,11 +1589,15 @@ function poolFingerprint(options: PoolOptions): string {
       id: endpoint.id ?? null,
       url: endpoint.url,
       weight: endpoint.weight ?? 1,
+      weighting: endpoint.weighting ?? null,
+      tier: endpoint.tier ?? "free",
+      transport: endpoint.transport ?? inferEndpointTransport(endpoint.url),
       rps: endpoint.rps ?? null,
       burst: endpoint.burst ?? null,
       pinning: endpoint.pinning !== false,
       providerGroup: endpoint.providerGroup ?? null,
       providerBudget: endpoint.providerBudget ?? null,
+      crossChainBudget: endpoint.crossChainBudget === true,
       budget: endpoint.budget ?? null,
       credentials: endpoint.credentials ?? null,
     })),
@@ -1378,6 +1613,7 @@ function poolFingerprint(options: PoolOptions): string {
       pin: options.policy.pin ?? null,
       shareId: options.policy.shareId ?? null,
       blockHashProbe: options.policy.blockHashProbe === true,
+      blockHashProbeTop: options.policy.blockHashProbeTop ?? null,
     },
     retryCount: options.retryCount ?? null,
     retryDelay: options.retryDelay ?? null,
@@ -1395,7 +1631,12 @@ function poolFingerprint(options: PoolOptions): string {
     coalesce: options.coalesce ?? null,
     cache: options.cache ?? null,
     verifyIdentity: options.verifyIdentity ?? null,
+    identityRefreshMs: options.identityRefreshMs ?? null,
+    mode: options.mode ?? "default",
     score: options.score ?? null,
+    onDemand: options.onDemand === true,
+    priority: options.priority ?? "normal",
+    priorityMultipliers: options.priorityMultipliers ?? null,
   });
 }
 
@@ -1429,6 +1670,15 @@ function buildEndpoints(options: PoolOptions): BuiltEndpoint[] {
     if (!(Number.isFinite(weight) && weight > 0)) {
       throw new Error(`smart-rpc endpoints[${index}].weight must be a finite number above 0.`);
     }
+    if (endpoint.weighting !== undefined && endpoint.weighting !== "fixed" && endpoint.weighting !== "prior") {
+      throw new Error(`smart-rpc endpoints[${index}].weighting must be "fixed" or "prior".`);
+    }
+    const tier = endpoint.tier === undefined
+      ? "free"
+      : validateEndpointTier(endpoint.tier, `smart-rpc endpoints[${index}].tier`);
+    const transport = endpoint.transport === undefined
+      ? inferEndpointTransport(endpoint.url)
+      : validateEndpointTransport(endpoint.transport, `smart-rpc endpoints[${index}].transport`);
     const budget =
       fallback === false
         ? undefined
@@ -1438,12 +1688,16 @@ function buildEndpoints(options: PoolOptions): BuiltEndpoint[] {
       snapshotLabel,
       url: endpoint.url,
       weight,
+      weighting: endpoint.weighting,
+      tier,
+      transport,
       call: endpoint.call,
       supports: endpoint.supports ?? ((): boolean => true),
       supportsRequest: endpoint.supportsRequest ?? ((): boolean => true),
       pinning: endpoint.pinning !== false,
       providerGroup: endpoint.providerGroup,
       providerBudget: options.budget === false ? undefined : resolveEndpointBudget(endpoint.providerBudget ?? {}, undefined, `smart-rpc endpoints[${index}].providerBudget`),
+      crossChainBudget: endpoint.crossChainBudget === true,
       close: endpoint.close,
       retryAfter: endpoint.retryAfter ?? ((): number => 0),
       budget,

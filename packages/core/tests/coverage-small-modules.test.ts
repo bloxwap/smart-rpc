@@ -189,6 +189,21 @@ describe("createSmartRpc", () => {
     return { chainId, method };
   }
 
+  test("routes single requests by chainId and rejects unknown chains", async () => {
+    const seen: string[] = [];
+    const transport: SmartRpcTransport = {
+      chainIds: ["eip155:1"],
+      request: async (request) => {
+        seen.push(request.method);
+        return `ok:${request.method}`;
+      },
+    };
+    const rpc = createSmartRpc({ transports: [transport] });
+    await expect(rpc.request(call("eip155:1", "eth_blockNumber"))).resolves.toBe("ok:eth_blockNumber");
+    expect(seen).toEqual(["eth_blockNumber"]);
+    await expect(rpc.request(call("eip155:999", "eth_blockNumber"))).rejects.toBeInstanceOf(UnknownChainError);
+  });
+
   test("refuses a chain id registered by two transports", () => {
     const one: SmartRpcTransport = { chainIds: ["eip155:1"], request: async () => 1 };
     const two: SmartRpcTransport = { chainIds: ["eip155:10", "eip155:1"], request: async () => 2 };
@@ -263,6 +278,14 @@ describe("createSmartRpc", () => {
 
 describe("score edges", () => {
   const stat = (overrides: Partial<MethodStat>): MethodStat => ({ ...emptyStat(), ...overrides });
+
+  test("blockNumberFromResult ignores non-object or missing-number block payloads", () => {
+    expect(blockNumberFromResult("eth_getBlockByNumber", null, ["latest", false])).toBeNull();
+    expect(blockNumberFromResult("eth_getBlockByNumber", "0x1", ["latest", false])).toBeNull();
+    expect(blockNumberFromResult("eth_getBlockByNumber", { hash: "0xabc" }, ["latest", false])).toBeNull();
+    expect(blockNumberFromResult("eth_getBlockByNumber", { number: "0x10" }, ["latest", false])).toBe(16);
+    expect(toHexQuantity(16)).toBe("0x10");
+  });
 
   test("the error rate never leaves 0..1, whatever the configured step", () => {
     const failing = stat({ ewma: 10, tail: 10, error: 0.9, n: 3 });

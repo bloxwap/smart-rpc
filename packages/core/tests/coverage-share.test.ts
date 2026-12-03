@@ -21,8 +21,12 @@ function fakePool() {
     requestBatch: vi.fn(async (requests: readonly { method: string }[]): Promise<PromiseSettledResult<unknown>[]> =>
       requests.map((request) => ({ status: "fulfilled", value: request.method }))),
     probe: vi.fn(async () => undefined),
+    warmup: vi.fn(async (_options?: { maxEndpoints?: number }) => undefined),
+    observeHead: vi.fn((_head: { number: number; hash?: string; parentHash?: string }) => undefined),
     close: vi.fn<() => void>(),
-    snapshot: vi.fn((_method?: string) => SNAPSHOT),
+    snapshot: vi.fn((_method?: string, _priority?: "low" | "normal" | "high") => SNAPSHOT),
+    priority: vi.fn(() => "normal" as const),
+    setPriority: vi.fn((_priority: "low" | "normal" | "high") => undefined),
     scores: vi.fn(() => SCORES),
     restoreScores: vi.fn((_snapshot: unknown) => true),
     cacheStats: vi.fn(() => STATS),
@@ -184,8 +188,19 @@ describe("lease delegation", () => {
     await expect(lease.probe()).resolves.toBeUndefined();
     expect(pool.probe).toHaveBeenCalledTimes(1);
 
+    await expect(lease.warmup({ maxEndpoints: 2 })).resolves.toBeUndefined();
+    expect(pool.warmup).toHaveBeenCalledWith({ maxEndpoints: 2 });
+
+    lease.observeHead({ number: 42, hash: "0xaa" });
+    expect(pool.observeHead).toHaveBeenCalledWith({ number: 42, hash: "0xaa" });
+
     expect(lease.snapshot("eth_call")).toBe(SNAPSHOT);
-    expect(pool.snapshot).toHaveBeenCalledWith("eth_call");
+    expect(pool.snapshot).toHaveBeenCalledWith("eth_call", undefined);
+    expect(lease.snapshot("eth_call", "high")).toBe(SNAPSHOT);
+    expect(pool.snapshot).toHaveBeenCalledWith("eth_call", "high");
+    expect(lease.priority()).toBe("normal");
+    lease.setPriority("high");
+    expect(pool.setPriority).toHaveBeenCalledWith("high");
     expect(lease.scores()).toBe(SCORES);
     expect(lease.cacheStats()).toBe(STATS);
     expect(lease.restoreScores(SCORES)).toBe(true);
@@ -206,6 +221,9 @@ describe("lease delegation", () => {
     await expect(lease.request({ method: "eth_call" })).rejects.toBeInstanceOf(TransportClosedError);
     await expect(lease.requestBatch([{ method: "eth_call" }])).rejects.toBeInstanceOf(TransportClosedError);
     await expect(lease.probe()).resolves.toBeUndefined();
+    await expect(lease.warmup()).resolves.toBeUndefined();
+    expect(() => lease.observeHead({ number: 1 })).toThrow(TransportClosedError);
+    expect(() => lease.setPriority("high")).toThrow(TransportClosedError);
     expect(lease.restoreScores(SCORES)).toBe(false);
     const listener = vi.fn();
     const stop = lease.onEvent(listener);
@@ -214,6 +232,9 @@ describe("lease delegation", () => {
     expect(pool.request).not.toHaveBeenCalled();
     expect(pool.requestBatch).not.toHaveBeenCalled();
     expect(pool.probe).not.toHaveBeenCalled();
+    expect(pool.warmup).not.toHaveBeenCalled();
+    expect(pool.observeHead).not.toHaveBeenCalled();
+    expect(pool.setPriority).not.toHaveBeenCalled();
     expect(pool.restoreScores).not.toHaveBeenCalled();
     expect(pool.onEvent).not.toHaveBeenCalled();
     peer.close();

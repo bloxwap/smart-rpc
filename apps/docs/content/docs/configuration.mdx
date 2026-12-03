@@ -14,9 +14,12 @@ const transport = hyperevm({
   cache: {
     maxStaleBlocks: 1,
     maxAgeMs: 2_000,
+    timedMaxAgeMs: 2_000,
     refreshInterval: 1_000,
     hotKeys: 64,
+    hotMinReads: 1,
     hotIdleMs: 30_000,
+    maxRefreshesPerTick: 64,
     maxEntries: 1_000,
     maxBytes: 8 * 1024 * 1024,
     logsWindow: 1_000,
@@ -26,7 +29,7 @@ const transport = hyperevm({
 });
 ```
 
-Set `refreshInterval: false` to disable background ticks. Observed heads can still trigger refreshes. Set `copyResults: false` only when cached values are treated as immutable by both the provider and caller. Set `immutableParams: true` only when reused params arrays and their nested values are never mutated.
+Set `refreshInterval: false` to disable background ticks. Observed heads can still trigger refreshes. Raise `hotMinReads` (default `1`) to require repeated reads before a key enters the hot refresh set, and lower `maxRefreshesPerTick` (default `64`) to cap background refreshes per round. Set `timedMaxAgeMs` (default `maxAgeMs`, or `0` to disable) to bound age-keyed timed calls such as HyperCore read precompiles. Set `copyResults: false` only when cached values are treated as immutable by both the provider and caller. Set `immutableParams: true` only when reused params arrays and their nested values are never mutated.
 
 Sends, errors, filters, subscriptions, latest nonces, gas estimates, and pending inclusion results are not cached. Numeric and by-hash results become permanently cacheable only where chain policy permits immutable entries.
 
@@ -38,12 +41,18 @@ Defaults include two extra attempts, a ten-second attempt timeout, power-of-two 
 const transport = hyperevm({
   timeout: 5_000,
   retryCount: 1,
-  race: { width: 2 },
+  mode: "metered", // disables speculative racing; hedges after 120ms / 1.5x tail
+  batch: "auto",   // enables HTTP wire batching only on endpoints declaring capabilities.batch: true
+  identityRefreshMs: 300_000,
   operationBudget: { maxRequests: 32, timeout: 15_000 },
 });
 ```
 
+Set `mode: "metered"` on quota-sensitive workloads to default `race` to `false` and `hedge` to `{ minDelay: 120, multiplier: 1.5 }` unless overridden. On EVM transports, `batch: "auto"` enables HTTP wire batching only on endpoints that declare `capabilities.batch: true` (capped at `min(capabilities.maxBatchSize ?? 10, 10)` with a 2ms wait) while leaving unverified endpoints unbatched. Chain identity checks re-verify during background probes after `identityRefreshMs` (default `300_000` ms, or `Infinity` to verify once per endpoint); user calls reuse the last verified identity without extra round trips. Set `capabilities: { precompiles: false }` on an EVM endpoint that cannot execute chain-specific read precompiles (such as HyperCore `0x…0800`–`0x…08ff`) so those `eth_call` reads route elsewhere.
+
 An operation budget covers identity checks, retries, races, and batch items. Unknown EVM extensions are not raced or coalesced unless explicitly listed as safe methods. Writes and stateful filters remain unshared.
+
+With coalescing enabled, identical eligible reads in one pool’s `requestBatch()` share an in-flight request. Only actual upstream attempts consume the batch budget. Each item retains its own result position and can be cancelled independently.
 
 `coldStart: "ordered"` prefers the configured endpoint order with neutral weights until the pool records a request-latency sample or restores a score book. Health, in-flight load, capabilities, budgets, and identity checks still apply. Normal weighted scoring resumes after that first sample, including a failed request. Background probes do not end this startup phase. The general default is `"weighted"`; HyperEVM uses `"ordered"` for its built-in registries and `"weighted"` when endpoints are supplied explicitly. Set `coldStart` explicitly to override either behavior.
 
@@ -51,7 +60,7 @@ An operation budget covers identity checks, retries, races, and batch items. Unk
 
 ## Connections and startup
 
-Each endpoint's first call waits for its identity check, so a new pool pays one extra round trip per endpoint. Call `pool.probe()` once after constructing a long-lived pool to verify every endpoint and open its connection before the first user request.
+Each endpoint's first call waits for its identity check, so a new pool pays one extra round trip per endpoint. Call `pool.warmup({ maxEndpoints })` to pre-verify chain identity in parallel across up to `maxEndpoints` unverified endpoints before the first user call (or `pool.probe()` to verify and sample heads across every endpoint).
 
 Node's built-in `fetch` closes an idle connection after 4 seconds. A request after a longer pause pays a new TCP and TLS handshake, which measured 40–80ms per request against public endpoints on 2026-11-27. The 4-second head probe keeps connections open only while the pool is busy and probes are enabled. For a Node server, pass a `fetchFn` with a longer keep-alive:
 
@@ -75,15 +84,20 @@ const transport = hyperevm({
     {
       url: process.env.PRIVATE_HYPEREVM_RPC!,
       label: "dedicated",
-      rps: 25,
-      burst: 50,
       providerGroup: "my-provider",
+      providerBudget: {
+        rps: 300,
+        burst: 600,
+        defaultCost: 10,
+        costByMethod: { eth_call: 26, eth_getLogs: 75 },
+      },
+      crossChainBudget: true,
     },
   ],
 });
 ```
 
-Budgets are local conservative settings, not provider guarantees. Provider groups share token buckets across equivalent pools when the same sharing scope and budget key are used. Separate processes and source IP traffic cannot be coordinated by the client.
+Budgets are local conservative settings, not provider guarantees. Add `costByMethod` and `defaultCost` (default `1`) on `budget` or `providerBudget` to weight token buckets in compute units (CU) instead of uniform requests. Provider groups share token buckets across pools in the same `PoolShareScope`; with `crossChainBudget: true` (default when `providerBudget` is configured in `createProviders()`), one account-wide `providerBudget` is shared across multiple chains inside that scope instead of being split per chain. Separate processes and source IP traffic cannot be coordinated by the client.
 
 ## Scoped sharing
 
@@ -118,3 +132,121 @@ const transport = ethereum({
 ```
 
 Every pool also exposes `scores()` and `restoreScores(snapshot)` for custom persistence. Saves are throttled and serialized. Snapshots contain learned score books, not raw unlabeled URLs, heads, identity state, or circuit-breaker state.
+
+## Multi-chain keyed providers
+
+Pass runtime API keys or domain-restricted public client IDs once with `createProviders()` to scale across every supported chain transport without embedding keys in source code or repeating per-chain URLs:
+
+```ts
+import { createProviders, createSmartRpc } from "@bloxwap/smart-rpc";
+import { base } from "@bloxwap/smart-rpc/base";
+import { ethereum } from "@bloxwap/smart-rpc/ethereum";
+import { hyperevm } from "@bloxwap/smart-rpc/hyperevm";
+import { solana } from "@bloxwap/smart-rpc/solana";
+
+const providers = createProviders({
+  alchemy: process.env.ALCHEMY_API_KEY,
+  drpc: process.env.DRPC_API_KEY,
+  dwellir: { key: process.env.DWELLIR_API_KEY ?? "", weight: 3 },
+  thirdweb: process.env.THIRDWEB_CLIENT_ID,
+  custom: {
+    "eip155:999": [{ url: process.env.CHAINSTACK_HYPEREVM_URL!, label: "chainstack:999", rps: 20 }],
+  },
+});
+
+const rpc = createSmartRpc({
+  transports: [
+    ethereum({ providers }),
+    base({ providers }),
+    hyperevm({ providers }),
+    solana({ providers }),
+  ],
+});
+```
+
+Keyed endpoints default to `weight: 2` and per-endpoint `weighting: "fixed"`, so they stay preferred ahead of public fallback defaults even in pools using `weighting: "prior"` (like `hyperevm()`). Public display URLs are redacted so keys never appear in `snapshot()`, `onEvent()`, or error messages. Pass `definitions` and `keys` to register additional third-party keyed services, or `includePublicDefaults: false` to use keyed endpoints exclusively on chains they cover.
+
+## Request scoping & WebSocket-companion mode (`scope` and `onDemand`)
+
+When a WebSocket already streams `newHeads` and `logs`, scope down HTTP RPC traffic with `scope` and disable background polling/refreshes/racing with `onDemand: true`:
+
+```ts
+const providers = createProviders({
+  dwellir: {
+    key: process.env.DWELLIR_API_KEY ?? "",
+    scope: ["state", "gas", "writes"], // spend keyed quota only on these categories
+  },
+});
+
+const rpc = hyperevm({
+  chainId: 999,
+  providers,
+  onDemand: true,                    // disables periodic probes, background cache refreshes, and racing
+  scope: ["state", "gas", "writes"], // rejects logs/blocks/filters locally before any HTTP call
+});
+```
+
+`scope` accepts either a category allowlist (`"state"`, `"gas"`, `"writes"`, `"blocks"`, `"transactions"`, `"logs"`, `"filters"`, `"meta"`, `"debug"`, `"trace"`) or `{ allow, deny, allowMethods, denyMethods }`. Chain identity checks (`eth_chainId` / `getGenesisHash`) stay permitted under allowlists unless explicitly blocked in `denyMethods`.
+
+### WebSocket failover, `observeHead()`, and bisecting `requestLogs()`
+
+Use `createWebSocketPool()` from `@bloxwap/smart-rpc/ethereum` or `@bloxwap/smart-rpc/hyperevm` for verified multi-endpoint WebSocket failover with automatic subscription replay and redacted endpoint labels. Pipe `newHeads` directly into `pool.observeHead()` to keep head tracking, cache freshness, and reorg invalidation up to date without HTTP polling:
+
+```ts
+import { createWebSocketPool, ethereum, requestLogs } from "@bloxwap/smart-rpc/ethereum";
+
+const pool = ethereum({ onDemand: true });
+const ws = createWebSocketPool({
+  endpoints: ["wss://ethereum-rpc.publicnode.com", process.env.BACKUP_WSS_URL!],
+  expectedChainId: 1,
+  onHead: (head) => pool.observeHead(head),
+});
+
+const sub = await ws.subscribe({
+  params: ["newHeads"],
+  onData: (block) => console.log(block),
+});
+
+// Split large numeric log ranges and automatically bisect chunks on provider restriction errors:
+const logs = await requestLogs(pool, { fromBlock: "0x100000", toBlock: "0x101000", address }, {
+  maxBlockRange: 500,
+  minBlockRange: 10,
+  autoBisect: true,
+  maxRequests: 100,
+});
+```
+
+`requestLogs()` splits explicit numeric ranges within `maxRequests` and, with `autoBisect: true` (default), recursively halves any chunk that fails with a provider restriction error down to `minBlockRange` (default `1`) without returning partial results.
+
+## Dynamic connector priority (`priority` and `setPriority`)
+
+Adjust routing priority dynamically at runtime—on any single pool (`hyperevm`, `ethereum`, `solana`, etc.), dual-network `hyperevm()`, or multi-chain `createSmartRpc()` connector—or override it per request:
+
+```ts
+const rpc = createSmartRpc({
+  transports: [
+    hyperevm({ providers, priority: "normal" }),
+    solana({ providers, priority: "normal" }),
+  ],
+});
+
+// Passive polling / no active position — conserve keyed quota on free RPCs:
+rpc.setPriority("low");
+
+// User opens a position or enters active trading — prioritize keyed RPCs and WebSockets:
+rpc.setPriority("high");
+
+// Or boost a single execution-critical call without mutating connector state:
+await rpc.request({
+  chainId: "eip155:999",
+  method: "eth_sendRawTransaction",
+  params: [signedTx],
+  priority: "high",
+});
+```
+
+Priority applies soft weight multipliers based on each endpoint's `tier` (`"free"` vs `"keyed"`, auto-tagged by `createProviders()`) and `transport` (`"http"` vs `"websocket"`, auto-inferred from `wss:` / `ws:` URLs):
+
+- `"low"` (`free: 1.5x`, `keyed: 0.5x`, `websocket: 1x`): favors free public RPCs during passive polling.
+- `"normal"` (`1x` across the board, default): preserves configured weights and default P2C balancing.
+- `"high"` (`free: 1x`, `keyed: 2x`, `websocket: 1.5x` — compounding to `3x` for keyed WebSockets) and defaults to `"best"` selection when `routing` is unset. Healthy free endpoints remain automatic fallbacks if keyed or WebSocket endpoints slow down, lag, or hit rate limits. Customize multipliers via `priorityMultipliers`.

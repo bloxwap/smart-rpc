@@ -10,16 +10,22 @@
 
 /** A request budget for one endpoint, or the default for every endpoint. */
 export interface BudgetOptions {
-  /** Sustained requests per second, above 0. */
+  /** Sustained requests (or compute units) per second, above 0. */
   rps: number;
-  /** Requests that may go at once after a quiet spell, at least 1. Default: `max(1, ceil(rps * 2))`. */
+  /** Requests (or compute units) that may go at once after a quiet spell, at least 1. Default: `max(1, ceil(rps * 2))`. */
   burst?: number | undefined;
+  /** Optional per-method token cost overrides (e.g. compute units). Every cost must be a finite number above 0. */
+  costByMethod?: Readonly<Record<string, number>> | undefined;
+  /** Default token cost for methods not listed in `costByMethod`. Default: `1`. Must be a finite number above 0. */
+  defaultCost?: number | undefined;
 }
 
 /** A validated budget. */
 export interface BudgetConfig {
   rps: number;
   burst: number;
+  costByMethod?: Readonly<Record<string, number>> | undefined;
+  defaultCost?: number | undefined;
 }
 
 interface Bucket {
@@ -38,6 +44,10 @@ interface Bucket {
   cutAt: number;
   /** When `rps` last recovered. */
   grownAt: number;
+  /** Optional per-method token cost overrides. */
+  readonly costByMethod: Readonly<Record<string, number>> | undefined;
+  /** Optional default token cost for methods not listed in `costByMethod`. */
+  readonly defaultCost: number | undefined;
 }
 
 /** Rate-limit state for one endpoint. */
@@ -106,32 +116,113 @@ export function resolveDefaultBudget(
   where = "smart-rpc budget",
 ): BudgetConfig | false | undefined {
   if (value === false || value === undefined) return value;
-  return validBudget(value.rps, value.burst, where);
+  return validBudget(value.rps, value.burst, where, value.costByMethod, value.defaultCost);
 }
 
 /**
- * The budget for one endpoint: its own `rps` and `burst` over the transport default.
+ * The budget for one endpoint: its own `rps`, `burst`, and method costs over the transport default.
  * A transport `budget` of `false` turns every budget off.
  */
 export function resolveEndpointBudget(
-  endpoint: { rps?: number | undefined; burst?: number | undefined },
+  endpoint: {
+    rps?: number | undefined;
+    burst?: number | undefined;
+    costByMethod?: Readonly<Record<string, number>> | undefined;
+    defaultCost?: number | undefined;
+  },
   fallback: BudgetConfig | false | undefined,
   where: string,
 ): BudgetConfig | undefined {
   if (fallback === false) return undefined;
-  if (endpoint.rps === undefined && endpoint.burst === undefined) return fallback;
-  const rps = endpoint.rps ?? fallback?.rps;
-  if (rps === undefined) throw new Error(`${where}.burst needs an rps, on the endpoint or in budget.`);
-  const burst = endpoint.burst;
-  return validBudget(rps, burst, where);
+  if (
+    endpoint.rps === undefined &&
+    endpoint.burst === undefined &&
+    endpoint.costByMethod === undefined &&
+    endpoint.defaultCost === undefined
+  ) {
+    return fallback;
+  }
+  let rps: number;
+  let burst = endpoint.burst;
+  if (endpoint.rps !== undefined) {
+    rps = endpoint.rps;
+  } else if (fallback !== undefined) {
+    rps = fallback.rps;
+    burst ??= fallback.burst;
+  } else {
+    const field = endpoint.burst !== undefined
+      ? "burst"
+      : endpoint.costByMethod !== undefined
+        ? "costByMethod"
+        : "defaultCost";
+    throw new Error(`${where}.${field} needs an rps, on the endpoint or in budget.`);
+  }
+  const costByMethod = endpoint.costByMethod ?? fallback?.costByMethod;
+  const defaultCost = endpoint.defaultCost ?? fallback?.defaultCost;
+  return validBudget(rps, burst, where, costByMethod, defaultCost);
 }
 
-function validBudget(rps: number, burst: number | undefined, where: string): BudgetConfig {
+function validBudget(
+  rps: number,
+  burst: number | undefined,
+  where: string,
+  costByMethod?: Readonly<Record<string, number>>,
+  defaultCost?: number,
+): BudgetConfig {
   if (!(Number.isFinite(rps) && rps > 0)) throw new Error(`${where}.rps must be a finite number above 0.`);
   if (burst !== undefined && !(Number.isFinite(burst) && burst >= 1)) {
     throw new Error(`${where}.burst must be a finite number of at least 1.`);
   }
-  return { rps, burst: burst ?? defaultBurst(rps) };
+  if (defaultCost !== undefined && !(Number.isFinite(defaultCost) && defaultCost > 0)) {
+    throw new Error(`${where}.defaultCost must be a finite number above 0.`);
+  }
+  let validatedCosts: Record<string, number> | undefined;
+  if (costByMethod !== undefined) {
+    validatedCosts = {};
+    for (const [method, cost] of Object.entries(costByMethod)) {
+      if (!(Number.isFinite(cost) && cost > 0)) {
+        throw new Error(`${where}.costByMethod["${method}"] must be a finite number above 0.`);
+      }
+      validatedCosts[method] = cost;
+    }
+  }
+  const config: BudgetConfig = { rps, burst: burst ?? defaultBurst(rps) };
+  if (validatedCosts !== undefined) config.costByMethod = validatedCosts;
+  if (defaultCost !== undefined) config.defaultCost = defaultCost;
+  return config;
+}
+
+/** Clamp a request's cost to the bucket's capacity so a heavy call succeeds once full instead of deadlocking. */
+function effectiveCost(bucket: Bucket, cost: number): number {
+  return Math.max(0, Math.min(cost, bucket.burst));
+}
+
+function bucketCost(bucket: Bucket | undefined, method: string | undefined): number | undefined {
+  if (!bucket) return undefined;
+  if (method !== undefined && bucket.costByMethod !== undefined && Object.hasOwn(bucket.costByMethod, method)) {
+    return bucket.costByMethod[method];
+  }
+  return bucket.defaultCost;
+}
+
+function sameCosts(
+  left: Readonly<Record<string, number>> | undefined,
+  right: Readonly<Record<string, number>> | undefined,
+): boolean {
+  if (left === right) return true;
+  if (!left || !right) return false;
+  const keys = Object.keys(left);
+  if (keys.length !== Object.keys(right).length) return false;
+  return keys.every((key) => Object.hasOwn(right, key) && left[key] === right[key]);
+}
+
+function sameBudget(left: BudgetConfig | undefined, right: BudgetConfig | undefined): boolean {
+  return (
+    left?.rps === right?.rps &&
+    left?.burst === right?.burst &&
+    left?.defaultCost === right?.defaultCost &&
+    sameCosts(left?.costByMethod, right?.costByMethod)
+  );
 }
 
 /**
@@ -159,8 +250,7 @@ export class Budgets {
   /** Endpoint and provider buckets are charged together; adding a URL never refills a provider. */
   configure(id: string, config: BudgetConfig | undefined, group?: string, provider?: BudgetConfig): void {
     if (this.#recorded.has(id)) {
-      const previous = this.#recorded.get(id);
-      if (previous?.rps !== config?.rps || previous?.burst !== config?.burst) {
+      if (!sameBudget(this.#recorded.get(id), config)) {
         throw new Error(`Conflicting request budgets for endpoint ${id}.`);
       }
     } else {
@@ -171,21 +261,41 @@ export class Budgets {
     if (provider) {
       if (group === undefined) throw new Error("providerBudget requires providerGroup.");
       const existing = this.#providers.get(group);
-      if (existing && (existing.baseRps !== provider.rps || existing.baseBurst !== provider.burst)) {
+      if (
+        existing &&
+        (existing.baseRps !== provider.rps ||
+          existing.baseBurst !== provider.burst ||
+          existing.defaultCost !== provider.defaultCost ||
+          !sameCosts(existing.costByMethod, provider.costByMethod))
+      ) {
         throw new Error(`Conflicting request budgets for provider group ${group}.`);
       }
       if (!existing) this.#providers.set(group, this.#make(provider, false));
     }
   }
 
-  has(id: string): boolean { return this.heldMs(id) === 0 && this.#for(id).every((bucket) => bucket.tokens >= 1); }
+  /**
+   * Token cost for `method` on endpoint `id`.
+   * Uses the endpoint's `costByMethod[method] ?? defaultCost`, falling back to its provider group's cost, else `1`.
+   */
+  costFor(id: string, method?: string): number {
+    const own = bucketCost(this.#buckets.get(id), method);
+    if (own !== undefined) return own;
+    const group = this.#groups.get(id);
+    const shared = group === undefined ? undefined : this.#providers.get(group);
+    return bucketCost(shared, method) ?? 1;
+  }
+
+  has(id: string, cost = 1): boolean {
+    return this.heldMs(id) === 0 && this.#for(id).every((bucket) => bucket.tokens >= effectiveCost(bucket, cost));
+  }
 
   /** Atomic check and charge prevent simultaneous racers from overspending a shared quota. */
-  take(id: string): boolean {
+  take(id: string, cost = 1): boolean {
     if (this.heldMs(id) > 0) return false;
     const buckets = this.#for(id);
-    if (buckets.some((bucket) => bucket.tokens < 1)) return false;
-    for (const bucket of buckets) bucket.tokens -= 1;
+    if (buckets.some((bucket) => bucket.tokens < effectiveCost(bucket, cost))) return false;
+    for (const bucket of buckets) bucket.tokens -= effectiveCost(bucket, cost);
     if (!this.#buckets.has(id) || this.#buckets.get(id)?.learned === true) this.#record(id);
     return true;
   }
@@ -197,11 +307,14 @@ export class Budgets {
     return buckets.length === 0 ? null : Math.floor(Math.min(...buckets.map((bucket) => bucket.tokens)));
   }
 
-  refillMs(ids: Iterable<string>): number {
+  refillMs(ids: Iterable<string>, cost = 1): number {
     let soonest = Number.POSITIVE_INFINITY;
     for (const id of ids) {
       const held = this.heldMs(id);
-      const wait = Math.max(held, ...this.#for(id).map((bucket) => Math.ceil(((1 - bucket.tokens) * 1_000) / bucket.rps)));
+      const wait = Math.max(
+        held,
+        ...this.#for(id).map((bucket) => Math.ceil(((effectiveCost(bucket, cost) - bucket.tokens) * 1_000) / bucket.rps)),
+      );
       soonest = Math.min(soonest, wait);
     }
     return Number.isFinite(soonest) ? soonest : 0;
@@ -282,7 +395,7 @@ export class Budgets {
     const rps = Math.max(MIN_LEARNED_RPS, ceiling * RATE_LIMIT_DECREASE);
     const bucket: Bucket = {
       baseRps: ceiling, baseBurst: defaultBurst(ceiling), rps, burst: defaultBurst(rps), tokens: 0, at: now,
-      learned: true, cutAt: now, grownAt: now,
+      learned: true, cutAt: now, grownAt: now, costByMethod: undefined, defaultCost: undefined,
     };
     return bucket;
   }
@@ -309,6 +422,7 @@ export class Budgets {
     return {
       baseRps: config.rps, baseBurst: config.burst, rps: config.rps, burst: config.burst, tokens: config.burst,
       at: undefined, learned, cutAt: Number.NEGATIVE_INFINITY, grownAt: Number.NEGATIVE_INFINITY,
+      costByMethod: config.costByMethod, defaultCost: config.defaultCost,
     };
   }
 

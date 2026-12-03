@@ -14,11 +14,15 @@ export type EthereumSubscription = Awaited<ReturnType<SocketValue["subscribe"]>>
 
 export interface ViemConnectionOptions {
   timeout: number;
+  /** Redacted display URL scrubbed into thrown errors when different from `url`. */
+  publicUrl?: string | undefined;
   batch?: boolean | { batchSize?: number; wait?: number } | undefined;
   fetchFn?: ((input: string | URL | Request, init?: RequestInit) => Promise<Response>) | undefined;
   headers?: Readonly<Record<string, string>> | undefined;
   /** Required for a dedicated subscription session, verified on its own connection. */
   expectedChainId?: number | undefined;
+  /** Methods allowed into an HTTP wire batch. Default: {@link isIdempotentMethod}. */
+  isBatchable?: ((method: string) => boolean) | undefined;
   reconnect?: WebSocketTransportConfig["reconnect"] | undefined;
 }
 
@@ -58,6 +62,7 @@ export function connectViem(url: string, options: ViemConnectionOptions): ViemCo
       });
   const instance = transport({ retryCount: 0, timeout: options.timeout });
   const request = instance.request.bind(instance);
+  const isBatchable = options.isBatchable ?? isIdempotentMethod;
   const batches = new BatchCancellation(options.batch);
   const subscriptions = new Set<EthereumSubscription>();
   let closed = false;
@@ -124,7 +129,7 @@ export function connectViem(url: string, options: ViemConnectionOptions): ViemCo
       if (closed) throw new Error("Connection is closed.");
       try {
         const body = { method: args.method, params: args.params ?? [] } as Parameters<typeof request>[0];
-        if (!websocket && options.batch && isIdempotentMethod(args.method)) {
+        if (!websocket && options.batch && isBatchable(args.method)) {
           // viem groups by URL and signal. A connection-local shared signal permits a
           // real wire batch without one cancelled caller aborting its live neighbors.
           return await batches.run(callOptions?.signal, (signal) => request(body, { signal }));
@@ -136,6 +141,7 @@ export function connectViem(url: string, options: ViemConnectionOptions): ViemCo
           { signal: callOptions?.signal ?? new AbortController().signal },
         );
       } catch (error) {
+        if (options.publicUrl && options.publicUrl !== url) redactError(error, url, options.publicUrl);
         const waited = hint.take();
         if (waited > 0) attachRetryAfter(error, waited);
         throw error;
@@ -241,13 +247,28 @@ function watchSocket(value: object, onReplace: () => void): () => void {
   };
 }
 
+const MAX_RATE_LIMIT_RESET_MS = 300_000;
+const UNIX_EPOCH_SECONDS_THRESHOLD = 1_000_000_000;
+
+function rateLimitResetMs(headers: Headers, now: number): number {
+  const raw = headers.get("x-ratelimit-reset") ?? headers.get("ratelimit-reset");
+  if (raw === null) return 0;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  const ms = n > UNIX_EPOCH_SECONDS_THRESHOLD
+    ? Math.max(0, Math.ceil(n * 1_000 - now))
+    : Math.ceil(n * 1_000);
+  return Math.min(MAX_RATE_LIMIT_RESET_MS, ms);
+}
+
 function retryHint(): { record: (response: Response) => void; take: () => number } {
   let until = 0;
   return {
     record(response: Response): void {
       if (response.status !== 429 && response.status !== 503) return;
-      const asked = retryAfterMs({ headers: response.headers }, Date.now());
-      if (asked > 0) until = Math.max(until, Date.now() + asked);
+      const now = Date.now();
+      const asked = retryAfterMs({ headers: response.headers }, now) || rateLimitResetMs(response.headers, now);
+      if (asked > 0) until = Math.max(until, now + asked);
     },
     take(): number {
       const left = Math.max(0, until - Date.now());
@@ -265,4 +286,19 @@ function attachRetryAfter(error: unknown, ms: number): void {
     configurable: true,
     value: new Headers({ "retry-after": String(seconds) }),
   });
+}
+
+function redactError(error: unknown, secretUrl: string, publicUrl: string): void {
+  let current: unknown = error;
+  for (let depth = 0; depth < 4 && typeof current === "object" && current !== null; depth += 1) {
+    const record = current as Record<string, unknown>;
+    if (typeof record.url === "string") record.url = record.url.replaceAll(secretUrl, publicUrl);
+    if (typeof record.message === "string") record.message = record.message.replaceAll(secretUrl, publicUrl);
+    if (Array.isArray(record.metaMessages)) {
+      record.metaMessages = record.metaMessages.map((entry) =>
+        typeof entry === "string" ? entry.replaceAll(secretUrl, publicUrl) : /* v8 ignore next -- @preserve viem metaMessages are strings */ entry,
+      );
+    }
+    current = record.cause;
+  }
 }

@@ -51,13 +51,41 @@ describe("endpoint weighting", () => {
     expect(best(scores)).toBe("fast-new");
   });
 
+  test("per-endpoint weighting overrides the pool weighting mode", () => {
+    const mixed = new Scoreboard(
+      [
+        { id: "keyed", url: "keyed", index: 0, weight: 2, weighting: "fixed", supports: () => true },
+        { id: "public-new", url: "public-new", index: 1, weight: 0.15, supports: () => true },
+        { id: "public-old", url: "public-old", index: 2, weight: 1, supports: () => true },
+      ],
+      { perMethod: true, headLag: false, maxLag: 2, staleMs: 30_000, now: () => 0, weighting: "prior" },
+    );
+    for (let index = 0; index < 5; index += 1) {
+      mixed.success("keyed", "eth_call", 150, true);
+      mixed.success("public-new", "eth_call", 120, true);
+      mixed.success("public-old", "eth_call", 400, true);
+    }
+    // Keyed endpoint keeps its fixed 2x weight (150 / 2 = 75) while public-new faded from 0.15 -> 1 (120).
+    expect(best(mixed)).toBe("keyed");
+    const snap = Object.fromEntries(mixed.snapshot("eth_call").map((row) => [row.id, row.score]));
+    expect(snap.keyed).toBeCloseTo(75);
+    expect(snap["public-new"]).toBeCloseTo(120);
+    expect(snap["public-old"]).toBeCloseTo(400);
+  });
+
   test("invalid modes and incompatible shared leases are rejected", () => {
     const nodes = [{ id: "node", url: "https://node.example", call: async () => "0x1" }];
     expect(() => pool(nodes, { weighting: "invalid" as PoolOptions["weighting"] })).toThrow(/weighting/);
+    expect(() => pool([{ ...nodes[0]!, weighting: "invalid" as "fixed" }])).toThrow(/endpoints\[0\]\.weighting/);
     const scope = createPoolScope();
     const first = pool(nodes, { weighting: "prior", sharing: { scope, key: "same" } });
     try {
       expect(() => pool(nodes, { weighting: "fixed", sharing: { scope, key: "same" } })).toThrow(/incompatible|different|conflict/i);
     } finally { first.close(); scope.close(); }
+    const epScope = createPoolScope();
+    const keyed = pool([{ ...nodes[0]!, weight: 2, weighting: "fixed" }], { sharing: { scope: epScope, key: "ep" } });
+    try {
+      expect(() => pool([{ ...nodes[0]!, weight: 2, weighting: "prior" }], { sharing: { scope: epScope, key: "ep" } })).toThrow(/incompatible|different|conflict/i);
+    } finally { keyed.close(); epScope.close(); }
   });
 });

@@ -103,7 +103,7 @@ const RATE_LIMIT_CODES: ReadonlySet<number> = new Set([429, -32005]);
  * The endpoint is not treated as sick.
  */
 const BLOCK_NOT_HELD_MESSAGE =
-  /header not found|unknown block|invalid block range|block range extends beyond|beyond (?:the )?(?:current )?head/i;
+  /header not found|unknown block|invalid block range|invalid block height|block range extends beyond|beyond (?:the )?(?:current )?head/i;
 
 /**
  * How an endpoint error bears on routing.
@@ -348,7 +348,8 @@ function hasExceededQuota(lower: string): boolean {
 function hasSpanLimitWording(text: string): boolean {
   const lower = text.toLowerCase();
   if (
-    lower.includes("retry with the range") || lower.includes("response size") || lower.includes("size limit") ||
+    lower.includes("retry with the range") || lower.includes("response size") || lower.includes("response is too big") ||
+    lower.includes("response too big") || lower.includes("response too large") || lower.includes("size limit") ||
     lower.includes("size exceeded") || lower.includes("deliverable ceiling") || lower.includes("narrow the query") ||
     lower.includes("reduce the block range") || lower.includes("requested blocks") || lower.includes("too many results") ||
     lower.includes("too many logs") || lower.includes("too many blocks")

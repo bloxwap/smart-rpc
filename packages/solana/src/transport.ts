@@ -6,7 +6,14 @@
  * @module
  */
 
-import { createPool, type PoolOptions, type RpcPool } from "@smart-rpc/core";
+import {
+  compileRequestScope,
+  createPool,
+  type PoolOptions,
+  type RequestScope,
+  type RpcPool,
+  type RpcProviders,
+} from "@smart-rpc/core";
 
 import { jsonRpcCaller, type FetchLike } from "./client.js";
 import {
@@ -32,6 +39,10 @@ export interface SolanaOptions extends Omit<PoolOptions, "endpoints" | "policy">
   chainIds?: readonly string[] | undefined;
   /** Complete endpoint override. Omit to use the cluster's source-backed public registry and budgets. */
   endpoints?: readonly (string | SolanaEndpointConfig)[] | undefined;
+  /** Multi-chain keyed providers from `createProviders()`. Prepended ahead of defaults in descending weight order. */
+  providers?: RpcProviders | undefined;
+  /** Restrict which request categories or exact methods this transport will serve. */
+  scope?: RequestScope | undefined;
   /** Expected `getGenesisHash`. Default: the cluster's genesis hash. */
   genesisHash?: string | undefined;
   /** Commitment sent with `getSlot` probes. Default: `"processed"`, matching smart-solana. */
@@ -60,11 +71,14 @@ export function solana(options: SolanaOptions = {}): RpcPool {
   const genesis = options.genesisHash ?? defaultGenesisHash(cluster);
   const chainIds = options.chainIds ?? defaultChainIds(cluster);
   assertSolanaChainIds(cluster, chainIds, genesis, options.endpoints !== undefined, options.genesisHash !== undefined);
-  const endpoints = options.endpoints ?? defaultEndpoints(cluster);
+  const baseEndpoints = options.endpoints ?? defaultEndpoints(cluster);
+  const endpoints = mergeSolanaProviders(cluster, baseEndpoints, options.providers);
   const {
     cluster: _cluster,
     chainIds: _chainIds,
     endpoints: _endpoints,
+    providers: _providers,
+    scope,
     genesisHash: _genesisHash,
     commitment,
     fetchFn,
@@ -77,19 +91,31 @@ export function solana(options: SolanaOptions = {}): RpcPool {
   void _genesisHash;
   void _cluster;
   void _endpoints;
+  void _providers;
+  const identityMethod = options.verifyIdentity !== false ? "getGenesisHash" : undefined;
+  const poolScope = compileRequestScope(scope, "solana", identityMethod);
   return createPool({
     ...poolOptions,
     endpoints: endpoints.map((input) => {
       const config = typeof input === "string" ? { url: input } : input;
       const unsupported = new Set(config.unsupportedMethods ?? []);
+      const endpointScope = compileRequestScope(config.scope, "solana", identityMethod);
       return {
         id: config.label,
-        url: config.url,
+        url: config.publicUrl ?? config.url,
         weight: config.weight,
+        weighting: config.weighting,
+        tier: config.tier,
+        transport: config.transport,
         rps: config.rps,
         burst: config.burst,
-        call: jsonRpcCaller(config.url, fetchFn),
-        supports: (method: string): boolean => !unsupported.has(method),
+        credentials: solanaCredentialKey(config.headers, config.publicUrl !== undefined ? config.url : undefined),
+        providerGroup: config.providerGroup,
+        providerBudget: config.providerBudget,
+        crossChainBudget: config.crossChainBudget,
+        call: jsonRpcCaller(config.url, fetchFn, config.headers, config.publicUrl),
+        supports: (method: string): boolean =>
+          !unsupported.has(method) && (!poolScope || poolScope(method)) && (!endpointScope || endpointScope(method)),
       };
     }),
     policy: {
@@ -111,6 +137,7 @@ export function solana(options: SolanaOptions = {}): RpcPool {
         safeMethods: safeMethods ?? [],
         slotTimeMs: slotTimeMs ?? SOLANA_SLOT_TIME_MS,
         fetch: functionId(fetchFn),
+        scope: scope ?? null,
       }),
       isRebroadcastMethod: isSolanaRebroadcast,
       isHeadSensitive: isHeadSensitiveSolanaMethod,
@@ -120,6 +147,46 @@ export function solana(options: SolanaOptions = {}): RpcPool {
       blockTimeMs: slotTimeMs ?? SOLANA_SLOT_TIME_MS,
     },
   });
+}
+
+function mergeSolanaProviders(
+  cluster: SolanaCluster,
+  baseEndpoints: readonly (string | SolanaEndpointConfig)[],
+  providers: RpcProviders | undefined,
+): readonly (string | SolanaEndpointConfig)[] {
+  if (!providers) return baseEndpoints;
+  const keyed: SolanaEndpointConfig[] = providers.endpointsFor(`solana:${cluster}`).map((entry) => ({
+    url: entry.url,
+    publicUrl: entry.publicUrl,
+    label: entry.id,
+    weight: entry.weight,
+    weighting: entry.weighting,
+    tier: entry.tier,
+    transport: entry.transport,
+    rps: entry.rps,
+    burst: entry.burst,
+    headers: entry.headers,
+    providerGroup: entry.providerGroup,
+    providerBudget: entry.providerBudget,
+    crossChainBudget: entry.crossChainBudget,
+    unsupportedMethods: entry.unsupportedMethods,
+    scope: entry.scope,
+  }));
+  if (keyed.length === 0) return baseEndpoints;
+  return providers.includePublicDefaults ? [...keyed, ...baseEndpoints] : keyed;
+}
+
+function solanaCredentialKey(
+  headers: Readonly<Record<string, string>> | undefined,
+  secretUrl?: string | undefined,
+): string | undefined {
+  const entries = headers
+    ? Object.entries(headers)
+        .map(([name, value]) => [name.toLowerCase(), value] as const)
+        .sort(([left], [right]) => left.localeCompare(right))
+    : [];
+  if (entries.length === 0 && secretUrl === undefined) return undefined;
+  return secretUrl === undefined ? JSON.stringify(entries) : JSON.stringify([entries, secretUrl]);
 }
 
 function assertSolanaChainIds(

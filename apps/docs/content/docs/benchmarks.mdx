@@ -50,7 +50,7 @@ This includes pool construction and live identity verification in the first-read
 
 ## Live RPC and router benchmark
 
-`pnpm benchmark:rpcs` runs `scripts/benchmark-rpcs.mjs`. It measures every mainnet registry endpoint directly, then sends a read workload through the transport's own router and compares the two. It imports the release build from `packages/smart-rpc/dist`, so build first. It is read-only, sends small paced volumes, and is not part of CI.
+`pnpm benchmark:rpcs` runs `scripts/benchmark-rpcs.mjs`. It probes each mainnet registry endpoint, then replays one caller workload on a selected direct endpoint and the default router. It imports the release build from `packages/smart-rpc/dist`, so build first. It is read-only, sends small paced volumes, and is not part of CI.
 
 ```sh
 pnpm build
@@ -62,7 +62,7 @@ pnpm benchmark:rpcs --help
 | --- | --- |
 | `--protocol <list>` | Comma-separated transport subpaths. Default: every mainnet registry. |
 | `--rounds <n>` | Synchronized head rounds per chain in phase A, 1–30. Default: 8. |
-| `--router <n>` | Router requests per chain in phase B, 0–200. Default: 40. `0` skips phase B. |
+| `--router <n>` | Requests on each arm of the comparison per chain in phase B, 0–200. Default: 40. `0` skips phase B. |
 | `--timeout <ms>` | Deadline per direct request. Default: 8000. |
 | `--chains <n>` | Chains benchmarked at the same time, 1–8. Default: 4. |
 
@@ -70,10 +70,10 @@ JSON goes to stdout and progress to stderr. Pass these options directly, not aft
 
 ### Phase A: direct endpoint probes
 
-Each endpoint is checked for chain identity first (`eth_chainId`, or `getGenesisHash` on Solana), and mismatches are left out of head comparisons. Then, in each round, every endpoint gets two requests at the same time as its peers:
+Each endpoint is checked for chain identity first (`eth_chainId`, or `getGenesisHash` on Solana), and mismatches are left out of head comparisons. In each round the verified endpoints are probed concurrently. A successful head read is followed by a separately paced balance read:
 
 - the head method (`eth_blockNumber`, or `getSlot` at `processed` commitment), which gives head latency, success rate and the head itself;
-- a same-method state read with distinct parameters (`eth_getBalance` at `latest`, or `getBalance`), which no edge cache can answer.
+- a balance read with a different address or account in each round.
 
 Lag is time-aligned. An endpoint lags only behind heads that other endpoints had already reported by the time its own answer arrived (with 50ms of slack). A slow responder is therefore not marked behind for missing a block that did not exist when it answered. The pool uses the same idea for its own lag; see [Defaults](./reference#defaults).
 
@@ -81,28 +81,26 @@ After the rounds, each endpoint gets capability probes: a two-item JSON-RPC batc
 
 Requests are paced per provider (by `providerGroup`, else provider name) across every chain in the run. The pace is the registry's `rps`, the provider budget, or 2 requests/s for endpoints without a budget, and never more than 4 requests/s, because many providers apply one quota per IP across chains.
 
-### Phase B: the router
+### Phase B: matched direct and router traces
 
-Phase B builds each chain's default transport and sends `--router` requests from four concurrent workers, each pausing 100ms between requests. The workload cycles through four reads with distinct parameters, so the router's cache cannot answer them:
+The benchmark picks the identity-verified endpoint with the lowest balance p50 among endpoints that passed at least 80% of head and balance rounds. It generates one trace using that endpoint's observed head. EVM workloads cycle through `eth_getBalance`, `eth_getTransactionCount`, a recent numbered `eth_getBlockByNumber`, and `eth_blockNumber`. Solana workloads cycle through `getBalance`, `getAccountInfo`, `getLatestBlockhash`, and `getSlot`.
 
-- EVM: `eth_getBalance` and `eth_getTransactionCount` at `latest` for distinct addresses, `eth_getBlockByNumber` for a different recent block each time, and `eth_blockNumber`.
-- Solana: `getBalance` and `getAccountInfo` for distinct accounts, `getLatestBlockhash`, and `getSlot`.
-
-Answers under 3ms count as served locally (coalesced or cached) and are kept out of the latency figures. The result records router p50/p95, success rate, elapsed time, which endpoint served each request, pool events, failures by method and error, and a final endpoint snapshot.
+Four workers send the trace to that endpoint. Each worker pauses 100ms between requests and observes provider pacing. The benchmark records actual dispatch times, then schedules the same methods and parameters at those offsets on a fresh router. Direct latency starts after the benchmark's pacing wait. Router latency starts at dispatch and includes any wait the router imposes. The direct arm makes one fetch per request with the configured direct timeout and counts every send. The direct endpoint has already passed identity verification. The router uses its default timeouts, verifies its own endpoints, and may retry or race calls. Both arms run in the same process and can reuse HTTP connections.
 
 ### Reading the results
 
-Each chain reports two baselines. `bestDirectP50` is the fastest healthy endpoint's head-method latency. `bestDirectReadP50` is the fastest healthy endpoint's same-method state read. `routerVsBestP50` and `routerVsBestReadP50` divide the router p50 by each.
+JSON reports with `schemaVersion: 2` give the following measurements.
 
-Compare the router with `bestDirectReadP50`. dRPC answers `eth_blockNumber` from an edge cache in about 35–45ms, while its state reads on the same chains take 100ms or more. A router serving real reads cannot match a cached head answer, so `routerVsBestP50` overstates the gap wherever dRPC is in the pool. Only the same-method comparison measures routing.
+- `direct` and `router` each report overall and per-method request counts, successes, failures, and nearest-rank p50/p95 in milliseconds. Latency includes every successful caller, including cache hits and coalesced reads. The `trace` records inputs, actual dispatch offsets for both arms, and both outcomes so failures and method mix are visible.
+- `routerVsDirectP50` compares the matched traces. The ratio is null when either arm has a failure or the direct median rounds to zero. Phase A's `bestDirectReadP50` describes endpoint selection, and `bestDirectP50` describes the fastest qualifying head median.
+- `router.cacheHits` counts explicit cache-hit events. Coalesced calls appear in `router.events.coalesce`. Other local shortcuts, such as a fresh head observation, can also answer a read.
+- `router.upstreamSends` counts JSON-RPC items handed to HTTP fetch between router construction and completion of the last caller. It includes failed attempts, identity checks, background work, and both sides of a race. `upstreamByMethod` counts the wire methods. `upstreamSendsPerSuccess` divides all sends by successful callers and is null when every caller fails. A fetch attempt can fail before delivery. Successful endpoint events appear in `successfulAttemptsByEndpoint`. The `ejected` log includes endpoint, cooldown and error for ejections and throttles, or the reported and expected identity for quarantines.
 
-On chains whose registries carry request budgets, router latency is bounded by those budgets. They are documented provider limits or conservative local settings below them. Four workers with a 100ms pause, plus races, can ask for more requests per second than the pool's total budget. Examples: Solana mainnet's three endpoints total 10 rps, HyperEVM mainnet's six total 17.5 rps (5.5 rps before the 2026-11-27 soak), X Layer allows 2 rps per endpoint, and Monad's Foundation aliases share 2 rps. Once the buckets are empty the pool waits for tokens or spills to slower endpoints. On those chains, a router p50 above the best direct read reflects the documented provider limits, not a routing defect.
-
-Results describe one machine's network path at one time. Other processes on the same IP share provider quotas, and rate limits caused by them show up in the run. Treat a single run as a sample, and compare runs taken close together.
+Provider quotas cap the offered load of the matched trace. A different arrival rate, concurrency, request mix, or network path can change both latency and upstream traffic. The two arms run in sequence, so provider state and live chain heads can change between measurements. Compare success counts and repeat runs before attributing a difference to routing.
 
 ### Results: 2026-11-08 audit
 
-Before (commit `4f2f051`) and after this audit, measured back to back from one machine with `--rounds 8 --router 80`. Router p50/p95 are network requests only. *Best read* is the fastest healthy endpoint's same-method `eth_getBalance`/`getBalance` p50 in the after run. Ejections are breaker ejections; after the audit, rate limits throttle instead.
+The legacy benchmark compared mixed router traffic with direct balance reads and estimated local responses from a 3ms timing cutoff. Its ratios and router percentiles use different definitions from schema version 2. Before (commit `4f2f051`) and after this audit, measured back to back from one machine with `--rounds 8 --router 80`. Router p50/p95 are network requests only. *Best read* is the fastest healthy endpoint's same-method `eth_getBalance`/`getBalance` p50 in the after run. Ejections are breaker ejections; after the audit, rate limits throttle instead.
 
 | Chain | Healthy endpoints | Best read (ms) | Router p50 before → after | Router p95 before → after | Success before → after | Ejections before → after |
 | --- | --- | --- | --- | --- | --- | --- |

@@ -8,8 +8,10 @@ describe("Solana method classification", () => {
     expect(isSafeSolanaMethod("getCustomIndex", [], ["getCustomIndex"])).toBe(true);
     expect(isSafeSolanaMethod("getCustomIndex", ["getCustomIndex"], ["getCustomIndex"])).toBe(false);
     expect(isSafeSolanaMethod("sendTransaction", [], ["sendTransaction"])).toBe(false);
+    expect(isSafeSolanaMethod("customSignTransaction", [], ["customSignTransaction"])).toBe(false);
     expect(isSafeSolanaMethod("getSlot")).toBe(true);
     expect(isSafeSolanaMethod("getSlot", ["getSlot"])).toBe(false);
+    expect(isSafeSolanaMethod("getSignatureStatuses", ["getSignatureStatuses"])).toBe(false);
   });
 
   test("the cache policy skips uncacheable methods and pins cluster constants", () => {

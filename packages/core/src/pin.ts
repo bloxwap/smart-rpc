@@ -89,6 +89,7 @@ const BLOCK_SLOTS: ReadonlyMap<string, { index: number; implied: boolean }> = ne
   ["eth_getStorageAt", { index: 2, implied: true }],
   ["eth_estimateGas", { index: 1, implied: false }],
   ["eth_getBlockByNumber", { index: 0, implied: false }],
+  ["eth_getSystemTxsByBlockNumber", { index: 0, implied: false }],
   ["eth_feeHistory", { index: 1, implied: false }],
 ]);
 
@@ -114,6 +115,8 @@ export function pinParams(method: string, params: unknown, block: number, skipPr
 const HEAD_METHODS: ReadonlySet<string> = new Set([
   "eth_blockNumber",
   "eth_gasPrice",
+  "eth_bigBlockGasPrice",
+  "eth_usingBigBlocks",
   "eth_maxPriorityFeePerGas",
   "eth_blobBaseFee",
   "eth_syncing",

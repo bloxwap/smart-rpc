@@ -16,17 +16,17 @@ const PROTOCOLS = [...Object.keys(EVM_CHAINS), "solana"];
 const HELP = `Usage: node scripts/benchmark-rpcs.mjs [options]
 
 Phase A probes every mainnet registry endpoint directly: head latency, success
-rate, a same-method state read (eth_getBalance / getBalance with distinct
+rate, a balance read (eth_getBalance / getBalance with distinct
 params), time-aligned head lag, and batch / eth_getLogs / archive support.
-Compare the router against bestDirectReadP50: some providers answer the head
-method from an edge cache, which no real read can match. Phase B sends a mixed read workload
-through the transport's own router and records which endpoints served it.
+Phase B runs a paced mixed read trace on the fastest qualifying balance endpoint,
+then replays the same calls at the measured offsets on the default router.
+Reports caller latency by method, cache hits, and upstream JSON-RPC sends.
 No transactions are submitted. Build the workspace with pnpm build first.
 
 Options:
   --protocol <list>   Comma-separated transport subpaths (default: all)
   --rounds <n>        Synchronized head rounds per chain, 1–30 (default: 8)
-  --router <n>        Router requests per chain, 0–200 (default: 40)
+  --router <n>        Requests per comparison arm, 0–200 (default: 40)
   --timeout <ms>      Deadline per direct request (default: 8000)
   --chains <n>        Chains benchmarked concurrently, 1–8 (default: 4)
   --help              Show this help
@@ -67,13 +67,13 @@ async function loadChain(name) {
   if (name === "solana") {
     return {
       name, solana: true, chainId: "solana:mainnet", identity: module.MAINNET_GENESIS_HASH,
-      entries: module.MAINNET_REGISTRY, factory: () => module.solana(),
+      entries: module.MAINNET_REGISTRY, factory: (options) => module.solana(options),
     };
   }
   const registry = module[`${name.toUpperCase()}_MAINNET_REGISTRY`];
   return {
     name, solana: false, chainId: `eip155:${EVM_CHAINS[name]}`, identity: EVM_CHAINS[name],
-    entries: registry, factory: () => module[name](),
+    entries: registry, factory: (options) => module[name](name === "hyperevm" ? { ...options, chainId: 999 } : options),
   };
 }
 
@@ -138,13 +138,14 @@ async function call(url, method, params, timeout) {
   if (body.error) {
     return { ok: false, ms: result.ms, category: categorize(undefined, body.error.message, body.error.code), message: String(body.error.message).slice(0, 200) };
   }
+  if (!Object.hasOwn(body, "result")) return { ok: false, ms: result.ms, category: "malformed", message: "missing JSON-RPC result" };
   return { ok: true, ms: result.ms, result: body.result };
 }
 
 const quantile = (values, q) => {
   if (values.length === 0) return null;
   const sorted = [...values].sort((a, b) => a - b);
-  return Math.round(sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))]);
+  return +sorted[Math.ceil(q * sorted.length) - 1].toFixed(3);
 };
 const toHead = (chain, value) => (chain.solana ? (Number.isSafeInteger(value) ? value : null)
   : typeof value === "string" && /^0x[\da-f]+$/i.test(value) ? Number(BigInt(value)) : null);
@@ -169,7 +170,7 @@ async function probeEndpoints(chain, options) {
 
   for (let round = 0; round < options.rounds; round += 1) {
     const samples = await Promise.all(chain.entries.map(async (entry, i) => {
-      if (stats[i].identity?.startsWith("mismatch")) return null;
+      if (stats[i].identity !== "ok") return null;
       await pace(entry);
       stats[i].attempts += 1;
       const r = await call(entry.url, headMethod, headParams, options.timeout);
@@ -177,6 +178,7 @@ async function probeEndpoints(chain, options) {
       const head = toHead(chain, r.result);
       if (head === null) { stats[i].errors.malformed = (stats[i].errors.malformed ?? 0) + 1; return null; }
       stats[i].latencies.push(r.ms);
+      stats[i].lastHead = head;
       const at = performance.now();
       // Same-method read: a state read with distinct params, which edge caches cannot answer.
       await pace(entry);
@@ -238,6 +240,7 @@ async function probeEndpoints(chain, options) {
     successRate: s.attempts ? +(s.latencies.length / s.attempts).toFixed(2) : 0,
     p50: quantile(s.latencies, 0.5), p95: quantile(s.latencies, 0.95),
     readP50: quantile(s.reads, 0.5), readP95: quantile(s.reads, 0.95),
+    readSuccessRate: s.attempts ? s.reads.length / s.attempts : 0, lastHead: s.lastHead ?? null,
     avgLag: s.lags.length ? +(s.lags.reduce((a, b) => a + b, 0) / s.lags.length).toFixed(2) : null,
     maxLag: s.lags.length ? Math.max(...s.lags) : null,
     errors: s.errors, probes: s.probes ?? null,
@@ -257,7 +260,7 @@ function base58(bytes) {
 const solanaKey = (n) => base58(Array.from({ length: 32 }, (_, i) => (n * 131 + i * 17 + 7) % 251 + 1));
 const evmAddress = (n) => `0x${(0xbe0c000000n + BigInt(n)).toString(16).padStart(40, "0")}`;
 
-/** Mixed reads with distinct params: cache hits are counted separately, not as latency. */
+/** One caller trace shared by the direct endpoint and router. Head reads intentionally repeat. */
 function workload(chain, n, head) {
   if (chain.solana) {
     return [
@@ -275,57 +278,119 @@ function workload(chain, n, head) {
   ][n % 4];
 }
 
-async function benchRouter(chain, options) {
-  if (options.router === 0) return null;
-  let transport;
-  try { transport = chain.factory(); } catch (error) { return { error: `factory: ${error.message}` }; }
-  const served = {};
-  const events = { failover: 0, hedge: 0, race: 0, throttle: 0, eject: 0, quarantine: 0, restore: 0, error: 0, coalesce: 0, cache: 0 };
-  const ejected = [];
-  const unsubscribe = transport.onEvent?.((event) => {
-    if (event.type === "success") served[event.endpoint] = (served[event.endpoint] ?? 0) + 1;
-    if (event.type in events) events[event.type] += 1;
-    if (event.type === "eject" || event.type === "quarantine" || event.type === "throttle") ejected.push(`${event.type}:${event.endpoint}:${event.reason ?? event.cause ?? ""}`.slice(0, 160));
-  });
-  let head = 0;
-  if (!chain.solana) {
-    try { head = Number(BigInt(await transport.request({ chainId: chain.chainId, method: "eth_blockNumber", params: [] }))); } catch {}
-  }
+function summarizeTrace(trace, arm) {
   const latencies = [];
-  let cacheFast = 0;
+  const byMethod = new Map();
   const failures = {};
+  for (const entry of trace) {
+    const method = entry.request.method;
+    if (!byMethod.has(method)) byMethod.set(method, { requests: 0, latencies: [] });
+    const group = byMethod.get(method);
+    group.requests++;
+    const outcome = entry[arm];
+    if (outcome.error !== undefined) {
+      const key = `${method}: ${outcome.error}`;
+      failures[key] = (failures[key] ?? 0) + 1;
+    } else {
+      group.latencies.push(outcome.ms);
+      latencies.push(outcome.ms);
+    }
+  }
+  const summary = (requests, samples) => ({
+    requests, succeeded: samples.length, failed: requests - samples.length, successRate: +(samples.length / requests).toFixed(3),
+    p50: quantile(samples, 0.5), p95: quantile(samples, 0.95),
+  });
+  return {
+    ...summary(trace.length, latencies),
+    byMethod: Object.fromEntries([...byMethod].map(([name, group]) => [name, summary(group.requests, group.latencies)])),
+    failures,
+  };
+}
+
+async function measure(request) {
+  const started = performance.now();
+  try {
+    await request();
+    return { ms: performance.now() - started };
+  } catch (error) {
+    return { error: String(error?.message ?? error).slice(0, 160), ms: performance.now() - started };
+  }
+}
+
+async function benchDirect(trace, entry, timeout) {
   let cursor = 0;
   const started = performance.now();
-  const worker = async () => {
-    while (cursor < options.router) {
-      const n = cursor++;
-      const spec = workload(chain, n, head);
-      const t = performance.now();
-      try {
-        await transport.request({ chainId: chain.chainId, method: spec.method, params: spec.params });
-        const ms = performance.now() - t;
-        if (ms < 3) cacheFast += 1; else latencies.push(ms);
-      } catch (error) {
-        const key = `${spec.method}: ${error?.name ?? "Error"} ${String(error?.message ?? error).slice(0, 100)}`;
-        failures[key] = (failures[key] ?? 0) + 1;
-      }
-      await sleep(100);
+  async function worker() {
+    while (cursor < trace.length) {
+      const item = trace[cursor++];
+      await pace(entry);
+      item.offsetMs = performance.now() - started;
+      item.direct = await measure(async () => {
+        const result = await call(entry.url, item.request.method, item.request.params, timeout);
+        if (!result.ok) throw new Error(`${result.category}: ${result.message}`);
+      });
+      if (cursor < trace.length) await sleep(100);
     }
-  };
+  }
   await Promise.all(Array.from({ length: 4 }, worker));
-  const elapsedMs = Math.round(performance.now() - started);
-  const snapshot = transport.snapshot?.().map((s) => ({
-    endpoint: s.endpoint ?? s.label, score: s.score !== undefined ? Math.round(s.score) : undefined,
-    state: s.state ?? s.circuit, lag: s.lag, inflight: s.inflight,
-  }));
-  unsubscribe?.();
-  transport.close?.();
+  const summary = summarizeTrace(trace, "direct");
   return {
-    requests: options.router, succeeded: latencies.length + cacheFast, servedLocally: cacheFast,
-    successRate: +((latencies.length + cacheFast) / options.router).toFixed(3),
-    p50: quantile(latencies, 0.5), p95: quantile(latencies, 0.95), elapsedMs,
-    servedBy: served, events, ejected, failures, snapshot,
+    endpoint: entry.id, ...summary, elapsedMs: Math.round(performance.now() - started),
+    upstreamSends: trace.length,
+    upstreamSendsPerSuccess: summary.succeeded ? +(trace.length / summary.succeeded).toFixed(3) : null,
   };
+}
+
+async function benchRouter(chain, trace) {
+  let upstreamSends = 0;
+  const upstreamByMethod = {};
+  // Count JSON-RPC items handed to fetch, including identity checks and losing racers.
+  // Every built-in mainnet registry uses HTTP with a serialized JSON request body.
+  const fetchFn = (input, init) => {
+    const body = JSON.parse(init.body);
+    for (const rpc of Array.isArray(body) ? body : [body]) {
+      upstreamSends++;
+      upstreamByMethod[rpc.method] = (upstreamByMethod[rpc.method] ?? 0) + 1;
+    }
+    return fetch(input, init);
+  };
+  const transport = chain.factory({ fetchFn });
+  const successfulAttemptsByEndpoint = {};
+  const events = { failover: 0, hedge: 0, race: 0, throttle: 0, eject: 0, quarantine: 0, restore: 0, error: 0, coalesce: 0, cache: 0 };
+  const ejected = [];
+  let cacheHits = 0;
+  const unsubscribe = transport.onEvent((event) => {
+    if (event.type === "success") successfulAttemptsByEndpoint[event.endpoint] = (successfulAttemptsByEndpoint[event.endpoint] ?? 0) + 1;
+    if (event.type === "cache" && event.outcome === "hit") cacheHits++;
+    if (Object.hasOwn(events, event.type)) events[event.type]++;
+    if (event.type === "eject" || event.type === "throttle") {
+      ejected.push({ type: event.type, endpoint: event.endpoint, cooldownMs: event.cooldownMs, reason: event.error.message.slice(0, 160) });
+    } else if (event.type === "quarantine") {
+      ejected.push({ type: event.type, endpoint: event.endpoint, expected: event.expected, reported: event.reported });
+    }
+  });
+  try {
+    const started = performance.now();
+    await Promise.all(trace.map(async (item) => {
+      const wait = item.offsetMs - (performance.now() - started);
+      if (wait > 0) await sleep(wait);
+      item.routerOffsetMs = performance.now() - started;
+      item.router = await measure(() => transport.request({ chainId: chain.chainId, ...item.request }));
+    }));
+    const elapsedMs = Math.round(performance.now() - started);
+    const summary = summarizeTrace(trace, "router");
+    return {
+      ...summary, elapsedMs, cacheHits, upstreamSends, upstreamByMethod,
+      upstreamSendsPerSuccess: summary.succeeded ? +(upstreamSends / summary.succeeded).toFixed(3) : null,
+      successfulAttemptsByEndpoint, events, ejected,
+      snapshot: transport.snapshot().map(({ id, score, ejected, quarantined, lag, inflight }) => ({
+        id, score: Math.round(score), ejected, quarantined, lag, inflight,
+      })),
+    };
+  } finally {
+    unsubscribe();
+    transport.close();
+  }
 }
 
 async function main() {
@@ -341,19 +406,29 @@ async function main() {
       try {
         const chain = await loadChain(name);
         const endpoints = await probeEndpoints(chain, options);
-        const router = await benchRouter(chain, options);
-        const healthy = endpoints.filter((e) => e.successRate >= 0.8 && e.p50 !== null);
-        const bestP50 = healthy.length ? Math.min(...healthy.map((e) => e.p50)) : null;
-        const readable = healthy.filter((e) => e.readP50 !== null);
-        const bestRead = readable.length ? Math.min(...readable.map((e) => e.readP50)) : null;
-        out[name] = {
+        const healthy = endpoints.filter((e) => e.identity === "ok" && e.successRate >= 0.8 && e.p50 !== null);
+        const readable = healthy.filter((e) => e.readSuccessRate >= 0.8 && e.readP50 !== null);
+        const baseline = readable.sort((a, b) => a.readP50 - b.readP50)[0];
+        const result = {
           chainId: chain.chainId, endpointCount: endpoints.length, healthyCount: healthy.length,
-          bestDirectP50: bestP50, bestDirectReadP50: bestRead,
-          routerVsBestP50: router?.p50 && bestP50 ? +(router.p50 / bestP50).toFixed(2) : null,
-          routerVsBestReadP50: router?.p50 && bestRead ? +(router.p50 / bestRead).toFixed(2) : null,
-          endpoints, router,
+          bestDirectP50: healthy.length ? Math.min(...healthy.map((e) => e.p50)) : null,
+          bestDirectReadP50: baseline?.readP50 ?? null, endpoints,
+          direct: null, router: null, routerVsDirectP50: null,
         };
-        process.stderr.write(`[bench] ${name} done: ${healthy.length}/${endpoints.length} healthy, router ${router?.successRate ?? "-"} p50 ${router?.p50 ?? "-"}ms vs best read ${bestRead ?? "-"}ms\n`);
+        if (options.router && baseline) {
+          const trace = Array.from({ length: options.router }, (_, n) => ({ request: workload(chain, n, baseline.lastHead) }));
+          const entry = chain.entries.find((entry) => entry.url === baseline.url);
+          result.direct = await benchDirect(trace, entry, options.timeout);
+          result.router = await benchRouter(chain, trace);
+          if (result.direct.succeeded === trace.length && result.router.succeeded === trace.length && result.direct.p50 > 0) {
+            result.routerVsDirectP50 = +(result.router.p50 / result.direct.p50).toFixed(2);
+          }
+          result.trace = trace;
+        } else if (options.router) {
+          result.comparisonSkipped = "No verified endpoint met the head and balance success criteria.";
+        }
+        out[name] = result;
+        process.stderr.write(`[bench] ${name} done: ${healthy.length}/${endpoints.length} healthy, matched direct/router p50 ${result.direct?.p50 ?? "-"}/${result.router?.p50 ?? "-"}ms\n`);
       } catch (error) {
         out[name] = { error: String(error?.stack ?? error) };
         process.stderr.write(`[bench] ${name} failed: ${error.message}\n`);
@@ -361,7 +436,7 @@ async function main() {
     }
   };
   await Promise.all(Array.from({ length: options.chains }, worker));
-  process.stdout.write(`${JSON.stringify({ startedAt, completedAt: new Date().toISOString(), options, chains: out }, null, 2)}\n`);
+  process.stdout.write(`${JSON.stringify({ schemaVersion: 2, startedAt, completedAt: new Date().toISOString(), options, chains: out }, null, 2)}\n`);
 }
 
 main().catch((error) => {

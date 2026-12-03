@@ -35,6 +35,9 @@ describe("provider restrictions fail over without counting against the endpoint"
     ["more than logs", rpcError(-32602, "more than 20,000 logs")],
     ["narrow the query", rpcError(-32602, "please narrow the query")],
     ["maximum block range", rpcError(-32000, "maximum block range is 1000")],
+    ["HyperEVM response is too big", rpcError(-32008, "Response is too big")],
+    ["response too large", rpcError(-32008, "response too large")],
+    ["response too big", rpcError(-32008, "response too big")],
   ])("%s", (_name, error) => {
     expect(classifyRpcError(error)).toBe("restriction");
     expect(isProviderRestriction(error)).toBe(true);
@@ -83,6 +86,7 @@ describe("rate limits", () => {
     // Naming the endpoint is not a policy: an outage reported this way must still count against it.
     expect(classifyRpcError(rpcError(-32000, "service temporarily unavailable on this endpoint"))).toBe("failure");
     expect(classifyRpcError(rpcError(-32000, "header not found"))).toBe("not-held");
+    expect(classifyRpcError(rpcError(-32603, "invalid block height: 52902932"))).toBe("not-held");
     const abort = new Error("aborted");
     abort.name = "AbortError";
     expect(classifyRpcError(abort)).toBe("abort");

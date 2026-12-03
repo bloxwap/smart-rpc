@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 
 import {
   DEFAULT_PIN_FRESH_MS,
+  isHeadSensitiveRead,
   isPrecompileCall,
   LatestPin,
   pinParams,
@@ -85,7 +86,15 @@ describe("pinParams", () => {
     expect(params).toEqual([{ to: CONTRACT }, "latest"]);
     expect(pinParams("eth_getStorageAt", ["0x1", "0x0", "latest"], 255)).toEqual(["0x1", "0x0", "0xff"]);
     expect(pinParams("eth_getBlockByNumber", ["latest", false], 16)).toEqual(["0x10", false]);
+    expect(pinParams("eth_getSystemTxsByBlockNumber", ["latest"], 16)).toEqual(["0x10"]);
     expect(pinParams("eth_feeHistory", ["0x4", "latest", []], 16)).toEqual(["0x4", "0x10", []]);
+  });
+
+  test("treats HyperEVM big-block gas and account mode reads as head-sensitive", () => {
+    expect(isHeadSensitiveRead("eth_bigBlockGasPrice", [])).toBe(true);
+    expect(isHeadSensitiveRead("eth_usingBigBlocks", [CONTRACT])).toBe(true);
+    expect(isHeadSensitiveRead("eth_getSystemTxsByBlockNumber", ["latest"])).toBe(true);
+    expect(isHeadSensitiveRead("eth_getSystemTxsByBlockNumber", ["0x10"])).toBe(false);
   });
 
   test("an omitted tag is pinned only where it implies latest", () => {

@@ -15,6 +15,16 @@ import { DEFAULT_MAX_AHEAD, DEFAULT_MAX_UNITS_PER_SECOND } from "./constants.js"
 import { unitRandom } from "./retry.js";
 import type { EndpointSnapshot } from "./events.js";
 import {
+  priorityMultiplier,
+  resolvePriorityMultipliers,
+  validatePriority,
+  type EndpointTier,
+  type EndpointTransport,
+  type PriorityMultipliers,
+  type ResolvedPriorityMultipliers,
+  type RpcPriority,
+} from "./priority.js";
+import {
   type MethodStat,
   type ScoreConfig,
   defaultScoreConfig,
@@ -33,11 +43,16 @@ export interface RankedEndpoint {
 /** A concrete endpoint the scoreboard can rank. */
 export interface ScoreboardEndpoint extends RankedEndpoint {
   weight: number;
+  weighting?: "fixed" | "prior" | undefined;
+  tier?: EndpointTier | undefined;
+  transport?: EndpointTransport | undefined;
   index: number;
   supports: (method: string) => boolean;
 }
 
-interface EndpointState extends ScoreboardEndpoint {
+interface EndpointState extends Omit<ScoreboardEndpoint, "tier" | "transport"> {
+  tier: EndpointTier;
+  transport: EndpointTransport;
   /** Deadlines of the calls in flight. A call past its deadline no longer counts. */
   inflight: Set<{ readonly until: number }>;
   head: number | null;
@@ -67,6 +82,10 @@ export interface ScoreboardOptions {
   ejected?: ((id: string) => boolean) | undefined;
   /** Endpoints out of request budget. `pick` skips them unless every candidate in the same breaker state is. */
   spent?: ((id: string) => boolean) | undefined;
+  /** Initial routing priority. Default: `"normal"`. */
+  priority?: RpcPriority | undefined;
+  /** Custom tier/transport weight multipliers per priority level. */
+  priorityMultipliers?: PriorityMultipliers | undefined;
 }
 
 /** Picks an endpoint and records what happened after the call. */
@@ -74,6 +93,8 @@ export class Scoreboard {
   readonly #endpoints: EndpointState[];
   readonly #byId: ReadonlyMap<string, EndpointState>;
   readonly #options: ScoreboardOptions;
+  readonly #priorityTable: ResolvedPriorityMultipliers;
+  #priority: RpcPriority;
   #headRevision = 0;
   #hasSamples = false;
   #headView: { revision: number; at: number; value: HeadView } | undefined;
@@ -83,6 +104,8 @@ export class Scoreboard {
   constructor(endpoints: readonly ScoreboardEndpoint[], options: ScoreboardOptions) {
     this.#endpoints = endpoints.map((endpoint) => ({
       ...endpoint,
+      tier: endpoint.tier ?? "free",
+      transport: endpoint.transport ?? "http",
       inflight: new Set(),
       head: null,
       headAt: 0,
@@ -92,6 +115,19 @@ export class Scoreboard {
     }));
     this.#byId = new Map(this.#endpoints.map((endpoint) => [endpoint.id, endpoint]));
     this.#options = options;
+    this.#priority = validatePriority(options.priority ?? "normal");
+    this.#priorityTable = resolvePriorityMultipliers(options.priorityMultipliers);
+  }
+
+  priority(): RpcPriority {
+    return this.#priority;
+  }
+
+  setPriority(priority: RpcPriority): RpcPriority {
+    const validated = validatePriority(priority);
+    const previous = this.#priority;
+    this.#priority = validated;
+    return previous;
   }
 
   /**
@@ -103,6 +139,7 @@ export class Scoreboard {
     exclude: ReadonlySet<string>,
     mode: "best" | "p2c",
     random: () => number,
+    priority: RpcPriority = this.#priority,
   ): RankedEndpoint | undefined {
     const eligible = this.#endpoints.filter((endpoint) => !exclude.has(endpoint.id) && endpoint.supports(method));
     const ejected = this.#options.ejected;
@@ -115,8 +152,8 @@ export class Scoreboard {
       candidates.length === 0
         ? undefined
         : candidates.length === 1 || mode === "best" || this.#orderedStart()
-          ? this.#best(candidates, method)
-          : this.#p2c(candidates, method, random);
+          ? this.#best(candidates, method, priority)
+          : this.#p2c(candidates, method, random, priority);
     if (!chosen) return undefined;
     return { id: chosen.id, url: chosen.url };
   }
@@ -249,16 +286,21 @@ export class Scoreboard {
     return scaled > minDelay ? scaled : minDelay;
   }
 
-  snapshot(method: string): Omit<EndpointSnapshot, "quarantined" | "tokens" | "ejected" | "throttledMs">[] {
+  snapshot(
+    method: string,
+    priority: RpcPriority = this.#priority,
+  ): Omit<EndpointSnapshot, "quarantined" | "tokens" | "ejected" | "throttledMs">[] {
     const view = this.#heads(this.#options.now());
     return this.#endpoints.map((endpoint) => ({
       id: endpoint.id,
       url: endpoint.url,
       weight: endpoint.weight,
+      tier: endpoint.tier,
+      transport: endpoint.transport,
       inflight: this.#inflight(endpoint),
       head: endpoint.head,
       lag: this.#lag(endpoint, view),
-      score: this.#score(endpoint, method),
+      score: this.#score(endpoint, method, priority),
       methods: Object.fromEntries([
         ["*", copyStat(endpoint.global)],
         ...[...endpoint.methods.entries()].map(([name, stat]) => [name, copyStat(stat)]),
@@ -290,29 +332,36 @@ export class Scoreboard {
     return this.#options.coldStart === "ordered" && !this.#hasSamples;
   }
 
-  #score(endpoint: EndpointState, method: string): number {
+  #score(endpoint: EndpointState, method: string, priority: RpcPriority): number {
     return endpointScore({
       global: endpoint.global,
       method: endpoint.methods.get(method),
       perMethod: this.#options.perMethod,
       inflight: this.#inflight(endpoint),
       lagPenalty: this.#lagPenalty(endpoint),
-      weight: this.#weight(endpoint),
+      weight: this.#weight(endpoint, priority),
       config: this.#options.config ?? defaultScoreConfig,
     });
   }
 
   /**
-   * The weight that divides the score. An ordered cold start is neutral. A `"prior"` weight is a belief held
-   * before measurement: it moves linearly to 1 over `confidenceSamples` of the endpoint's own samples, so a
-   * registry weight never outvotes a latency the pool has measured itself.
+   * The weight that divides the score. An ordered cold start uses a neutral base weight of 1. A `"prior"`
+   * weight fades linearly to 1 over `confidenceSamples` of the endpoint's own samples, while `"fixed"`
+   * keeps the endpoint's configured weight. Dynamic priority then scales the effective weight according
+   * to the endpoint's tier (`"free"` vs `"keyed"`) and transport (`"http"` vs `"websocket"`).
    */
-  #weight(endpoint: EndpointState): number {
-    if (this.#orderedStart()) return 1;
-    if (this.#options.weighting !== "prior") return endpoint.weight;
-    const config = this.#options.config ?? defaultScoreConfig;
-    const confidence = Math.min(1, endpoint.global.n / config.confidenceSamples);
-    return 1 + (endpoint.weight - 1) * (1 - confidence);
+  #weight(endpoint: EndpointState, priority: RpcPriority): number {
+    let base: number;
+    if (this.#orderedStart()) {
+      base = 1;
+    } else if ((endpoint.weighting ?? this.#options.weighting) !== "prior") {
+      base = endpoint.weight;
+    } else {
+      const config = this.#options.config ?? defaultScoreConfig;
+      const confidence = Math.min(1, endpoint.global.n / config.confidenceSamples);
+      base = 1 + (endpoint.weight - 1) * (1 - confidence);
+    }
+    return base * priorityMultiplier(priority, endpoint.tier, endpoint.transport, this.#priorityTable);
   }
 
   /** Calls in flight that are still inside their deadline. Expired ones are dropped. */
@@ -413,19 +462,19 @@ export class Scoreboard {
     return value;
   }
 
-  #better(left: EndpointState, right: EndpointState, method: string): EndpointState {
-    const leftScore = this.#score(left, method);
-    const rightScore = this.#score(right, method);
+  #better(left: EndpointState, right: EndpointState, method: string, priority: RpcPriority): EndpointState {
+    const leftScore = this.#score(left, method, priority);
+    const rightScore = this.#score(right, method, priority);
     if (leftScore < rightScore) return left;
     if (rightScore < leftScore) return right;
     return left.index <= right.index ? left : right;
   }
 
-  #best(candidates: readonly EndpointState[], method: string): EndpointState | undefined {
+  #best(candidates: readonly EndpointState[], method: string, priority: RpcPriority): EndpointState | undefined {
     let best: EndpointState | undefined;
     let bestScore = 0;
     for (const candidate of candidates) {
-      const score = this.#score(candidate, method);
+      const score = this.#score(candidate, method, priority);
       if (!best || score < bestScore || (!(bestScore < score) && candidate.index <= best.index)) {
         best = candidate;
         bestScore = score;
@@ -434,14 +483,14 @@ export class Scoreboard {
     return best;
   }
 
-  #p2c(candidates: readonly EndpointState[], method: string, random: () => number): EndpointState | undefined {
+  #p2c(candidates: readonly EndpointState[], method: string, random: () => number, priority: RpcPriority): EndpointState | undefined {
     const first = candidates[draw(random, candidates.length)];
     /* v8 ignore next -- @preserve p2c is only called with two or more candidates */
     if (!first) return undefined;
     let secondIndex = draw(random, candidates.length);
     if (candidates[secondIndex] === first) secondIndex = (candidates.indexOf(first) + 1) % candidates.length;
     const second = /* v8 ignore next -- @preserve the second index is always in range */ candidates[secondIndex] ?? first;
-    return this.#better(first, second, method);
+    return this.#better(first, second, method, priority);
   }
 }
 

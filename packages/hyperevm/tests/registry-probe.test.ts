@@ -1,9 +1,11 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import { assignLags, L1_BLOCK_NUMBER_PRECOMPILE, probeEndpoint } from "../.dev/probe.js";
+import { HYPEREVM_MAINNET_ENDPOINTS, HYPEREVM_MAINNET_REGISTRY } from "../src/registry.js";
 import {
   LOGS_RANGE_BLOCKS,
   LOGS_RANGE_PROBE,
+  MAX_ELIGIBLE_MEDIAN_LAG,
   PRECOMPILE_PROBE,
   rankRegistry,
   type ProbeObservation,
@@ -126,6 +128,125 @@ describe("HyperEVM probe observations", () => {
     expect(observation.chainIdOk).toBe(false);
     expect(observation.methods[PRECOMPILE_PROBE]?.ok).toBe(false);
     expect(observation.methods[LOGS_RANGE_PROBE]?.ok).toBe(false);
+  });
+
+  test("warms up TCP+TLS with an untimed eth_chainId call by default", async () => {
+    let clock = 0;
+    let chainCalls = 0;
+    const nowSpy = vi.spyOn(performance, "now").mockImplementation(() => clock);
+    try {
+      const { fetchImpl, requests } = node((request) => {
+        if (request.method === "eth_chainId") {
+          chainCalls += 1;
+          clock += chainCalls === 1 ? 900 : 25;
+        } else {
+          clock += 30;
+        }
+        return undefined;
+      });
+      const observation = await probeEndpoint(URL_UNDER_TEST, { fetchImpl, now: NOW });
+      expect(requests.filter((request) => request.method === "eth_chainId")).toHaveLength(2);
+      expect(observation.methods.eth_chainId).toEqual({ ms: 25, ok: true });
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  test("skips the warmup call when warmup is false", async () => {
+    const { fetchImpl, requests } = node();
+    const observation = await probeEndpoint(URL_UNDER_TEST, { fetchImpl, now: NOW, warmup: false });
+    expect(requests.filter((request) => request.method === "eth_chainId")).toHaveLength(1);
+    expect(observation.methods.eth_chainId?.ok).toBe(true);
+  });
+});
+
+describe("cold-TLS exclusion and stale-node demotion", () => {
+  test("excludes eth_chainId cold-TLS latency from scoring while still requiring eth_chainId to succeed", () => {
+    const fast = "https://cold-tls.example/evm";
+    const badChain = "https://bad-chain-method.example/evm";
+    const coldObs: ProbeObservation = {
+      at: NOW.toISOString(),
+      url: fast,
+      ok: true,
+      chainIdOk: true,
+      head: HEAD,
+      lag: 0,
+      methods: {
+        eth_chainId: { ms: 1_200, ok: true },
+        eth_blockNumber: { ms: 40, ok: true },
+        eth_call: { ms: 55, ok: true },
+      },
+    };
+    const badChainObs: ProbeObservation = {
+      ...coldObs,
+      url: badChain,
+      methods: {
+        eth_chainId: { ms: 10, ok: false },
+        eth_blockNumber: { ms: 10, ok: true },
+      },
+    };
+    const chainOnly = "https://chain-only.example/evm";
+    const chainOnlyObs: ProbeObservation = {
+      ...coldObs,
+      url: chainOnly,
+      methods: {
+        eth_chainId: { ms: 20, ok: true },
+      },
+    };
+    const ranked = rankRegistry(
+      [{ url: fast }, { url: badChain }, { url: chainOnly }],
+      [coldObs, badChainObs, chainOnlyObs],
+      NOW.getTime(),
+    );
+    expect(ranked.find((row) => row.url === fast)).toMatchObject({
+      eligible: true,
+      rank: 1,
+      stats: { latencyMs: 55, tailMs: 55 },
+    });
+    expect(ranked.find((row) => row.url === badChain)).toMatchObject({
+      eligible: false,
+      weight: 0,
+      rank: null,
+      stats: { successes: 0 },
+    });
+    expect(ranked.find((row) => row.url === chainOnly)).toMatchObject({
+      eligible: false,
+      weight: 0,
+      rank: null,
+      stats: { latencyMs: null, tailMs: null },
+    });
+  });
+
+  test("demotes endpoints whose median lag exceeds MAX_ELIGIBLE_MEDIAN_LAG while keeping moderate lag eligible", () => {
+    const fresh = "https://fresh.example/evm";
+    const moderate = "https://moderate.example/evm";
+    const stale = "https://stale.example/evm";
+    const obs = (url: string, lag: number): ProbeObservation => ({
+      at: NOW.toISOString(),
+      url,
+      ok: true,
+      chainIdOk: true,
+      head: HEAD - lag,
+      lag,
+      methods: {
+        eth_chainId: { ms: 20, ok: true },
+        eth_blockNumber: { ms: 40, ok: true },
+      },
+    });
+    const ranked = rankRegistry(
+      [{ url: fresh }, { url: moderate }, { url: stale }],
+      [obs(fresh, 0), obs(moderate, MAX_ELIGIBLE_MEDIAN_LAG), obs(stale, MAX_ELIGIBLE_MEDIAN_LAG + 0.5)],
+      NOW.getTime(),
+    );
+    expect(ranked.find((row) => row.url === fresh)).toMatchObject({ eligible: true, rank: 1 });
+    expect(ranked.find((row) => row.url === moderate)).toMatchObject({ eligible: true, rank: 2 });
+    expect(ranked.find((row) => row.url === stale)).toMatchObject({ eligible: false, weight: 0, rank: null });
+  });
+
+  test("demotes flaky stakely-mainnet out of the default mainnet pool", () => {
+    const stakely = HYPEREVM_MAINNET_REGISTRY.find((entry) => entry.id === "stakely-mainnet");
+    expect(stakely).toMatchObject({ eligible: false, weight: 0, rank: null });
+    expect(HYPEREVM_MAINNET_ENDPOINTS).not.toContain(stakely?.url);
   });
 });
 

@@ -3,9 +3,29 @@ import type { BudgetConfig, BudgetOptions, Budgets } from "./budget.js";
 import type { CacheOptions, CachePolicy, CacheStats } from "./cache.js";
 import type { EndpointSnapshot, RpcEvent } from "./events.js";
 import type { PinLatestOptions } from "./pin.js";
+import type { EndpointTier, EndpointTransport, PriorityMultipliers, RpcPriority } from "./priority.js";
 import type { RaceOptions } from "./race.js";
 import type { ScoreConfig } from "./score.js";
 import type { ScorePersistence, ScoreSnapshot } from "./warmstart.js";
+
+/** A chain head observed outside the pool (for example, from a WebSocket `newHeads` subscription). */
+export interface ObservedHead {
+  /** Non-negative safe integer block or slot number. */
+  number: number;
+  /** Optional block hash used for reorg detection. */
+  hash?: string | undefined;
+  /** Optional parent block hash used for forward-reorg detection. */
+  parentHash?: string | undefined;
+}
+
+/** Options for {@link RpcPool.warmup}. */
+export interface WarmupOptions {
+  /** Maximum number of unverified endpoints to verify in parallel. Default: all endpoints. */
+  maxEndpoints?: number | undefined;
+}
+
+/** Preset controlling steady-state RPC spend vs tail latency. */
+export type PoolMode = "default" | "metered";
 
 /** A JSON-RPC call. `chainId` is a CAIP-2 id such as `eip155:1` or `solana:mainnet`. */
 export interface RpcRequest {
@@ -13,6 +33,8 @@ export interface RpcRequest {
   method: string;
   params?: unknown;
   signal?: AbortSignal | undefined;
+  /** Per-request routing priority override. Default: the pool's current priority. */
+  priority?: RpcPriority | undefined;
 }
 
 /** One registered transport inside {@link createSmartRpc}. */
@@ -21,8 +43,12 @@ export interface SmartRpcTransport {
   request(request: RpcRequest): Promise<unknown>;
   requestBatch?: ((requests: readonly RpcRequest[]) => Promise<PromiseSettledResult<unknown>[]>) | undefined;
   probe?: (() => Promise<void>) | undefined;
+  warmup?: ((options?: WarmupOptions) => Promise<void>) | undefined;
+  observeHead?: ((head: ObservedHead) => void) | undefined;
   close?: (() => void) | undefined;
-  snapshot?: ((method?: string) => readonly EndpointSnapshot[]) | undefined;
+  snapshot?: ((method?: string, priority?: RpcPriority) => readonly EndpointSnapshot[]) | undefined;
+  priority?: (() => RpcPriority) | undefined;
+  setPriority?: ((priority: RpcPriority) => void) | undefined;
   onEvent?: ((listener: (event: RpcEvent) => void) => () => void) | undefined;
 }
 
@@ -38,6 +64,12 @@ export interface PoolEndpointConfig {
   url: string;
   /** Routing weight above 0. Default: 1. */
   weight?: number | undefined;
+  /** Keep this endpoint's weight fixed or fade it as a prior. Overrides pool `weighting`. */
+  weighting?: "fixed" | "prior" | undefined;
+  /** Endpoint tier for dynamic priority weighting (`"free"` or `"keyed"`). Default: `"free"`. */
+  tier?: EndpointTier | undefined;
+  /** Wire transport kind for dynamic priority weighting (`"http"` or `"websocket"`). Default: inferred from `url`. */
+  transport?: EndpointTransport | undefined;
   /** Sustained requests per second. Overrides the pool `budget` for this endpoint. */
   rps?: number | undefined;
   /** Bucket size for `rps`. Default: `max(1, ceil(rps * 2))`. */
@@ -52,6 +84,11 @@ export interface PoolEndpointConfig {
   /** URLs sharing a provider quota use the same group inside this pool. */
   providerGroup?: string | undefined;
   providerBudget?: BudgetOptions | undefined;
+  /**
+   * When true and the pool uses `sharing`, key `providerGroup` by the scope's shared budget namespace
+   * without the chain id so pools for multiple chains share one account-wide `providerBudget`.
+   */
+  crossChainBudget?: boolean | undefined;
   /**
    * Canonical credential material, such as sorted request headers.
    * A repeated sharing key must present the same value.
@@ -138,6 +175,12 @@ export interface ChainPolicy {
    * HyperEVM turns this on. The head number still comes from that block.
    */
   blockHashProbe?: boolean | undefined;
+  /**
+   * When `blockHashProbe` is enabled, limit full `eth_getBlockByNumber("latest", false)` probes
+   * to the top N endpoints (ranked by current score) and probe remaining endpoints with the lighter
+   * `probeMethod`. Default: unset (every endpoint sends `eth_getBlockByNumber`).
+   */
+  blockHashProbeTop?: number | undefined;
   /**
    * Typical milliseconds between heads. When set, the default `maxLag` is about one second of blocks (at least
    * one) and the default `maxUnitsPerSecond` is the production rate plus 25%. Default: unset, so `maxLag` is 2.
@@ -268,6 +311,16 @@ export interface PoolOptions {
   cache?: boolean | CacheOptions | undefined;
   /** Check chain identity once per endpoint before its first call. Default: true. */
   verifyIdentity?: boolean | undefined;
+  /**
+   * Milliseconds before a verified endpoint's chain identity is re-checked during background probes.
+   * `Infinity` verifies once per endpoint for the life of the pool. Default: 300000 (5 minutes).
+   */
+  identityRefreshMs?: number | undefined;
+  /**
+   * Routing cost/latency preset. `"metered"` defaults `race` to `false` and `hedge` to
+   * `{ minDelay: 120, multiplier: 1.5 }` unless explicitly overridden. Default: `"default"`.
+   */
+  mode?: PoolMode | undefined;
   /** Return true to stop failover. Terminal errors already stop it. */
   shouldThrow?: ((error: Error) => boolean) | undefined;
   onEvent?: ((event: RpcEvent) => void) | undefined;
@@ -286,6 +339,19 @@ export interface PoolOptions {
   random?: (() => number) | undefined;
   /** Reuse equivalent pools and coordinate budgets only inside this explicit scope. Default: off. */
   sharing?: PoolSharingOptions | undefined;
+  /**
+   * Zero-background-chatter mode for WebSocket-first or metered apps.
+   * Defaults `headLag.probeInterval` to `false`, `cache.refreshInterval` to `false`,
+   * `cache.hotKeys` to `0`, and `race` to `false` unless explicitly overridden. Default: `false`.
+   */
+  onDemand?: boolean | undefined;
+  /**
+   * Initial runtime routing priority (`"low"`, `"normal"`, or `"high"`). Can be changed dynamically
+   * at any time via `pool.setPriority(...)` or overridden per request via `request.priority`. Default: `"normal"`.
+   */
+  priority?: RpcPriority | undefined;
+  /** Optional overrides for the tier/transport weight multipliers applied at each priority level. */
+  priorityMultipliers?: PriorityMultipliers | undefined;
 }
 
 /** A routed pool. Register it with {@link createSmartRpc} or call `request` directly. */
@@ -295,8 +361,16 @@ export interface RpcPool extends SmartRpcTransport {
   /** Ordered per-item results; one failure never discards successful siblings. */
   requestBatch(requests: readonly RpcRequest[]): Promise<PromiseSettledResult<unknown>[]>;
   probe(): Promise<void>;
+  /** Pre-verify chain identity in parallel across up to `maxEndpoints` unverified endpoints before the first call. */
+  warmup(options?: WarmupOptions): Promise<void>;
+  /** Feed an externally observed head (e.g. from a WebSocket `newHeads` subscription) into head tracking and reorg detection. */
+  observeHead(head: ObservedHead): void;
   close(): void;
-  snapshot(method?: string): readonly EndpointSnapshot[];
+  snapshot(method?: string, priority?: RpcPriority): readonly EndpointSnapshot[];
+  /** Current dynamic routing priority of this pool. */
+  priority(): RpcPriority;
+  /** Dynamically change routing priority (`"low"`, `"normal"`, or `"high"`). */
+  setPriority(priority: RpcPriority): void;
   /** Learned latency, tail, and error books by endpoint label. Transient routing state is never included. */
   scores(): ScoreSnapshot;
   /**

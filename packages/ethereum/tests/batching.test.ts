@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { connectViem, ethereum } from "../src/index.js";
+import { createPoolScope, createProviders } from "@smart-rpc/core";
+import { connectViem, createWebSocketPool, ethereum } from "../src/index.js";
 
 type Wire = { id: number; method: string };
 const responseFor = (body: Wire[], failGas = false): Response => Response.json(body.map((item) => ({
@@ -24,6 +25,24 @@ describe("viem wire batching with separate caller cancellation", () => {
       expect(batches).toEqual([2]);
       expect(results[0]).toEqual({ status: "fulfilled", value: "0x10" });
       expect(results[1]?.status).toBe("rejected");
+    } finally { pool.close(); }
+  });
+
+  test("batches configured safeMethods extensions alongside core read methods", async () => {
+    const batches: string[][] = [];
+    const pool = ethereum({
+      endpoints: [{ url: "https://batch-ext.example", capabilities: { batch: true, maxBatchSize: 2 } }],
+      safeMethods: ["eth_bigBlockGasPrice"],
+      batch: { batchSize: 2, wait: 1 }, verifyIdentity: false, headLag: false, race: false, cache: false,
+      fetchFn: async (_input, init) => {
+        const body = JSON.parse(String(init?.body)) as Wire[];
+        batches.push(body.map((item) => item.method));
+        return responseFor(body);
+      },
+    });
+    try {
+      await Promise.all([pool.request({ method: "eth_bigBlockGasPrice" }), pool.request({ method: "eth_gasPrice" })]);
+      expect(batches).toEqual([["eth_bigBlockGasPrice", "eth_gasPrice"]]);
     } finally { pool.close(); }
   });
 
@@ -175,5 +194,157 @@ describe("viem wire batching with separate caller cancellation", () => {
     connection.close();
     expect(signals.every((signal) => signal.aborted)).toBe(true);
     expect((await results).every((result) => result.status === "rejected")).toBe(true);
+  });
+});
+
+describe('ethereum() batch: "auto" preset, blockHashProbeTop, crossChainBudget, and WS export', () => {
+  test.each([
+    { name: "uncapped batch: true defaults ceiling to 10", capabilities: { batch: true }, count: 11, expected: [10, 1] },
+    { name: "small maxBatchSize clamps below 10", capabilities: { batch: true, maxBatchSize: 2 }, count: 3, expected: [2, 1] },
+    { name: "large maxBatchSize clamps at 10", capabilities: { batch: true, maxBatchSize: 25 }, count: 11, expected: [10, 1] },
+  ])('batch: "auto" $name', async ({ capabilities, count, expected }) => {
+    const batches: number[] = [];
+    const pool = ethereum({
+      endpoints: [{ url: `https://auto-${count}.example`, capabilities }],
+      batch: "auto", verifyIdentity: false, headLag: false, race: false, cache: false, coalesce: false,
+      fetchFn: async (_input, init) => {
+        const body = JSON.parse(String(init?.body)) as Wire[];
+        expect(Array.isArray(body)).toBe(true);
+        batches.push(body.length);
+        return responseFor(body);
+      },
+    });
+    try {
+      const results = await Promise.all(
+        Array.from({ length: count }, (_, i) => pool.request({ method: "eth_getBalance", params: [`0x${i.toString(16)}`, "latest"] })),
+      );
+      expect(results).toHaveLength(count);
+      expect(batches).toEqual(expected);
+    } finally { pool.close(); }
+  });
+
+  test.each([
+    { name: "omitted capabilities", capabilities: undefined },
+    { name: "capabilities without batch: true", capabilities: { archive: true } },
+    { name: "capabilities with batch: false", capabilities: { batch: false } },
+  ])('batch: "auto" disables wire batching for $name', async ({ capabilities }) => {
+    const isArrayPayload: boolean[] = [];
+    const pool = ethereum({
+      endpoints: [{ url: "https://no-auto-batch.example", capabilities }],
+      batch: "auto", verifyIdentity: false, headLag: false, race: false, cache: false, coalesce: false,
+      fetchFn: async (_input, init) => {
+        const parsed = JSON.parse(String(init?.body)) as Wire | Wire[];
+        isArrayPayload.push(Array.isArray(parsed));
+        if (Array.isArray(parsed)) return responseFor(parsed);
+        return Response.json({ jsonrpc: "2.0", id: parsed.id, result: "0x10" });
+      },
+    });
+    try {
+      await Promise.all([
+        pool.request({ method: "eth_blockNumber" }),
+        pool.request({ method: "eth_gasPrice" }),
+      ]);
+      expect(isArrayPayload).toEqual([false, false]);
+    } finally { pool.close(); }
+  });
+
+  test("passes blockHashProbeTop through EthereumOptions to policy.blockHashProbeTop", async () => {
+    const seen = new Map<string, string[]>();
+    const hash = `0x${"aa".repeat(32)}`;
+    const parentHash = `0x${"bb".repeat(32)}`;
+    const pool = ethereum({
+      endpoints: ["https://ep-a.example", "https://ep-b.example", "https://ep-c.example"],
+      blockHashProbe: true,
+      blockHashProbeTop: 2,
+      verifyIdentity: false,
+      headLag: { probeInterval: false },
+      race: false,
+      cache: false,
+      fetchFn: async (input, init) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        const body = JSON.parse(String(init?.body)) as Wire;
+        const list = seen.get(url) ?? [];
+        list.push(body.method);
+        seen.set(url, list);
+        const result = body.method === "eth_getBlockByNumber"
+          ? { number: "0x64", hash, parentHash }
+          : "0x64";
+        return Response.json({ jsonrpc: "2.0", id: body.id, result });
+      },
+    });
+    try {
+      await pool.probe();
+      expect(seen.get("https://ep-a.example/")).toEqual(["eth_getBlockByNumber"]);
+      expect(seen.get("https://ep-b.example/")).toEqual(["eth_getBlockByNumber"]);
+      expect(seen.get("https://ep-c.example/")).toEqual(["eth_blockNumber"]);
+    } finally { pool.close(); }
+  });
+
+  test("propagates crossChainBudget from EthereumEndpointConfig and providers into shared pools", async () => {
+    const scope = createPoolScope();
+    const now = (): number => 0;
+    const okFetch = async (_input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+      const body = JSON.parse(String(init?.body)) as Wire;
+      return Response.json({ jsonrpc: "2.0", id: body.id, result: "0x1" });
+    };
+    const providerBudget = { rps: 1, burst: 2 };
+    const ethExplicit = ethereum({
+      chainId: 1,
+      endpoints: [{
+        url: "https://shared-acct-1.example",
+        providerGroup: "acct",
+        providerBudget,
+        crossChainBudget: true,
+      }],
+      verifyIdentity: false, headLag: false, race: false, cache: false, coalesce: false,
+      now, fetchFn: okFetch, sharing: { scope, key: "explicit-xchain" },
+    });
+    const opExplicit = ethereum({
+      chainId: 10,
+      endpoints: [{
+        url: "https://shared-acct-10.example",
+        providerGroup: "acct",
+        providerBudget,
+        crossChainBudget: true,
+      }],
+      verifyIdentity: false, headLag: false, race: false, cache: false, coalesce: false,
+      now, fetchFn: okFetch, sharing: { scope, key: "explicit-xchain" },
+    });
+
+    const providers = createProviders({
+      alchemy: { key: "secret-key", providerBudget: { rps: 1, burst: 3 } },
+      includePublicDefaults: false,
+    });
+    const ethKeyed = ethereum({
+      chainId: 1, providers,
+      verifyIdentity: false, headLag: false, race: false, cache: false, coalesce: false,
+      now, fetchFn: okFetch, sharing: { scope, key: "keyed-xchain" },
+    });
+    const opKeyed = ethereum({
+      chainId: 10, providers,
+      verifyIdentity: false, headLag: false, race: false, cache: false, coalesce: false,
+      now, fetchFn: okFetch, sharing: { scope, key: "keyed-xchain" },
+    });
+
+    try {
+      await ethExplicit.request({ method: "eth_blockNumber" });
+      expect(ethExplicit.snapshot()[0]?.tokens).toBe(1);
+      expect(opExplicit.snapshot()[0]?.tokens).toBe(1);
+
+      await ethKeyed.request({ method: "eth_blockNumber" });
+      expect(ethKeyed.snapshot()[0]?.tokens).toBe(2);
+      expect(opKeyed.snapshot()[0]?.tokens).toBe(2);
+    } finally {
+      ethExplicit.close();
+      opExplicit.close();
+      ethKeyed.close();
+      opKeyed.close();
+      scope.close();
+    }
+  });
+
+  test("exports createWebSocketPool from @smart-rpc/ethereum", () => {
+    expect(createWebSocketPool).toBeTypeOf("function");
+    expect(() => createWebSocketPool({ endpoints: [], expectedChainId: 1 })).toThrow(/at least one WebSocket endpoint/);
   });
 });

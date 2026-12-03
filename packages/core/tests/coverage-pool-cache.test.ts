@@ -353,7 +353,7 @@ describe("the cache's head probe", () => {
       (method, _params, nth) => (method === "eth_chainId" ? identity(nth) : undefined),
       { budget: { rps: 0.0001, burst } },
     );
-    const { client, log } = ticking(a, { verifyIdentity: true, cache: { refreshInterval: 4_000 } });
+    const { client, log } = ticking(a, { verifyIdentity: true, identityRefreshMs: 4_000, cache: { refreshInterval: 4_000 } });
     await client.request({ method: "eth_call", params: [TX] });
     expect(a.calls).toEqual(["eth_chainId", "eth_call"]);
     await vi.advanceTimersByTimeAsync(4_000);
@@ -446,5 +446,43 @@ describe("a token that arrives while an unverified endpoint is being selected", 
       // One check when the token lands, one more after the backoff, and never the call itself.
       expect({ jumpAt, calls }).toEqual({ jumpAt, calls: ["eth_chainId", "eth_chainId"] });
     }
+  });
+});
+
+describe("cache read routing without pin and selective heldHead", () => {
+  test("background cache refreshes work when headLag (and pinning) is disabled", async () => {
+    let reply = "0x11";
+    const a = node("a", { value: 100 }, (method) => (method === "eth_call" ? reply : undefined));
+    const client = createPool({
+      endpoints: [a.config],
+      policy: evmPolicy(1, true),
+      verifyIdentity: false,
+      headLag: false,
+      cache: { refreshInterval: false },
+    });
+    await expect(client.request({ method: "eth_call", params: [TX] })).resolves.toBe("0x11");
+    reply = "0x22";
+    client.observeHead({ number: 101 });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await expect(client.request({ method: "eth_call", params: [TX] })).resolves.toBe("0x22");
+    expect(a.count("eth_call")).toBe(2);
+    expect(client.cacheStats().refreshes).toBe(1);
+    client.close();
+  });
+
+  test("heldHead skips endpoints that do not support the cached method", async () => {
+    const a = node("a", { value: 100 }, (method) => (method === "eth_call" ? "0xaa" : undefined));
+    const b = node("b", { value: 100 }, () => undefined, { supports: (method) => method !== "eth_call" });
+    const client = pool([a.config, b.config], {
+      policy: evmPolicy(1, true),
+      headLag: { probeInterval: false },
+      cache: { refreshInterval: false },
+    });
+    await client.probe();
+    await expect(client.request({ method: "eth_call", params: [TX, "0x64"] })).resolves.toBe("0xaa");
+    await expect(client.request({ method: "eth_call", params: [TX, "0x64"] })).resolves.toBe("0xaa");
+    expect(a.count("eth_call")).toBe(1);
+    expect(client.cacheStats().hits).toBe(1);
+    client.close();
   });
 });

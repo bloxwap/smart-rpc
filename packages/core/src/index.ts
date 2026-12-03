@@ -29,10 +29,12 @@ export { BLOCK_RATE_HEADROOM, blockCadence, type BlockCadence } from "./cadence.
 export {
   DEFAULT_CACHE_HOT_IDLE_MS,
   DEFAULT_CACHE_HOT_KEYS,
+  DEFAULT_CACHE_HOT_MIN_READS,
   DEFAULT_CACHE_LOGS_WINDOW,
   DEFAULT_CACHE_MAX_AGE_MS,
   DEFAULT_CACHE_MAX_BYTES,
   DEFAULT_CACHE_MAX_ENTRIES,
+  DEFAULT_CACHE_MAX_REFRESHES_PER_TICK,
   DEFAULT_CACHE_MAX_STALE_BLOCKS,
   DEFAULT_CACHE_REFRESH_INTERVAL_MS,
   evmCachePlan,
@@ -139,7 +141,36 @@ export {
   type PinSource,
   type PinTarget,
 } from "./pin.js";
-export { createPool } from "./pool.js";
+export { createPool, DEFAULT_IDENTITY_REFRESH_MS } from "./pool.js";
+export {
+  DEFAULT_PRIORITY_MULTIPLIERS,
+  inferEndpointTransport,
+  priorityMultiplier,
+  resolvePriorityMultipliers,
+  validateEndpointTier,
+  validateEndpointTransport,
+  validatePriority,
+  type EndpointTier,
+  type EndpointTransport,
+  type PriorityMultipliers,
+  type PriorityWeightMultipliers,
+  type ResolvedPriorityMultipliers,
+  type RpcPriority,
+} from "./priority.js";
+export {
+  BUILTIN_PROVIDERS,
+  createProviders,
+  DEFAULT_KEYED_WEIGHT,
+  DEFAULT_KEYED_WEIGHTING,
+  type CustomProviderEndpoint,
+  type ProviderDefinition,
+  type ProviderEndpoint,
+  type ProviderEndpointCapabilities,
+  type ProviderKeyConfig,
+  type ProviderKeyInput,
+  type ProvidersOptions,
+  type RpcProviders,
+} from "./providers.js";
 export { createPoolScope } from "./share.js";
 export { blockNumberFromResult, nonNegativeHead, parseQuantity, toHexQuantity } from "./quantity.js";
 export {
@@ -152,6 +183,17 @@ export {
   type RacePool,
 } from "./race.js";
 export { createSmartRpc, type SmartRpc } from "./router.js";
+export {
+  categorizeRpcMethod,
+  compileRequestScope,
+  EVM_CATEGORY_METHODS,
+  SOLANA_CATEGORY_METHODS,
+  validateRequestScope,
+  type EvmRequestCategory,
+  type RequestCategory,
+  type RequestScope,
+  type SolanaRequestCategory,
+} from "./scope.js";
 export type { PublicRpcEndpoint } from "./registry.js";
 export {
   defaultScoreConfig,
@@ -186,7 +228,9 @@ export type {
   EndpointCall,
   HeadLagOptions,
   HedgeOptions,
+  ObservedHead,
   PoolEndpointConfig,
+  PoolMode,
   PoolOptions,
   PoolShareScope,
   PoolSharingOptions,
@@ -194,4 +238,5 @@ export type {
   RpcPool,
   RpcRequest,
   SmartRpcTransport,
+  WarmupOptions,
 } from "./types.js";

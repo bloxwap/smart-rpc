@@ -22,6 +22,11 @@ export interface ProbeOptions {
    * wider range there, so failing a wider probe would rank a working node as down.
    */
   logsRangeBlocks?: number | undefined;
+  /**
+   * Prime the TCP+TLS connection with an untimed `eth_chainId` request before running timed
+   * probes so cold-handshake latency does not bias `methods.eth_chainId.ms`. Default: `true`.
+   */
+  warmup?: boolean | undefined;
 }
 
 interface MethodSample {
@@ -35,10 +40,15 @@ export async function probeEndpoint(url: string, options: ProbeOptions = {}): Pr
   const expectedChainId = options.expectedChainId ?? 999;
   const timeoutMs = options.timeoutMs ?? 8_000;
   const fetchImpl = options.fetchImpl ?? fetch;
+  const warmup = options.warmup ?? true;
   const at = (options.now ?? new Date()).toISOString();
   const methods: ProbeObservation["methods"] = {};
   const callMethod = (method: string, params: unknown[]) =>
     call(url, method, params, timeoutMs, fetchImpl, options.beforeRequest);
+
+  if (warmup) {
+    await callMethod("eth_chainId", []);
+  }
 
   const chain = await callMethod("eth_chainId", []);
   const chainIdOk = chain.ok && parseChainId(chain.result) === expectedChainId;

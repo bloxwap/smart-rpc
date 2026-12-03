@@ -1,4 +1,4 @@
-import type { PublicRpcEndpoint } from "@smart-rpc/core";
+import type { BudgetConfig, EndpointTier, EndpointTransport, PublicRpcEndpoint, RequestScope } from "@smart-rpc/core";
 
 /** Genesis hashes from smart-solana at ff5891a. */
 export const MAINNET_GENESIS_HASH = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
@@ -18,11 +18,25 @@ export type SolanaCluster = "mainnet" | "devnet" | "testnet";
 
 export interface SolanaEndpointConfig {
   url: string;
+  /** Redacted display URL for events, snapshots, and errors. Default: `url`. */
+  publicUrl?: string | undefined;
   label?: string | undefined;
   weight?: number | undefined;
+  /** Keep this endpoint's weight fixed or fade it as a prior. Overrides pool `weighting`. */
+  weighting?: "fixed" | "prior" | undefined;
+  /** Endpoint tier for dynamic priority weighting (`"free"` or `"keyed"`). Default: `"free"`. */
+  tier?: EndpointTier | undefined;
+  /** Wire transport kind for dynamic priority weighting (`"http"` or `"websocket"`). Default: inferred from `url`. */
+  transport?: EndpointTransport | undefined;
   rps?: number | undefined;
   burst?: number | undefined;
+  headers?: Readonly<Record<string, string>> | undefined;
+  providerGroup?: string | undefined;
+  providerBudget?: BudgetConfig | undefined;
+  /** Share `providerBudget` across chains inside a `PoolShareScope`. */
+  crossChainBudget?: boolean | undefined;
   unsupportedMethods?: readonly string[] | undefined;
+  scope?: RequestScope | undefined;
 }
 
 /** Methods PublicNode's keyless Solana gateways refuse without a personal token. */

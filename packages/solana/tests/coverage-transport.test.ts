@@ -21,6 +21,30 @@ function reply(answer: (body: Body, host: string) => unknown) {
   };
 }
 
+describe("Solana signature reads", () => {
+  test.each([
+    { method: "getSignatureStatuses", params: [["signature"]], result: { context: { slot: 1 }, value: [null] }, callsAfterRepeat: 2 },
+    { method: "getSignaturesForAddress", params: ["address"], result: [], callsAfterRepeat: 1 },
+  ])("$method shares concurrent calls and follows its cache policy", async ({ method, params, result, callsAfterRepeat }) => {
+    const mock = reply(() => result);
+    const client = solana({
+      ...offline,
+      endpoints: ["https://rpc.example"],
+      fetchFn: mock.fetchFn,
+      verifyIdentity: false,
+      cache: { refreshInterval: false },
+    });
+    try {
+      const request = () => client.request({ method, params });
+      const results = await Promise.all(Array.from({ length: 20 }, request));
+      expect(results).toEqual(Array(20).fill(result));
+      expect(mock.calls).toHaveLength(1);
+      await expect(request()).resolves.toEqual(result);
+      expect(mock.calls).toHaveLength(callsAfterRepeat);
+    } finally { client.close(); }
+  });
+});
+
 describe("Solana chain ids for a private cluster", () => {
   test("accepts custom ids once endpoints and genesisHash are explicit and the genesis id is listed", async () => {
     const mock = reply((body) => body.method === "getGenesisHash" ? GENESIS : "ok");

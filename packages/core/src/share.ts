@@ -1,6 +1,7 @@
 import { Budgets } from "./budget.js";
 import { TransportClosedError } from "./errors.js";
-import type { PoolShareScope, RpcPool, RpcRequest } from "./types.js";
+import type { RpcPriority } from "./priority.js";
+import type { ObservedHead, PoolShareScope, RpcPool, RpcRequest, WarmupOptions } from "./types.js";
 import type { RpcEvent } from "./events.js";
 
 interface Entry {
@@ -82,7 +83,19 @@ function lease(entry: Entry, release: () => void): RpcPool {
     probe(): Promise<void> {
       return unavailable() ? Promise.resolve() : entry.pool.probe();
     },
-    snapshot: (method?: string) => entry.pool.snapshot(method),
+    warmup(options?: WarmupOptions): Promise<void> {
+      return unavailable() ? Promise.resolve() : entry.pool.warmup(options);
+    },
+    observeHead(head: ObservedHead): void {
+      if (unavailable()) throw new TransportClosedError();
+      entry.pool.observeHead(head);
+    },
+    snapshot: (method?: string, priority?: RpcPriority) => entry.pool.snapshot(method, priority),
+    priority: () => entry.pool.priority(),
+    setPriority(priority: RpcPriority): void {
+      if (unavailable()) throw new TransportClosedError();
+      entry.pool.setPriority(priority);
+    },
     scores: () => entry.pool.scores(),
     restoreScores: (snapshot: unknown) => unavailable() ? false : entry.pool.restoreScores(snapshot),
     cacheStats: () => entry.pool.cacheStats(),

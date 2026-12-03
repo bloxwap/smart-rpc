@@ -14,10 +14,21 @@ export {
 export {
   HYPEREVM_MAINNET_ENDPOINTS,
   HYPEREVM_MAINNET_REGISTRY,
+  HYPEREVM_MAINNET_WEBSOCKET_ENDPOINTS,
   HYPEREVM_OFFICIAL_CAPABILITIES,
   type HyperEvmPublicEndpoint,
   HYPEREVM_TESTNET_ENDPOINTS,
   HYPEREVM_TESTNET_REGISTRY,
+  HYPEREVM_TESTNET_WEBSOCKET_ENDPOINTS,
 } from "./registry.js";
 
-export { requestLogs, type LogRangeOptions } from "@smart-rpc/ethereum";
+export {
+  createWebSocketPool,
+  requestLogs,
+  type LogRangeOptions,
+  type WebSocketPool,
+  type WebSocketPoolEndpoint,
+  type WebSocketPoolEvent,
+  type WebSocketPoolHead,
+  type WebSocketPoolOptions,
+} from "@smart-rpc/ethereum";

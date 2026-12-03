@@ -20,9 +20,9 @@ export interface RegistryEndpointStats {
   observations: number;
   successes: number;
   uptime: number;
-  /** Maximum of the successful per-method median latencies. */
+  /** Maximum of the successful per-method median latencies (excluding cold-start `eth_chainId`). */
   latencyMs: number | null;
-  /** Slowest successful method sample in the window. */
+  /** Slowest successful method sample in the window (excluding cold-start `eth_chainId`). */
   tailMs: number | null;
   medianLag: number | null;
   established: boolean;
@@ -61,6 +61,10 @@ export const defaultRankPolicy: RankPolicy = {
 };
 
 const LAG_GRACE_BLOCKS = 2;
+/** Endpoints trailing more than 5 blocks (~5s on HyperEVM) in median lag are chronically stale. */
+export const MAX_ELIGIBLE_MEDIAN_LAG = 5;
+/** Cold-start `eth_chainId` pays first-connection TCP+TLS setup, so exclude it from latency scoring. */
+const LATENCY_EXCLUDED_METHODS: ReadonlySet<string> = new Set(["eth_chainId"]);
 
 function round(value: number, digits: number): number {
   const scale = 10 ** digits;
@@ -97,7 +101,7 @@ function methodMedians(observations: readonly ProbeObservation[]): { typical: nu
   for (const observation of observations) {
     if (!observation.ok || !observation.chainIdOk) continue;
     for (const [method, sample] of Object.entries(observation.methods)) {
-      if (!sample.ok) continue;
+      if (!sample.ok || LATENCY_EXCLUDED_METHODS.has(method)) continue;
       const list = byMethod.get(method) ?? [];
       list.push(sample.ms);
       byMethod.set(method, list);
@@ -122,8 +126,8 @@ function probePassed(observation: ProbeObservation, method: string): boolean {
 }
 
 function isSuccess(observation: ProbeObservation): boolean {
-  return observation.ok && observation.chainIdOk && probePassed(observation, LOGS_RANGE_PROBE) &&
-    probePassed(observation, PRECOMPILE_PROBE);
+  return observation.ok && observation.chainIdOk && probePassed(observation, "eth_chainId") &&
+    probePassed(observation, LOGS_RANGE_PROBE) && probePassed(observation, PRECOMPILE_PROBE);
 }
 
 function latestPrecompile(observations: readonly ProbeObservation[]): boolean | null {
@@ -189,7 +193,12 @@ export function rankRegistry<T extends { readonly url: string }>(
     const lag = median(mine.map((observation) => observation.lag).filter((value): value is number => value !== null));
     const established = successes.length >= policy.minObservations && span >= policy.minSpanMs && uptime >= policy.minUptime;
     const precompileOk = latestPrecompile(mine);
-    const eligible = successes.length > 0 && uptime >= policy.minEligibleUptime && typical !== null && precompileOk !== false;
+    const eligible =
+      successes.length > 0 &&
+      uptime >= policy.minEligibleUptime &&
+      typical !== null &&
+      precompileOk !== false &&
+      (lag === null || lag <= MAX_ELIGIBLE_MEDIAN_LAG);
     const stats: RegistryEndpointStats = {
       observations: mine.length,
       successes: successes.length,

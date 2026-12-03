@@ -14,10 +14,14 @@ import {
   createSmartRpc,
   evmCachePolicy,
   isPrecompileCall,
+  UnknownChainError,
+  type ObservedHead,
   type RpcEvent,
   type RpcPool,
+  type RpcPriority,
   type RpcRequest,
   type SmartRpcTransport,
+  type WarmupOptions,
 } from "@smart-rpc/core";
 import {
   ethereum,
@@ -29,6 +33,7 @@ import {
   HYPEREVM_MAINNET_REGISTRY,
   HYPEREVM_OFFICIAL_CAPABILITIES,
   HYPEREVM_RPC_URL,
+  HYPEREVM_SAFE_METHODS,
   HYPEREVM_TESTNET_REGISTRY,
   HYPEREVM_TESTNET_RPC_URL,
 } from "./registry.js";
@@ -37,24 +42,19 @@ import { endpointKey } from "./registry/policy.js";
 /** One policy object so repeated acquires of the same sharing key compare equal. */
 const HYPEREVM_CACHE_POLICY = evmCachePolicy({ immutable: true, isTimedCall: isPrecompileCall });
 
-export { HYPEREVM_RPC_URL, HYPEREVM_TESTNET_RPC_URL } from "./registry.js";
+export { HYPEREVM_RPC_URL, HYPEREVM_SAFE_METHODS, HYPEREVM_TESTNET_RPC_URL } from "./registry.js";
 
 /** Native gas balances use HYPE with 18 decimals on both networks. */
 export const HYPEREVM_NATIVE_CURRENCY = { name: "HYPE", symbol: "HYPE", decimals: 18 } as const;
-
-/** Read-only HyperEVM extensions; their parameters and result fields pass through unchanged. */
-export const HYPEREVM_SAFE_METHODS: readonly string[] = [
-  "eth_bigBlockGasPrice",
-  "eth_usingBigBlocks",
-  "eth_getSystemTxsByBlockHash",
-  "eth_getSystemTxsByBlockNumber",
-];
 
 /**
  * Small blocks every second (measured 2026-11-08: 1,000 mainnet blocks in 983s). Large blocks are slower but do
  * not set the head rate. Lag tolerance is one block.
  */
 const HYPEREVM_BLOCK_TIME_MS = 1_000;
+
+/** HyperCore precompiles read sub-second spot/perp state; bound their timed cache TTL to 500ms by default. */
+const HYPEREVM_TIMED_MAX_AGE_MS = 500;
 
 /** HyperEVM mainnet chain id. */
 export const HYPEREVM_CHAIN_ID = 999;
@@ -92,6 +92,17 @@ export interface HyperEvmOptions
 /** Dual-network transport. Batch items name their network; each pool shares its operation budget. */
 export interface HyperEvmTransport extends SmartRpcTransport {
   requestBatch(requests: readonly RpcRequest[]): Promise<PromiseSettledResult<unknown>[]>;
+  /** Pre-verify chain identity in parallel across unverified endpoints before the first call. */
+  warmup(options?: WarmupOptions): Promise<void>;
+  /**
+   * Feed an externally observed head (e.g. from a WebSocket `newHeads` subscription) into head tracking
+   * and reorg detection. Pass `chainId` on a dual-network transport to target a single network.
+   */
+  observeHead(head: ObservedHead & { chainId?: string | undefined }): void;
+  /** Current dynamic routing priority across both HyperEVM networks. */
+  priority(): RpcPriority;
+  /** Dynamically change routing priority across both HyperEVM networks (`"low"`, `"normal"`, or `"high"`). */
+  setPriority(priority: RpcPriority): void;
 }
 
 /** A selected HyperEVM network also exposes batch requests and pool statistics. */
@@ -106,10 +117,15 @@ export function hyperevm(options: HyperEvmOptions = {}): HyperEvmTransport {
       chainId,
       chainIds: [`eip155:${chainId}`],
       endpoints: endpointsFor(options, chainId),
-      coldStart: options.coldStart ?? (configuredEndpoints(options, chainId) === undefined ? "ordered" : "weighted"),
+      coldStart: options.coldStart ?? (
+        configuredEndpoints(options, chainId) === undefined && !options.providers?.supports(`eip155:${chainId}`)
+          ? "ordered"
+          : "weighted"
+      ),
       weighting: options.weighting ?? "prior",
       skipPrecompiles: options.skipPrecompiles ?? true,
       blockHashProbe: true,
+      cache: hyperEvmCache(options.cache),
       cachePolicy: HYPEREVM_CACHE_POLICY,
       safeMethods: [...HYPEREVM_SAFE_METHODS, ...(options.safeMethods ?? [])],
       blockTimeMs: options.blockTimeMs ?? HYPEREVM_BLOCK_TIME_MS,
@@ -129,6 +145,13 @@ function shared(options: HyperEvmOptions): Omit<EthereumOptions, "chainId" | "ch
   void _testnet;
   void _skip;
   return rest;
+}
+
+function hyperEvmCache(cache: EthereumOptions["cache"]): EthereumOptions["cache"] {
+  if (cache === false) return false;
+  return typeof cache === "object"
+    ? { timedMaxAgeMs: HYPEREVM_TIMED_MAX_AGE_MS, ...cache }
+    : { timedMaxAgeMs: HYPEREVM_TIMED_MAX_AGE_MS };
 }
 
 function configuredEndpoints(options: HyperEvmOptions, chainId: 999 | 998): readonly EthereumEndpoint[] | undefined {
@@ -173,11 +196,27 @@ function combine(transports: readonly RpcPool[]): HyperEvmTransport {
     probe(): Promise<void> {
       return Promise.all(transports.map((transport) => /* v8 ignore next -- @preserve ethereum() pools always implement probe */ transport.probe?.() ?? Promise.resolve())).then(() => undefined);
     },
+    warmup(options?: WarmupOptions): Promise<void> {
+      return Promise.all(transports.map((transport) => transport.warmup(options))).then(() => undefined);
+    },
+    observeHead(head: ObservedHead & { chainId?: string | undefined }): void {
+      if (head.chainId !== undefined) {
+        const target = transports.find((transport) => transport.chainIds.includes(head.chainId!));
+        if (!target) throw new UnknownChainError(head.chainId);
+        target.observeHead(head);
+        return;
+      }
+      for (const transport of transports) transport.observeHead(head);
+    },
     close(): void {
       for (const transport of transports) transport.close?.();
     },
-    snapshot(method) {
-      return transports.flatMap((transport) => /* v8 ignore next -- @preserve ethereum() pools always implement snapshot */ transport.snapshot?.(method) ?? []);
+    priority: (): RpcPriority => router.priority(),
+    setPriority(priority: RpcPriority): void {
+      router.setPriority(priority);
+    },
+    snapshot(method, priority) {
+      return transports.flatMap((transport) => /* v8 ignore next -- @preserve ethereum() pools always implement snapshot */ transport.snapshot?.(method, priority) ?? []);
     },
     onEvent(listener: (event: RpcEvent) => void): () => void {
       const stops = transports.flatMap((transport) => {

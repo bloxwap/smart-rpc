@@ -9,6 +9,7 @@ import {
   isPrecompileCall,
   ReadCache,
   resolveCache,
+  Scoreboard,
   type CachePolicy,
   type CacheSource,
   type ChainPolicy,
@@ -93,9 +94,12 @@ describe("cache configuration and canonical plans", () => {
       enabled: true,
       maxStaleBlocks: 1,
       maxAgeMs: 2_000,
+      timedMaxAgeMs: 2_000,
       refreshInterval: 1_000,
       hotKeys: 64,
+      hotMinReads: 1,
       hotIdleMs: 30_000,
+      maxRefreshesPerTick: 64,
       maxEntries: 1_000,
       maxBytes: 8 * 1024 * 1024,
       logsWindow: 1_000,
@@ -157,6 +161,14 @@ describe("cache configuration and canonical plans", () => {
     });
     expect(evmCachePlan("eth_call", [TX, "finalized"], options)?.kind).toBe("immutable");
     expect(evmCachePlan("eth_call", [TX, "finalized"])?.kind).toBe("latest");
+    expect(evmCachePlan("eth_getSystemTxsByBlockHash", [HASH], options)?.kind).toBe("immutable");
+    expect(evmCachePlan("eth_getSystemTxsByBlockHash", [HASH])?.kind).toBe("immutable");
+    expect(evmCachePlan("eth_getSystemTxsByBlockNumber", ["0x64"], options)).toMatchObject({
+      kind: "number",
+      block: 100,
+      guard: false,
+    });
+    expect(evmCachePlan("eth_getSystemTxsByBlockNumber", ["latest"], options)?.kind).toBe("latest");
   });
 
   test("memoizes plans by params-array and method identity only when enabled", () => {
@@ -183,6 +195,52 @@ describe("cache configuration and canonical plans", () => {
 });
 
 describe("fresh and immutable entries", () => {
+  test("a pool checks the head once on a latest hit and skips it on an immutable hit", async () => {
+    const endpoint = node("a", { value: 100 });
+    const client = opened([endpoint.config], { isActive: () => false, now: () => 0 }, evmPolicy(1, false));
+    const heads = vi.spyOn(Scoreboard.prototype, "heads");
+    try {
+      await client.probe();
+      const latest = { method: "eth_getBalance", params: [ADDRESS, "latest"] };
+      const immutable = { method: "eth_chainId", params: [] };
+      await client.request(latest);
+      await client.request(immutable);
+      heads.mockClear();
+      await client.request(latest);
+      expect(heads).toHaveBeenCalledTimes(1);
+      heads.mockClear();
+      await client.request(immutable);
+      expect(heads).not.toHaveBeenCalled();
+      expect(client.cacheStats().hits).toBe(2);
+    } finally {
+      heads.mockRestore();
+      client.close();
+    }
+  });
+
+  test("a miss retains its observed head when the head expires before the response arrives", async () => {
+    let time = 0;
+    const endpoint = node("a", { value: 100 }, () => {
+      time = 10;
+      return "0xaa";
+    });
+    const client = opened([endpoint.config], {
+      now: () => time,
+      headLag: { staleMs: 5, probeInterval: false },
+      isActive: () => false,
+    }, evmPolicy(1, false));
+    try {
+      await client.probe();
+      const request = { method: "eth_getBalance", params: [ADDRESS, "0x64"] };
+      await client.request(request);
+      await client.request(request);
+      expect(endpoint.count("eth_getBalance")).toBe(1);
+      expect(client.cacheStats().hits).toBe(1);
+    } finally {
+      client.close();
+    }
+  });
+
   test("fills once and serves equivalent spellings as defensive copies", () => {
     const cache = new ReadCache(resolveCache({ refreshInterval: false }), evmCachePolicy());
     const context = { now: 0, head: { block: 10, ageMs: 0 } };
@@ -519,7 +577,7 @@ describe("background refresh", () => {
     const policy = evmPolicy(1, true);
     policy.cachePolicy = evmCachePolicy({ isTimedCall: isPrecompileCall });
     const client = opened([a.config, b.config], {
-      cache: { refreshInterval: 10, hotIdleMs: 50 },
+      cache: { refreshInterval: 10, timedMaxAgeMs: 15, hotIdleMs: 50 },
       now: () => Date.now(),
     }, policy);
     await client.probe();

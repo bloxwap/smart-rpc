@@ -152,8 +152,9 @@ export function isSafeSolanaMethod(
   blocked: readonly string[] = [],
   allowed: readonly string[] = [],
 ): boolean {
-  if (blocked.includes(method) || UNSAFE_SOLANA.test(method)) return false;
-  return SAFE_SOLANA_METHODS.has(method) || allowed.includes(method);
+  if (blocked.includes(method)) return false;
+  if (SAFE_SOLANA_METHODS.has(method)) return true;
+  return allowed.includes(method) && !UNSAFE_SOLANA.test(method);
 }
 
 export function isSolanaRebroadcast(method: string): boolean {

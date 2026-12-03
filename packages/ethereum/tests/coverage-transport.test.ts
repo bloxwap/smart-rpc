@@ -169,3 +169,29 @@ describe("raw transaction rebroadcast results", () => {
     } finally { pool.close(); }
   });
 });
+
+describe("default safeMethods classification", () => {
+  test("treats unknown non-write methods as unsafe when safeMethods is omitted", async () => {
+    let attempts = 0;
+    const { fetchFn } = fixture(() => {
+      attempts += 1;
+      return attempts === 1 ? { status: 503 } : { result: "0x1" };
+    });
+    const pool = ethereum({
+      endpoints: ["https://a.example", "https://b.example"],
+      headLag: false,
+      verifyIdentity: false,
+      retryCount: 1,
+      retryDelay: 0,
+      race: false,
+      cache: false,
+      fetchFn,
+    });
+    try {
+      await expect(pool.request({ method: "custom_unknownRead" })).rejects.toThrow();
+      expect(attempts).toBe(1);
+    } finally {
+      pool.close();
+    }
+  });
+});

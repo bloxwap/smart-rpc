@@ -123,7 +123,7 @@ test("a rejected identity refresh can throttle without quarantining a verified n
   } }], { verifyIdentity: true, now: () => now });
   try {
     await client.request({ method: "eth_getBalance", params: ["0x1", "latest"] });
-    now = 10_000;
+    now = 300_000;
     await client.probe();
     expect(client.snapshot()[0]).toMatchObject({ quarantined: false, ejected: false, throttledMs: 1_000 });
   } finally { client.close(); }

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { AllEndpointsFailedError, BudgetExhaustedError } from "../src/errors.js";
+import { AllEndpointsFailedError, BudgetExhaustedError, OperationBudgetExceededError } from "../src/errors.js";
 import type { RpcEvent } from "../src/events.js";
 import type { PoolEndpointConfig } from "../src/types.js";
 import { evmPolicy, pool } from "./helpers.js";
@@ -524,6 +524,87 @@ describe("hedge", () => {
     hang.resolve("0xslow");
     await expect(pending).resolves.toBe("0xslow");
     client.close();
+  });
+});
+
+describe("batch coalescing", () => {
+  test("repeated reads share one budget charge and keep ordered per-item outcomes", async () => {
+    const endpoint = node("rpc", (method) => method);
+    const client = pool([endpoint.config], { coalesce: true, operationBudget: { maxRequests: 1 } });
+    const balance = { status: "fulfilled", value: read.method };
+    const results = await client.requestBatch([read, { method: "eth_getCode" }, { ...read, params: [...read.params] }]);
+    expect(results).toEqual([
+      balance, { status: "rejected", reason: expect.any(OperationBudgetExceededError) }, balance,
+    ]);
+    expect(endpoint.methods()).toEqual([read.method]);
+    client.close();
+  });
+
+  test("aborted duplicates detach cleanly while shared callers keep the upstream call alive until all abort", async () => {
+    const sharedAnswer = deferred<string>();
+    const cancelledAnswer = deferred<string>();
+    const otherRead = { method: "eth_getCode", params: ["0x1", "latest"] };
+    const endpoint = node("rpc", (method) => (method === otherRead.method ? cancelledAnswer.promise : sharedAnswer.promise));
+    const client = pool([endpoint.config], { coalesce: true, operationBudget: { maxRequests: 1 } });
+    const first = new AbortController();
+    const second = new AbortController();
+    const pending = client.requestBatch([{ ...read, signal: first.signal }, { ...read, signal: second.signal }]);
+    const detached = new AbortController();
+    const otherBatch = client.requestBatch([{ ...read, signal: detached.signal }, read]);
+    const standalone = client.request(read);
+    const cancelA = new AbortController();
+    const cancelB = new AbortController();
+    const cancelledBatch = client.requestBatch([
+      { ...otherRead, signal: cancelA.signal },
+      { ...otherRead, signal: cancelB.signal },
+    ]);
+    await hops(20);
+    expect(endpoint.calls).toHaveLength(2);
+    first.abort();
+    second.abort();
+    detached.abort();
+    expect(endpoint.calls[0]?.signal?.aborted).toBe(false);
+    cancelA.abort();
+    expect(endpoint.calls[1]?.signal?.aborted).toBe(false);
+    cancelB.abort();
+    expect(endpoint.calls[1]?.signal?.aborted).toBe(true);
+    sharedAnswer.resolve("0x1");
+    cancelledAnswer.resolve("0x2");
+    expect(await pending).toMatchObject([
+      { status: "rejected", reason: { name: "AbortError" } }, { status: "rejected", reason: { name: "AbortError" } },
+    ]);
+    expect(await otherBatch).toMatchObject([
+      { status: "rejected", reason: { name: "AbortError" } }, { status: "fulfilled", value: "0x1" },
+    ]);
+    expect(await standalone).toBe("0x1");
+    expect(await cancelledBatch).toMatchObject([
+      { status: "rejected", reason: { name: "AbortError" } }, { status: "rejected", reason: { name: "AbortError" } },
+    ]);
+    client.close();
+  });
+
+  test("matching wire params with different eligible endpoints are routed independently", async () => {
+    let round = 0;
+    const a = node("a", () => "a", { supportsRequest: () => ++round === 1 });
+    const b = node("b", () => "b", { supportsRequest: () => round === 2 });
+    const client = pool([a.config, b.config], { coalesce: true });
+    expect(await client.requestBatch([read, read])).toEqual([
+      { status: "fulfilled", value: "a" }, { status: "fulfilled", value: "b" },
+    ]);
+    client.close();
+  });
+
+  test("writes and reads with coalescing disabled are dispatched per item", async () => {
+    const write = { method: "eth_sendTransaction", params: [{ from: "0xa" }] };
+    for (const [coalesce, request] of [[true, write], [false, read]] as const) {
+      const endpoint = node("rpc", () => "ok");
+      const client = pool([endpoint.config], { coalesce });
+      expect(await client.requestBatch([request, request])).toEqual([
+        { status: "fulfilled", value: "ok" }, { status: "fulfilled", value: "ok" },
+      ]);
+      expect(endpoint.methods()).toEqual([request.method, request.method]);
+      client.close();
+    }
   });
 });
 

@@ -8,6 +8,7 @@
 
 import {
   blockNumberFromResult,
+  compileRequestScope,
   createPool,
   evmCachePolicy,
   isAlreadyKnownError,
@@ -18,9 +19,13 @@ import {
   parseQuantity,
   shouldFailover,
   type BudgetConfig,
+  type EndpointTier,
+  type EndpointTransport,
   type PinLatestOptions,
   type PoolOptions,
+  type RequestScope,
   type RpcPool,
+  type RpcProviders,
 } from "@smart-rpc/core";
 import { isHex, keccak256 } from "viem";
 
@@ -46,9 +51,17 @@ const UNSAFE_EXTENSION = /send|sign|submit|subscribe|unsubscribe|^personal_|^wal
 /** A URL, or a URL plus label, weight, and budget. `wss:` URLs use viem `webSocket()`. */
 export interface EthereumEndpointConfig {
   url: string;
+  /** Redacted display URL for events, snapshots, and errors. Default: `url`. */
+  publicUrl?: string | undefined;
   /** Public label. Default: the URL. */
   label?: string | undefined;
   weight?: number | undefined;
+  /** Keep this endpoint's weight fixed or fade it as a prior. Overrides pool `weighting`. */
+  weighting?: "fixed" | "prior" | undefined;
+  /** Endpoint tier for dynamic priority weighting (`"free"` or `"keyed"`). Default: `"free"`. */
+  tier?: EndpointTier | undefined;
+  /** Wire transport kind for dynamic priority weighting (`"http"` or `"websocket"`). Default: inferred from `url`. */
+  transport?: EndpointTransport | undefined;
   rps?: number | undefined;
   burst?: number | undefined;
   /** HTTP authentication or provider headers. Never included in public endpoint labels. */
@@ -57,22 +70,35 @@ export interface EthereumEndpointConfig {
   supportedMethods?: readonly string[] | undefined;
   unsupportedMethods?: readonly string[] | undefined;
   capabilities?: EthereumEndpointCapabilities | undefined;
+  /** Restrict which request categories or exact methods route to this endpoint. */
+  scope?: RequestScope | undefined;
   /** URLs sharing one provider allowance use the same group and budget. */
   providerGroup?: string | undefined;
   providerBudget?: BudgetConfig | undefined;
+  /** Share `providerBudget` across chains inside a `PoolShareScope`. */
+  crossChainBudget?: boolean | undefined;
 }
 
 export type EthereumEndpoint = string | EthereumEndpointConfig;
 
 export interface EthereumOptions
   extends Omit<PoolOptions, "endpoints" | "policy">,
-    Pick<ViemConnectionOptions, "batch" | "fetchFn"> {
+    Pick<ViemConnectionOptions, "fetchFn"> {
+  /**
+   * HTTP JSON-RPC wire batching. Pass `"auto"` to enable `{ batchSize: min(maxBatchSize ?? 10, 10), wait: 2 }`
+   * only on endpoints whose `capabilities.batch === true`.
+   */
+  batch?: ViemConnectionOptions["batch"] | "auto" | undefined;
   /** Numeric EIP-155 chain id endpoints must report. Default: 1. */
   chainId?: number | undefined;
   /** CAIP-2 ids this transport serves. Default: [`eip155:${chainId}`]. */
   chainIds?: readonly string[] | undefined;
   /** Explicit endpoints replace the defaults. Chain 1 defaults to {@link ETHEREUM_MAINNET_REGISTRY} with its budgets. */
   endpoints?: readonly EthereumEndpoint[] | undefined;
+  /** Multi-chain keyed providers from `createProviders()`. Prepended ahead of defaults in descending weight order. */
+  providers?: RpcProviders | undefined;
+  /** Restrict which request categories or exact methods this transport will serve. */
+  scope?: RequestScope | undefined;
   /**
    * Rewrite `"latest"` to one block every servable endpoint holds.
    * HyperCore precompile calls are left alone only when `skipPrecompiles` is true. Default: on.
@@ -94,6 +120,11 @@ export interface EthereumOptions
    */
   blockHashProbe?: boolean | undefined;
   /**
+   * When `blockHashProbe` is enabled, limit `eth_getBlockByNumber("latest", false)` probes to the top N healthy
+   * endpoints and probe remaining endpoints with `eth_blockNumber`.
+   */
+  blockHashProbeTop?: number | undefined;
+  /**
    * Typical milliseconds between blocks. Sets the default `headLag.maxLag` to about one second of blocks (at least
    * one) and `maxUnitsPerSecond` to the production rate plus 25%. Chain packages set it from measured block times.
    * Default: 12000 on chain 1; unset elsewhere (`maxLag` 2, `maxUnitsPerSecond` 2).
@@ -113,14 +144,24 @@ export function ethereum(options: EthereumOptions = {}): RpcPool {
     throw new Error(`ethereum() chainId must be a positive integer, got ${String(chainId)}.`);
   }
   const chainIds = options.chainIds ?? [`eip155:${chainId}`];
-  assertEthereumChainIds(chainId, chainIds, options.endpoints !== undefined);
-  const endpoints = options.endpoints ?? defaultEndpoints(chainId);
+  const canonical = `eip155:${chainId}`;
+  assertEthereumChainIds(chainId, chainIds, options.endpoints !== undefined || options.providers?.supports(canonical) === true);
+  const baseEndpoints = options.endpoints ?? (
+    chainId === 1
+      ? defaultEndpoints(chainId)
+      : options.providers?.supports(canonical)
+        ? []
+        : defaultEndpoints(chainId)
+  );
+  const endpoints = mergeProviderEndpoints(canonical, baseEndpoints, options.providers);
   const timeout = options.timeout ?? 10_000;
   const skipPrecompiles = options.skipPrecompiles ?? false;
   const {
     chainId: _chainId,
     chainIds: _chainIds,
     endpoints: _endpoints,
+    providers: _providers,
+    scope,
     pinLatest,
     skipPrecompiles: _skip,
     cachePolicy,
@@ -130,15 +171,24 @@ export function ethereum(options: EthereumOptions = {}): RpcPool {
     blockTimeMs,
     rebroadcastRawTransactions,
     blockHashProbe,
+    blockHashProbeTop,
     batch,
     fetchFn,
     ...poolOptions
   } = options;
   const resolvedBlockTimeMs = blockTimeMs ?? (chainId === 1 ? ETHEREUM_BLOCK_TIME_MS : undefined);
   const readableFetch = readableErrorBodies(fetchFn);
+  const identityMethod = options.verifyIdentity !== false ? "eth_chainId" : undefined;
+  const poolScope = compileRequestScope(scope, "evm", identityMethod);
+  const isSafeMethod = (method: string): boolean =>
+    !WRITE_PREFIX.test(method) &&
+    !NON_IDEMPOTENT_METHODS.includes(method) &&
+    !(nonIdempotentMethods ?? []).includes(method) &&
+    (isIdempotentMethod(method) || ((safeMethods ?? []).includes(method) && acceptedSafeMethod(method)));
   void _chainId;
   void _chainIds;
   void _endpoints;
+  void _providers;
   void _skip;
   return createPool({
     ...poolOptions,
@@ -148,29 +198,42 @@ export function ethereum(options: EthereumOptions = {}): RpcPool {
       const caps = config.capabilities;
       validateCapabilities(caps);
       const connection = connectViem(config.url, {
-        timeout, batch: endpointBatch(batch, caps), fetchFn: readableFetch, headers: config.headers, expectedChainId: chainId,
+        timeout,
+        publicUrl: config.publicUrl,
+        batch: endpointBatch(batch, caps),
+        fetchFn: readableFetch,
+        headers: config.headers,
+        expectedChainId: chainId,
+        isBatchable: isSafeMethod,
       });
       const unsupported = new Set(config.unsupportedMethods ?? []);
       const supported = config.supportedMethods ? new Set(config.supportedMethods) : undefined;
-      if (options.verifyIdentity !== false && (unsupported.has("eth_chainId") || (supported && !supported.has("eth_chainId")))) {
+      const endpointScope = compileRequestScope(config.scope, "evm", identityMethod);
+      const allows = (method: string): boolean =>
+        method !== "eth_subscribe" && method !== "eth_unsubscribe" &&
+        !unsupported.has(method) && (!supported || supported.has(method)) &&
+        (!poolScope || poolScope(method)) && (!endpointScope || endpointScope(method));
+      if (options.verifyIdentity !== false && !allows("eth_chainId")) {
         throw new Error("ethereum() endpoints must support eth_chainId verification. Use a separate submission connection for write-only sequencers.");
       }
       return {
-        id: config.label ?? publicId(config.url, index),
-        url: config.url,
+        id: config.label ?? publicId(config.publicUrl ?? config.url, index),
+        url: config.publicUrl ?? config.url,
         weight: config.weight,
+        weighting: config.weighting,
+        tier: config.tier,
+        transport: config.transport ?? connection.kind,
         rps: config.rps,
         burst: config.burst,
-        credentials: credentialKey(config.headers),
+        credentials: credentialKey(config.headers, config.publicUrl !== undefined ? config.url : undefined),
         providerGroup: config.providerGroup,
         providerBudget: config.providerBudget,
+        crossChainBudget: config.crossChainBudget,
         pinning: caps?.pinning ?? caps?.archive !== false,
         call: connection.call,
         close: connection.close,
         retryAfter: connection.retryAfter,
-        supports: (method: string): boolean =>
-          method !== "eth_subscribe" && method !== "eth_unsubscribe" &&
-          !unsupported.has(method) && (!supported || supported.has(method)),
+        supports: allows,
         supportsRequest: (request: { method: string; params?: unknown }): boolean => supportsEvmRequest(caps, request),
       };
     }),
@@ -184,13 +247,10 @@ export function ethereum(options: EthereumOptions = {}): RpcPool {
       identityParams: [],
       expectedIdentity: chainId,
       parseIdentity: parseQuantity,
-      isSafeMethod: (method: string): boolean =>
-        !WRITE_PREFIX.test(method) &&
-        !NON_IDEMPOTENT_METHODS.includes(method) &&
-        !(nonIdempotentMethods ?? []).includes(method) &&
-        (isIdempotentMethod(method) || ((safeMethods ?? []).includes(method) && acceptedSafeMethod(method))),
+      isSafeMethod,
       maxUnitsPerSecond,
       blockHashProbe,
+      blockHashProbeTop,
       blockTimeMs: resolvedBlockTimeMs,
       shareId: ethereumShareId({
         safeMethods: safeMethods ?? [],
@@ -204,6 +264,7 @@ export function ethereum(options: EthereumOptions = {}): RpcPool {
         batch: batch ?? null,
         blockHashProbe: blockHashProbe === true,
         cachePolicy,
+        scope: scope ?? null,
       }),
       statefulMethods: {
         create: ["eth_newFilter", "eth_newBlockFilter", "eth_newPendingTransactionFilter", "eth_newFinalizedHeaderFilter"],
@@ -254,6 +315,34 @@ function readableErrorBodies(fetchFn: FetchFn | undefined): FetchFn {
   };
 }
 
+function mergeProviderEndpoints(
+  canonicalChainId: string,
+  baseEndpoints: readonly EthereumEndpoint[],
+  providers: RpcProviders | undefined,
+): readonly EthereumEndpoint[] {
+  if (!providers) return baseEndpoints;
+  const keyed: EthereumEndpointConfig[] = providers.endpointsFor(canonicalChainId).map((entry) => ({
+    url: entry.url,
+    publicUrl: entry.publicUrl,
+    label: entry.id,
+    weight: entry.weight,
+    weighting: entry.weighting,
+    tier: entry.tier,
+    transport: entry.transport,
+    rps: entry.rps,
+    burst: entry.burst,
+    headers: entry.headers,
+    providerGroup: entry.providerGroup,
+    providerBudget: entry.providerBudget,
+    crossChainBudget: entry.crossChainBudget,
+    unsupportedMethods: entry.unsupportedMethods,
+    capabilities: entry.capabilities,
+    scope: entry.scope,
+  }));
+  if (keyed.length === 0) return baseEndpoints;
+  return providers.includePublicDefaults ? [...keyed, ...baseEndpoints] : keyed;
+}
+
 function defaultEndpoints(chainId: number): readonly EthereumEndpoint[] {
   if (chainId === 1) {
     // Capabilities and provider budgets are routing facts: dropping them would send archive reads to a
@@ -285,7 +374,11 @@ function endpointConfig(input: EthereumEndpoint): EthereumEndpointConfig {
 function endpointBatch(
   batch: EthereumOptions["batch"],
   capabilities: EthereumEndpointCapabilities | undefined,
-): EthereumOptions["batch"] {
+): ViemConnectionOptions["batch"] {
+  if (batch === "auto") {
+    if (capabilities?.batch !== true) return undefined;
+    return { batchSize: Math.min(capabilities.maxBatchSize ?? 10, 10), wait: 2 };
+  }
   if (!batch || capabilities?.batch === false) return false;
   const config = typeof batch === "object" ? batch : {};
   const maximum = capabilities?.maxBatchSize;
@@ -334,12 +427,17 @@ function acceptedSafeMethod(method: string): boolean {
   return !UNSAFE_EXTENSION.test(method) && !WRITE_PREFIX.test(method) && !NON_IDEMPOTENT_METHODS.includes(method);
 }
 
-function credentialKey(headers: Readonly<Record<string, string>> | undefined): string | undefined {
-  if (!headers) return undefined;
-  const entries = Object.entries(headers)
-    .map(([name, value]) => [name.toLowerCase(), value] as const)
-    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
-  return entries.length === 0 ? undefined : JSON.stringify(entries);
+function credentialKey(
+  headers: Readonly<Record<string, string>> | undefined,
+  secretUrl?: string | undefined,
+): string | undefined {
+  const entries = headers
+    ? Object.entries(headers)
+        .map(([name, value]) => [name.toLowerCase(), value] as const)
+        .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+    : [];
+  if (entries.length === 0 && secretUrl === undefined) return undefined;
+  return secretUrl === undefined ? JSON.stringify(entries) : JSON.stringify([entries, secretUrl]);
 }
 
 const functionIds = new WeakMap<object, number>();
@@ -368,6 +466,7 @@ function ethereumShareId(input: {
   batch: EthereumOptions["batch"] | null;
   blockHashProbe: boolean;
   cachePolicy: EthereumOptions["cachePolicy"];
+  scope: RequestScope | null;
 }): string {
   return JSON.stringify({
     safeMethods: input.safeMethods,
@@ -381,6 +480,7 @@ function ethereumShareId(input: {
     batch: input.batch,
     blockHashProbe: input.blockHashProbe,
     cachePolicy: functionId(input.cachePolicy),
+    scope: input.scope,
   });
 }
 

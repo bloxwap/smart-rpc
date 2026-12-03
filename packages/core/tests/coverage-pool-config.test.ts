@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { MAX_TIMER_MS } from "../src/constants.js";
-import { TransportClosedError } from "../src/errors.js";
+import { TransportClosedError, UnknownChainError } from "../src/errors.js";
 import { createPool } from "../src/pool.js";
 import { parseQuantity } from "../src/quantity.js";
 import { createPoolScope } from "../src/share.js";
@@ -320,6 +320,75 @@ describe("sharing fingerprint", () => {
     first.close();
     same.close();
     scope.close();
+  });
+
+  test("fingerprints endpoints that omit an explicit id", () => {
+    const scope = createPoolScope();
+    const first = shared(scope, { url: "https://anon.example", call: async () => "0x1" });
+    const second = shared(scope, { url: "https://anon.example", call: async () => "0x2" });
+    first.close();
+    second.close();
+    scope.close();
+  });
+});
+
+describe("pool defaults and error edge paths", () => {
+  test("rejects a request whose chainId is not served by the pool", async () => {
+    const a = answering("a");
+    const client = pool([a.config]);
+    await expect(client.request({ chainId: "eip155:999", method: "eth_blockNumber" })).rejects.toBeInstanceOf(
+      UnknownChainError,
+    );
+    expect(a.calls).toEqual([]);
+    client.close();
+  });
+
+  test("budget: false disables per-endpoint and provider budgets and policy.cachePolicy enables caching by default", async () => {
+    const a = answering("a", "0x1");
+    const client = createPool({
+      endpoints: [{ ...a.config, rps: 1, burst: 1, providerGroup: "g", providerBudget: { rps: 1, burst: 1 } }],
+      policy: evmPolicy(1, true),
+      budget: false,
+      verifyIdentity: false,
+      headLag: false,
+    });
+    expect(client.snapshot()[0]?.tokens).toBeNull();
+    await expect(client.request({ method: "eth_chainId" })).resolves.toBe("0x1");
+    await expect(client.request({ method: "eth_chainId" })).resolves.toBe("0x1");
+    expect(client.cacheStats().hits).toBe(1);
+    client.close();
+  });
+
+  test("recognizes -32601 unsupported method errors wrapped inside error.cause", async () => {
+    const callsA: string[] = [];
+    const callsB: string[] = [];
+    const client = pool(
+      [
+        {
+          id: "a",
+          url: "https://a.example",
+          call: async ({ method }) => {
+            callsA.push(method);
+            throw new Error("rpc wrapper", { cause: Object.assign(new Error("method not found"), { code: -32601 }) });
+          },
+        },
+        {
+          id: "b",
+          url: "https://b.example",
+          call: async ({ method }) => {
+            callsB.push(method);
+            return "0xok";
+          },
+        },
+      ],
+      { routing: "best", breaker: { threshold: 1 } },
+    );
+    await expect(client.request({ method: "eth_getProof", params: ["0x1", [], "latest"] })).resolves.toBe("0xok");
+    await expect(client.request({ method: "eth_getProof", params: ["0x1", [], "latest"] })).resolves.toBe("0xok");
+    expect(callsA).toEqual(["eth_getProof"]);
+    expect(callsB).toEqual(["eth_getProof", "eth_getProof"]);
+    expect(client.snapshot().find((entry) => entry.id === "a")?.ejected).toBe(false);
+    client.close();
   });
 });
 

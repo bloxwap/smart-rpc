@@ -1,0 +1,250 @@
+/**
+ * Request-type scoping for pools and keyed providers.
+ *
+ * Allows WebSocket-first apps and metered keyed providers to restrict HTTP RPC traffic
+ * to only the request categories or exact methods that matter (for example `["state", "gas", "writes"]`
+ * when a WebSocket already streams `newHeads` and `logs`).
+ * @module
+ */
+
+/** High-level EVM JSON-RPC request categories. */
+export type EvmRequestCategory =
+  | "state"
+  | "gas"
+  | "writes"
+  | "blocks"
+  | "transactions"
+  | "logs"
+  | "filters"
+  | "meta"
+  | "debug"
+  | "trace";
+
+/** High-level Solana JSON-RPC request categories. */
+export type SolanaRequestCategory =
+  | "state"
+  | "blocks"
+  | "transactions"
+  | "writes"
+  | "meta";
+
+/** Union of EVM and Solana request categories, safe to share across multi-chain providers. */
+export type RequestCategory = EvmRequestCategory | SolanaRequestCategory;
+
+export interface RequestScopeConfig {
+  /** Allow only methods in these categories (plus `allowMethods` when set). */
+  readonly allow?: readonly RequestCategory[] | undefined;
+  /** Block methods in these categories, overriding `allow`. */
+  readonly deny?: readonly RequestCategory[] | undefined;
+  /** Additional exact JSON-RPC methods to allow. */
+  readonly allowMethods?: readonly string[] | undefined;
+  /** Exact JSON-RPC methods to block (always wins over `allow` and `allowMethods`). */
+  readonly denyMethods?: readonly string[] | undefined;
+}
+
+/**
+ * Scope down which RPC methods a pool or provider may serve.
+ * Pass a category list shorthand (allowlist) or a detailed allow/deny object.
+ */
+export type RequestScope = readonly RequestCategory[] | RequestScopeConfig;
+
+/** EVM method memberships for each {@link EvmRequestCategory}. */
+export const EVM_CATEGORY_METHODS: Readonly<Record<Exclude<EvmRequestCategory, "debug" | "trace">, readonly string[]>> = {
+  state: [
+    "eth_call",
+    "eth_getBalance",
+    "eth_getCode",
+    "eth_getStorageAt",
+    "eth_getTransactionCount",
+    "eth_getProof",
+    "eth_createAccessList",
+  ],
+  gas: [
+    "eth_gasPrice",
+    "eth_bigBlockGasPrice",
+    "eth_maxPriorityFeePerGas",
+    "eth_feeHistory",
+    "eth_blobBaseFee",
+    "eth_estimateGas",
+    "eth_usingBigBlocks",
+  ],
+  writes: [
+    "eth_sendRawTransaction",
+    "eth_sendRawTransactionSync",
+    "eth_sendTransaction",
+    "eth_sign",
+    "eth_signTransaction",
+    "eth_signTypedData",
+    "eth_signTypedData_v3",
+    "eth_signTypedData_v4",
+    "personal_sign",
+    "personal_sendTransaction",
+    "wallet_sendTransaction",
+    "wallet_sendCalls",
+  ],
+  blocks: [
+    "eth_blockNumber",
+    "eth_getBlockByNumber",
+    "eth_getBlockByHash",
+    "eth_getBlockReceipts",
+    "eth_getBlockTransactionCountByNumber",
+    "eth_getBlockTransactionCountByHash",
+    "eth_getUncleCountByBlockNumber",
+    "eth_getUncleCountByBlockHash",
+    "eth_getUncleByBlockNumberAndIndex",
+    "eth_getUncleByBlockHashAndIndex",
+    "eth_getSystemTxsByBlockNumber",
+    "eth_getSystemTxsByBlockHash",
+  ],
+  transactions: [
+    "eth_getTransactionByHash",
+    "eth_getTransactionReceipt",
+    "eth_getTransactionByBlockHashAndIndex",
+    "eth_getTransactionByBlockNumberAndIndex",
+  ],
+  logs: ["eth_getLogs"],
+  filters: [
+    "eth_newFilter",
+    "eth_newBlockFilter",
+    "eth_newPendingTransactionFilter",
+    "eth_newFinalizedHeaderFilter",
+    "eth_getFilterChanges",
+    "eth_getFilterLogs",
+    "eth_uninstallFilter",
+  ],
+  meta: [
+    "eth_chainId",
+    "eth_syncing",
+    "eth_coinbase",
+    "eth_accounts",
+    "net_version",
+    "net_listening",
+    "net_peerCount",
+    "web3_clientVersion",
+    "web3_sha3",
+  ],
+};
+
+/** Solana method memberships for each {@link SolanaRequestCategory}. */
+export const SOLANA_CATEGORY_METHODS: Readonly<Record<SolanaRequestCategory, readonly string[]>> = {
+  state: [
+    "getAccountInfo",
+    "getBalance",
+    "getMultipleAccounts",
+    "getProgramAccounts",
+    "getTokenAccountBalance",
+    "getTokenAccountsByDelegate",
+    "getTokenAccountsByOwner",
+    "getTokenLargestAccounts",
+    "getTokenSupply",
+    "getSupply",
+    "getLargestAccounts",
+    "getMinimumBalanceForRentExemption",
+    "getStakeMinimumDelegation",
+    "getVoteAccounts",
+    "getLeaderSchedule",
+    "getInflationGovernor",
+    "getInflationRate",
+    "getInflationReward",
+  ],
+  blocks: [
+    "getSlot",
+    "getBlockHeight",
+    "getBlock",
+    "getBlocks",
+    "getBlocksWithLimit",
+    "getBlockTime",
+    "getBlockCommitment",
+    "getBlockProduction",
+    "getFirstAvailableBlock",
+    "getEpochInfo",
+    "getEpochSchedule",
+    "getLatestBlockhash",
+    "isBlockhashValid",
+    "getSlotLeader",
+    "getSlotLeaders",
+  ],
+  transactions: [
+    "getTransaction",
+    "getTransactionCount",
+    "getSignaturesForAddress",
+    "getSignatureStatuses",
+    "getRecentPrioritizationFees",
+    "getFeeForMessage",
+    "simulateTransaction",
+  ],
+  writes: ["sendTransaction", "requestAirdrop"],
+  meta: ["getGenesisHash", "getVersion", "getHealth", "getIdentity", "getClusterNodes", "minimumLedgerSlot"],
+};
+
+const ALL_CATEGORIES: ReadonlySet<string> = new Set([
+  ...Object.keys(EVM_CATEGORY_METHODS),
+  "debug",
+  "trace",
+  ...Object.keys(SOLANA_CATEGORY_METHODS),
+]);
+
+const EVM_METHOD_TO_CATEGORY: ReadonlyMap<string, EvmRequestCategory> = new Map(
+  Object.entries(EVM_CATEGORY_METHODS).flatMap(([category, methods]) =>
+    methods.map((method) => [method, category as EvmRequestCategory] as const),
+  ),
+);
+
+const SOLANA_METHOD_TO_CATEGORY: ReadonlyMap<string, SolanaRequestCategory> = new Map(
+  Object.entries(SOLANA_CATEGORY_METHODS).flatMap(([category, methods]) =>
+    methods.map((method) => [method, category as SolanaRequestCategory] as const),
+  ),
+);
+
+/** Classify an EVM or Solana JSON-RPC method into its {@link RequestCategory}, or undefined if unknown. */
+export function categorizeRpcMethod(method: string, protocol: "evm" | "solana"): RequestCategory | undefined {
+  if (protocol === "solana") return SOLANA_METHOD_TO_CATEGORY.get(method);
+  const direct = EVM_METHOD_TO_CATEGORY.get(method);
+  if (direct) return direct;
+  if (method.startsWith("debug_")) return "debug";
+  if (method.startsWith("trace_")) return "trace";
+  return undefined;
+}
+
+/** Validate a {@link RequestScope} upfront so typos fail at configuration time. */
+export function validateRequestScope(scope: RequestScope | undefined, label = "smart-rpc scope"): void {
+  if (scope === undefined) return;
+  const spec: RequestScopeConfig = Array.isArray(scope) ? { allow: scope } : (scope as RequestScopeConfig);
+  for (const field of ["allow", "deny"] as const) {
+    for (const category of spec[field] ?? []) {
+      if (!ALL_CATEGORIES.has(category)) {
+        throw new Error(`${label}.${field} contains unknown request category "${String(category)}".`);
+      }
+    }
+  }
+}
+
+/**
+ * Compile a {@link RequestScope} into a fast predicate.
+ * When `identityMethod` is provided (e.g. `eth_chainId` / `getGenesisHash`), it stays permitted under
+ * allowlists unless explicitly blocked in `denyMethods`, so chain identity checks continue working.
+ */
+export function compileRequestScope(
+  scope: RequestScope | undefined,
+  protocol: "evm" | "solana",
+  identityMethod?: string,
+): ((method: string) => boolean) | undefined {
+  if (scope === undefined) return undefined;
+  validateRequestScope(scope);
+  const spec: RequestScopeConfig = Array.isArray(scope) ? { allow: scope } : (scope as RequestScopeConfig);
+  const allowCategories = spec.allow ? new Set<string>(spec.allow) : undefined;
+  const denyCategories = spec.deny ? new Set<string>(spec.deny) : undefined;
+  const allowMethods = spec.allowMethods ? new Set<string>(spec.allowMethods) : undefined;
+  const denyMethods = spec.denyMethods ? new Set<string>(spec.denyMethods) : undefined;
+  const allowlistMode = allowCategories !== undefined || allowMethods !== undefined;
+
+  return (method: string): boolean => {
+    if (denyMethods?.has(method)) return false;
+    if (identityMethod !== undefined && method === identityMethod) return true;
+    const category = categorizeRpcMethod(method, protocol);
+    if (category !== undefined && denyCategories?.has(category)) return false;
+    if (!allowlistMode) return true;
+    if (allowMethods?.has(method)) return true;
+    return category !== undefined && allowCategories?.has(category) === true;
+  };
+}

@@ -194,6 +194,7 @@ describe("generic policies without canonical plans", () => {
   test("an unclassified method and unserializable params bypass the cache", () => {
     const { policy } = generic();
     const cache = new ReadCache(resolveCache({ refreshInterval: false }), policy);
+    expect(cache.lookup("read", [1], false, at(0, 10))).toBeUndefined();
     expect(cache.lookup("never", [1], true, at(0, 10))).toBeUndefined();
     const cyclic: unknown[] = [];
     cyclic.push(cyclic);
@@ -205,6 +206,20 @@ describe("generic policies without canonical plans", () => {
     // A fresh answer ages out; an immutable one does not.
     expect(cache.lookup("read", [1], true, at(60_000, 500))?.hit).toBe(false);
     expect(cache.lookup("forever", [1], true, at(60_000, 500))).toEqual({ hit: true, result: "kept", stale: 0 });
+    cache.close();
+    expect(cache.lookup("forever", [1], true, at(60_000, 500))).toBeUndefined();
+  });
+
+  test("evmCachePlan disables log plans when logs is false and stamps numbered block fills without held head", () => {
+    expect(evmCachePlan("eth_getLogs", [{ fromBlock: "0x1", toBlock: "0x2" }], { logs: false })).toBeUndefined();
+    const cache = new ReadCache(resolveCache({ refreshInterval: false }), evmCachePolicy());
+    const miss = missed(cache, "eth_getBlockByNumber", ["0x10", false], { now: 0, head: undefined });
+    miss.fill({ number: "0x10", hash: "0xabc" }, undefined);
+    expect(cache.lookup("eth_getBlockByNumber", ["0x10", false], true, { now: 100, head: { block: 16, ageMs: 0 } })).toEqual({
+      hit: true,
+      result: { number: "0x10", hash: "0xabc" },
+      stale: 0,
+    });
   });
 
   test("immutableParams remembers that a params array is uncacheable", () => {
@@ -298,6 +313,34 @@ describe("numbered plans a chain marks immutable", () => {
 });
 
 describe("fills that must not be stored", () => {
+  test("a source without a request-time fallback needs a held head for a guarded fill", () => {
+    const fake = fakeSource();
+    fake.source.held = () => undefined;
+    const cache = sourced({ refreshInterval: false }, fake);
+    missed(cache, "eth_getBalance", [ADDRESS, "0x64"]).fill("0x7", undefined);
+    expect(cache.stats().entries).toBe(0);
+  });
+
+  test("a policy alias checks its canonical method's live head before its request fallback", () => {
+    const fake = fakeSource();
+    const cache = sourced({ refreshInterval: false }, fake, {
+      classify: () => "fresh",
+      plan: () => evmCachePlan("eth_getBalance", [ADDRESS, "latest"]),
+    });
+    const canonicalHead = vi.spyOn(fake.source, "head");
+    const fallback = vi.fn(() => ({ block: 150, ageMs: 0 }));
+    const first = cache.lookup("alias", [], true, fallback);
+    if (!first || first.hit) throw new Error("expected a miss");
+    first.fill("0x7", 100);
+    fallback.mockClear();
+    expect(cache.lookup("alias", [], true, fallback)).toMatchObject({ hit: true, stale: 0 });
+    expect(canonicalHead).toHaveBeenCalledWith("eth_getBalance");
+    expect(fallback).not.toHaveBeenCalled();
+    fake.state.head = undefined;
+    expect(cache.lookup("alias", [], true, fallback)?.hit).toBe(false);
+    expect(fallback).toHaveBeenCalledExactlyOnceWith("alias");
+  });
+
   test("block-hash logs need a trusted head to be kept as fresh", () => {
     const cache = new ReadCache(resolveCache({ refreshInterval: false }), evmCachePolicy());
     const params = [{ blockHash: HASH }];

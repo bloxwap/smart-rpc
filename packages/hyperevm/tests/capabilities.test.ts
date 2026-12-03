@@ -3,12 +3,14 @@ import { createSmartRpc, UnknownChainError } from "@smart-rpc/core";
 
 import {
   HYPEREVM_MAINNET_REGISTRY,
+  HYPEREVM_MAINNET_WEBSOCKET_ENDPOINTS,
   HYPEREVM_NATIVE_CURRENCY,
   HYPEREVM_OFFICIAL_CAPABILITIES,
   HYPEREVM_RPC_URL,
   HYPEREVM_SAFE_METHODS,
   HYPEREVM_TESTNET_REGISTRY,
   HYPEREVM_TESTNET_RPC_URL,
+  HYPEREVM_TESTNET_WEBSOCKET_ENDPOINTS,
   hyperevm,
   requestLogs,
 } from "../src/index.js";
@@ -50,15 +52,33 @@ describe("HyperEVM capabilities", () => {
     });
   });
 
-  test("records probe-verified public log ranges and archive state per provider", () => {
-    const byId = new Map([...HYPEREVM_MAINNET_REGISTRY, ...HYPEREVM_TESTNET_REGISTRY].map((endpoint) => [endpoint.id, endpoint.capabilities]));
-    expect(byId.get("hyperliquid-mainnet")).toMatchObject({ archive: false, maxLogBlockRange: 50 });
-    expect(byId.get("drpc-mainnet")).toMatchObject({ archive: true, pinning: false, maxLogBlockRange: 100 });
-    expect(byId.get("drpc-testnet")).toMatchObject({ archive: false, maxLogBlockRange: 100 });
-    for (const id of ["hypurrscan-mainnet", "stakely-mainnet", "publicnode-mainnet"]) {
-      // These nodes answered numeric selectors with current state, so archive must stay off.
-      expect(byId.get(id)).toMatchObject({ archive: false, pinning: false, maxLogBlockRange: 1_000 });
+  test("records probe-verified public log ranges, batching, archive state, extensions, and WebSocket URLs", () => {
+    const byId = new Map([...HYPEREVM_MAINNET_REGISTRY, ...HYPEREVM_TESTNET_REGISTRY].map((endpoint) => [endpoint.id, endpoint]));
+    expect(byId.get("hyperliquid-mainnet")?.capabilities).toMatchObject({ archive: false, batch: false, maxLogBlockRange: 50 });
+    expect(byId.get("drpc-mainnet")?.capabilities).toMatchObject({ archive: true, pinning: false, batch: true, maxBatchSize: 3, maxLogBlockRange: 100 });
+    expect(byId.get("drpc-mainnet")?.unsupportedMethods).toEqual(expect.arrayContaining([...HYPEREVM_SAFE_METHODS]));
+    expect(byId.get("purroof-mainnet")?.unsupportedMethods).toEqual(HYPEREVM_SAFE_METHODS);
+    expect(byId.get("drpc-testnet")?.capabilities).toMatchObject({ archive: false, batch: true, maxBatchSize: 3, maxLogBlockRange: 100 });
+    expect(byId.get("drpc-testnet")?.unsupportedMethods).toEqual(
+      expect.arrayContaining(["eth_getSystemTxsByBlockHash", "eth_getSystemTxsByBlockNumber"]),
+    );
+    for (const id of ["publicnode-mainnet", "purroof-mainnet", "pocket-mainnet"]) {
+      expect(byId.get(id)?.capabilities).toMatchObject({
+        archive: true, pinning: false, batch: true, maxBatchSize: 10, maxLogBlockRange: 10_000,
+      });
     }
+    for (const id of ["hypurrscan-mainnet", "stakely-mainnet"]) {
+      // These nodes answered numeric selectors from latest state or inconsistently, so archive stays off.
+      expect(byId.get(id)?.capabilities).toMatchObject({ archive: false, pinning: false, maxLogBlockRange: 1_000 });
+    }
+    expect(HYPEREVM_MAINNET_WEBSOCKET_ENDPOINTS).toEqual(
+      expect.arrayContaining([
+        "wss://hyperliquid-rpc.publicnode.com",
+        "wss://hyperliquid.drpc.org",
+        "wss://rpc.purroofgroup.com",
+      ]),
+    );
+    expect(HYPEREVM_TESTNET_WEBSOCKET_ENDPOINTS).toEqual(["wss://hyperliquid-testnet.drpc.org"]);
   });
 
   test.each([
