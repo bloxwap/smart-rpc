@@ -70,21 +70,45 @@ export function jsonRpcCaller(
       }
       return envelope.result;
     } catch (error) {
-      if (publicUrl && publicUrl !== url) redactError(error, url, publicUrl);
-      throw error;
+      throw publicUrl && publicUrl !== url ? redactError(error, url, publicUrl) : error;
     }
   };
 }
 
-function redactError(error: unknown, secretUrl: string, publicUrl: string): void {
+const REDACTED_FIELDS = ["url", "message", "details"] as const;
+
+/**
+ * Replace a secret endpoint URL with its public label across an error and up to three causes. Returns the error to
+ * throw: the original when every field could be rewritten (so an `AbortError`/`TimeoutError` keeps its identity),
+ * or a new `Error` with the redacted message and the same name when a field is read-only (a `DOMException`'s
+ * `message` getter) and would still leak the secret.
+ */
+function redactError(error: unknown, secretUrl: string, publicUrl: string): unknown {
+  let leaked = false;
   let current: unknown = error;
   for (let depth = 0; depth < 4 && typeof current === "object" && current !== null; depth += 1) {
     const record = current as Record<string, unknown>;
-    if (typeof record.url === "string") record.url = record.url.replaceAll(secretUrl, publicUrl);
-    if (typeof record.message === "string") record.message = record.message.replaceAll(secretUrl, publicUrl);
-    if (typeof record.details === "string") record.details = record.details.replaceAll(secretUrl, publicUrl);
+    for (const field of REDACTED_FIELDS) {
+      const value = record[field];
+      if (typeof value !== "string" || !value.includes(secretUrl)) continue;
+      const redacted = value.replaceAll(secretUrl, publicUrl);
+      try {
+        record[field] = redacted;
+      } catch {
+        // Getter-only or non-writable property: checked below.
+      }
+      if (record[field] !== redacted) leaked = true;
+    }
     current = record.cause;
   }
+  if (!leaked) return error;
+  const top = error as Record<string, unknown>;
+  const message = typeof top.message === "string"
+    ? top.message.replaceAll(secretUrl, publicUrl)
+    : `Solana RPC request to ${publicUrl} failed.`;
+  const replacement = new Error(message);
+  if (typeof top.name === "string") replacement.name = top.name;
+  return replacement;
 }
 
 function sameRpcId(received: unknown, sent: number): boolean {

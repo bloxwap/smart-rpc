@@ -192,8 +192,25 @@ function validBudget(
   return config;
 }
 
-/** Clamp a request's cost to the bucket's capacity so a heavy call succeeds once full instead of deadlocking. */
-function effectiveCost(bucket: Bucket, cost: number): number {
+/**
+ * A request's cost. A number charges every bucket the same amount. `methods` charges each bucket in its own
+ * units: its `costByMethod`/`defaultCost`, else `1` per method. An endpoint bucket counting requests is never
+ * charged a provider bucket's compute units, and the reverse.
+ */
+export type BudgetCost = number | { readonly methods: readonly (string | undefined)[] };
+
+function unitCost(bucket: Bucket, cost: BudgetCost): number {
+  if (typeof cost === "number") return cost;
+  let total = 0;
+  for (const method of cost.methods) total += bucketCost(bucket, method) ?? 1;
+  return total;
+}
+
+/**
+ * Tokens a bucket must hold before `cost` may go: the cost, clamped to the bucket's capacity so a heavy call
+ * goes once the bucket is full instead of deadlocking. The full cost is still charged (see `take`).
+ */
+function admitCost(bucket: Bucket, cost: number): number {
   return Math.max(0, Math.min(cost, bucket.burst));
 }
 
@@ -286,34 +303,49 @@ export class Budgets {
     return bucketCost(shared, method) ?? 1;
   }
 
-  has(id: string, cost = 1): boolean {
-    return this.heldMs(id) === 0 && this.#for(id).every((bucket) => bucket.tokens >= effectiveCost(bucket, cost));
+  /**
+   * True when `cost` may go now. `reserve` tokens (in each bucket's units) must remain beyond the admitted cost;
+   * background work passes `1` so a caller always keeps a token. A reserve is never clamped to capacity, so work
+   * whose cost fills the bucket is never treated as spare.
+   */
+  has(id: string, cost: BudgetCost = 1, reserve = 0): boolean {
+    if (this.heldMs(id) > 0) return false;
+    // Runs for every candidate of every pick: the two buckets are read in place, without building arrays.
+    const own = this.#own(id);
+    if (own && own.tokens < admitCost(own, unitCost(own, cost)) + reserve) return false;
+    const shared = this.#shared(id);
+    return !shared || shared.tokens >= admitCost(shared, unitCost(shared, cost)) + reserve;
   }
 
-  /** Atomic check and charge prevent simultaneous racers from overspending a shared quota. */
-  take(id: string, cost = 1): boolean {
+  /**
+   * Atomic check and charge prevent simultaneous racers from overspending a shared quota. A cost above the
+   * bucket's capacity is admitted once the bucket is full and charged in full, leaving the bucket in debt, so a
+   * heavy method's sustained rate still matches the configured one.
+   */
+  take(id: string, cost: BudgetCost = 1): boolean {
     if (this.heldMs(id) > 0) return false;
     const buckets = this.#for(id);
-    if (buckets.some((bucket) => bucket.tokens < effectiveCost(bucket, cost))) return false;
-    for (const bucket of buckets) bucket.tokens -= effectiveCost(bucket, cost);
+    if (buckets.some((bucket) => bucket.tokens < admitCost(bucket, unitCost(bucket, cost)))) return false;
+    for (const bucket of buckets) bucket.tokens -= Math.max(0, unitCost(bucket, cost));
     if (!this.#buckets.has(id) || this.#buckets.get(id)?.learned === true) this.#record(id);
     return true;
   }
 
-  /** Whole tokens left. Zero while the endpoint cools down after a rate limit. Null when it has no budget. */
+  /** Whole tokens left, never below zero. Zero while the endpoint cools down after a rate limit. Null when it has no budget. */
   remaining(id: string): number | null {
     if (this.heldMs(id) > 0) return 0;
     const buckets = this.#for(id);
-    return buckets.length === 0 ? null : Math.floor(Math.min(...buckets.map((bucket) => bucket.tokens)));
+    return buckets.length === 0 ? null : Math.max(0, Math.floor(Math.min(...buckets.map((bucket) => bucket.tokens))));
   }
 
-  refillMs(ids: Iterable<string>, cost = 1): number {
+  refillMs(ids: Iterable<string>, cost: BudgetCost = 1): number {
     let soonest = Number.POSITIVE_INFINITY;
     for (const id of ids) {
       const held = this.heldMs(id);
       const wait = Math.max(
         held,
-        ...this.#for(id).map((bucket) => Math.ceil(((effectiveCost(bucket, cost) - bucket.tokens) * 1_000) / bucket.rps)),
+        ...this.#for(id).map((bucket) =>
+          Math.ceil(((admitCost(bucket, unitCost(bucket, cost)) - bucket.tokens) * 1_000) / bucket.rps)),
       );
       soonest = Math.min(soonest, wait);
     }
@@ -424,6 +456,19 @@ export class Budgets {
       at: undefined, learned, cutAt: Number.NEGATIVE_INFINITY, grownAt: Number.NEGATIVE_INFINITY,
       costByMethod: config.costByMethod, defaultCost: config.defaultCost,
     };
+  }
+
+  /** The endpoint's own bucket, brought up to date. */
+  #own(id: string): Bucket | undefined {
+    const own = this.#buckets.get(id);
+    return own === undefined ? undefined : this.#refill(own);
+  }
+
+  /** The endpoint's provider bucket, brought up to date. */
+  #shared(id: string): Bucket | undefined {
+    const group = this.#groups.get(id);
+    const shared = group === undefined ? undefined : this.#providers.get(group);
+    return shared === undefined ? undefined : this.#refill(shared);
   }
 
   #for(id: string): Bucket[] {

@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
 
-import type { RpcPool } from "@smart-rpc/core";
+import { AllEndpointsFailedError, type RpcPool } from "@smart-rpc/core";
 
 import { requestLogs } from "../src/logs.js";
 
@@ -82,5 +82,67 @@ describe("requestLogs with a split range", () => {
     const error: unknown = await requestLogs(pool, { fromBlock: "0x1", toBlock: "0x6" }, { maxBlockRange: 2 }).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(AggregateError);
     expect((error as AggregateError).errors).toEqual([first, second]);
+  });
+});
+
+describe("requestLogs bisects only on range and size limits", () => {
+  const rangeError = () => Object.assign(new Error("Response is too big"), { code: -32008 });
+  const settle = (reason: unknown): PromiseSettledResult<unknown>[] => [{ status: "rejected", reason }];
+
+  test.each([
+    { name: "an API key requirement", reason: new Error("eth_getLogs requires an API key") },
+    { name: "a plan upgrade", reason: new Error("Archive logs need a bigger tier, upgrade your plan") },
+    { name: "a required address filter", reason: new Error("please specify an address") },
+  ])("does not bisect on $name", async ({ reason }) => {
+    const { pool, requestBatch } = fakePool({ batch: settle(reason) });
+    await expect(requestLogs(pool, { fromBlock: "0x1", toBlock: "0x8" }, { maxBlockRange: 8 }))
+      .rejects.toThrow("no partial result");
+    expect(requestBatch).toHaveBeenCalledTimes(1);
+  });
+
+  test("bisects when a restriction pairs plan wording with a range limit", async () => {
+    const reason = new Error("eth_getLogs is limited to a 4 block range on the free tier, upgrade your plan");
+    const requestBatch = vi.fn()
+      .mockResolvedValueOnce(settle(reason))
+      .mockResolvedValueOnce([{ status: "fulfilled", value: [1] }, { status: "fulfilled", value: [2] }]);
+    const pool = { request: vi.fn(), requestBatch } as unknown as LogPool;
+    await expect(requestLogs(pool, { fromBlock: "0x1", toBlock: "0x8" }, { maxBlockRange: 8 })).resolves.toEqual([1, 2]);
+  });
+
+  test("reads range wording in viem details and deep causes", async () => {
+    const deep = new Error("wrapper", {
+      cause: new Error("layer 1", { cause: Object.assign(new Error("layer 2"), { shortMessage: "rpc", details: "Response is too big" }) }),
+    });
+    const requestBatch = vi.fn()
+      .mockResolvedValueOnce(settle(deep))
+      .mockResolvedValueOnce([{ status: "fulfilled", value: [] }, { status: "fulfilled", value: [] }]);
+    const pool = { request: vi.fn(), requestBatch } as unknown as LogPool;
+    await expect(requestLogs(pool, { fromBlock: "0x1", toBlock: "0x8" }, { maxBlockRange: 8 })).resolves.toEqual([]);
+
+    // Wording past the fourth link of the cause chain is not read.
+    const tooDeep = new Error("a", { cause: new Error("b", { cause: new Error("c", { cause: new Error("d", { cause: rangeError() }) }) }) });
+    const { pool: deepPool, requestBatch: deepBatch } = fakePool({ batch: settle(tooDeep) });
+    await expect(requestLogs(deepPool, { fromBlock: "0x1", toBlock: "0x8" }, { maxBlockRange: 8 })).rejects.toThrow("no partial result");
+    expect(deepBatch).toHaveBeenCalledTimes(1);
+  });
+
+  test("bisects an AllEndpointsFailedError when any endpoint reported a range limit, not only the last", async () => {
+    const aggregate = new AllEndpointsFailedError([rangeError(), new Error("eth_getLogs requires an API key")]);
+    const requestBatch = vi.fn()
+      .mockResolvedValueOnce(settle(aggregate))
+      .mockResolvedValueOnce([{ status: "fulfilled", value: [1] }, { status: "fulfilled", value: [2] }]);
+    const pool = { request: vi.fn(), requestBatch } as unknown as LogPool;
+    await expect(requestLogs(pool, { fromBlock: "0x1", toBlock: "0x8" }, { maxBlockRange: 8 })).resolves.toEqual([1, 2]);
+  });
+
+  test("does not bisect an aggregate without range wording or with a non-array errors field", async () => {
+    for (const reason of [
+      new AllEndpointsFailedError([new Error("internal outage"), new Error("eth_getLogs requires an API key")]),
+      Object.assign(new Error("request blocked"), { errors: "Response is too big" }),
+    ]) {
+      const { pool, requestBatch } = fakePool({ batch: settle(reason) });
+      await expect(requestLogs(pool, { fromBlock: "0x1", toBlock: "0x8" }, { maxBlockRange: 8 })).rejects.toThrow("no partial result");
+      expect(requestBatch).toHaveBeenCalledTimes(1);
+    }
   });
 });

@@ -118,6 +118,7 @@ export {
   isBlockNotHeldError,
   isIdempotentMethod,
   isProviderRestriction,
+  isRangeLimitError,
   isRateLimitError,
   isRebroadcastMethod,
   NON_IDEMPOTENT_METHODS,

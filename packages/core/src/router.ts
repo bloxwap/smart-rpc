@@ -37,11 +37,19 @@ export function createSmartRpc(options: { transports: readonly SmartRpcTransport
       byChain.set(chainId, transport);
     }
   }
-  let currentPriority: RpcPriority = options.transports[0]?.priority?.() ?? "normal";
+  // The last priority set here. Until one is, transports keep the priorities they were created with.
+  let currentPriority: RpcPriority | undefined;
   return {
     chainIds: [...byChain.keys()],
     priority(): RpcPriority {
-      return currentPriority;
+      if (currentPriority !== undefined) return currentPriority;
+      // Report a priority only when every transport that has one agrees; mixed priorities read as "normal".
+      const reported = new Set<RpcPriority>();
+      for (const transport of transports) {
+        const value = transport.priority?.();
+        if (value !== undefined) reported.add(value);
+      }
+      return reported.size === 1 ? [...reported][0] as RpcPriority : "normal";
     },
     setPriority(priority: RpcPriority): void {
       const next = validatePriority(priority);

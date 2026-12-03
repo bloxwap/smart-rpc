@@ -24,7 +24,7 @@ function reply(answer: (body: Body, host: string) => unknown) {
 describe("Solana signature reads", () => {
   test.each([
     { method: "getSignatureStatuses", params: [["signature"]], result: { context: { slot: 1 }, value: [null] }, callsAfterRepeat: 2 },
-    { method: "getSignaturesForAddress", params: ["address"], result: [], callsAfterRepeat: 1 },
+    { method: "getSignaturesForAddress", params: ["address"], result: [], callsAfterRepeat: 2 },
   ])("$method shares concurrent calls and follows its cache policy", async ({ method, params, result, callsAfterRepeat }) => {
     const mock = reply(() => result);
     const client = solana({

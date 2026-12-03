@@ -214,3 +214,18 @@ describe("pool handling of provider restrictions", () => {
     client.close();
   });
 });
+
+describe("isRangeLimitError", () => {
+  test("counts span, size and generic limit refusals, not refusals at any size or rate limits", async () => {
+    const { isRangeLimitError } = await import("../src/index.js");
+    expect(isRangeLimitError(new Error("query returned more than 10000 results"))).toBe(true);
+    expect(isRangeLimitError(new Error("query timeout exceeded"))).toBe(true);
+    expect(isRangeLimitError(new Error("upgrade your plan"))).toBe(false);
+    expect(isRangeLimitError(Object.assign(new Error("limit exceeded"), { code: -32005 }))).toBe(false);
+    const aggregate = Object.assign(new Error("all failed"), {
+      errors: ["not an error", new Error("timeout"), new Error("block range is too wide")],
+    });
+    expect(isRangeLimitError(aggregate)).toBe(true);
+    expect(isRangeLimitError(Object.assign(new Error("all failed"), { errors: "nope" }))).toBe(false);
+  });
+});

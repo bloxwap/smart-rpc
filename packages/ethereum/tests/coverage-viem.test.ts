@@ -324,6 +324,45 @@ describe("dedicated subscriptions", () => {
     expect(received).not.toHaveBeenCalled();
   });
 
+  test("socket close listeners are removed on unsubscribe, socket replacement and a failed subscribe", async () => {
+    const tracked = (): EventTarget & { listeners: () => number } => {
+      const target = new EventTarget();
+      let count = 0;
+      const add = target.addEventListener.bind(target);
+      const remove = target.removeEventListener.bind(target);
+      target.addEventListener = ((...args: Parameters<EventTarget["addEventListener"]>) => { count += 1; add(...args); }) as EventTarget["addEventListener"];
+      target.removeEventListener = ((...args: Parameters<EventTarget["removeEventListener"]>) => { count -= 1; remove(...args); }) as EventTarget["removeEventListener"];
+      return Object.assign(target, { listeners: () => count });
+    };
+    let socket = tracked();
+    const first = socket;
+    const subscribe = vi.fn()
+      .mockResolvedValueOnce({ subscriptionId: "0xa", unsubscribe: vi.fn(async () => ({ result: true })) })
+      .mockResolvedValueOnce({ subscriptionId: "0xb", unsubscribe: vi.fn(async () => ({ result: true })) })
+      .mockRejectedValueOnce(new Error("subscribe refused"));
+    const { wrapped } = socketChild({ subscribe, getSocket: () => socket });
+    const connection = connectViem("wss://listeners.example", { timeout: 500, expectedChainId: 1 });
+    const a = await connection.subscribe({ params: ["newHeads"], onData: vi.fn() });
+    const b = await connection.subscribe({ params: ["newHeads"], onData: vi.fn() });
+    expect(first.listeners()).toBe(2);
+    await a.unsubscribe();
+    expect(first.listeners()).toBe(1);
+    // viem replaced the socket: the old socket's listener moves to the new one.
+    socket = tracked();
+    // A late event for the released subscription attaches nothing.
+    wrapped().onData({ number: "0x1" });
+    expect(socket.listeners()).toBe(0);
+    const second = (subscribe.mock.calls as unknown as [Wrapped][])[1]?.[0];
+    second?.onData({ number: "0x2" });
+    expect(first.listeners()).toBe(0);
+    expect(socket.listeners()).toBe(1);
+    await flush();
+    await b.unsubscribe();
+    await expect(connection.subscribe({ params: ["newHeads"], onData: vi.fn() })).rejects.toThrow("subscribe refused");
+    expect(socket.listeners()).toBe(0);
+    connection.close();
+  });
+
   test("a child whose socket cannot be read still subscribes and delivers", async () => {
     const getSocket = vi.fn(() => { throw new Error("socket not open"); });
     const { request, wrapped } = socketChild({ getSocket });

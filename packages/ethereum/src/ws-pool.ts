@@ -6,7 +6,7 @@
  * @module
  */
 
-import { parseQuantity, toError } from "@smart-rpc/core";
+import { parseQuantity, toError, unitRandom } from "@smart-rpc/core";
 
 import {
   connectViem,
@@ -50,8 +50,14 @@ export interface WebSocketPoolOptions {
   connect?: ((url: string, options: ViemConnectionOptions) => ViemConnection) | undefined;
   /** Optional lifecycle event listener. Never receives raw secret URLs. */
   onEvent?: ((event: WebSocketPoolEvent) => void) | undefined;
-  /** Optional hook receiving parsed `newHeads` blocks (e.g. `pool.observeHead`). */
+  /**
+   * Optional hook receiving parsed `newHeads` blocks (e.g. `pool.observeHead`). Heads below the highest number
+   * already forwarded are dropped (a lagging endpoint after failover); same-height heads still pass for reorgs.
+   * A throwing hook never blocks the subscriber's `onData`.
+   */
   onHead?: ((head: WebSocketPoolHead) => void) | undefined;
+  /** Jitter source in [0, 1] for the reconnect backoff after every endpoint failed. Default: `Math.random`. */
+  random?: (() => number) | undefined;
 }
 
 export interface WebSocketPool {
@@ -59,9 +65,15 @@ export interface WebSocketPool {
   subscribe: (options: EthereumSubscriptionOptions) => Promise<EthereumSubscription>;
   /** Redacted display label or `publicUrl` of the active endpoint, or undefined when inactive/closed. */
   activeEndpoint: () => string | undefined;
-  /** Rotate to the next healthy WS endpoint and replay all active subscriptions. */
+  /**
+   * Rotate to the next healthy WS endpoint and replay all active subscriptions. When every endpoint fails while
+   * subscriptions exist, the pool retries on a capped, jittered exponential backoff until one connects or `close()`.
+   */
   failover: () => Promise<void>;
-  /** Unsubscribe all active subscriptions and close underlying connections. Idempotent. */
+  /**
+   * Unsubscribe all active subscriptions and release this pool's connections. Idempotent. viem shares one socket
+   * per URL across the process, so the socket itself stays with viem for any other user of that URL.
+   */
   close: () => void;
 }
 
@@ -79,6 +91,8 @@ interface TrackedSubscription {
 }
 
 const DEFAULT_TIMEOUT_MS = 10_000;
+const RECONNECT_BASE_MS = 250;
+const RECONNECT_MAX_MS = 30_000;
 
 /** Create a multi-endpoint WebSocket subscription pool with failover and auto-resubscribe. */
 export function createWebSocketPool(options: WebSocketPoolOptions): WebSocketPool {
@@ -99,12 +113,16 @@ export function createWebSocketPool(options: WebSocketPoolOptions): WebSocketPoo
   const connect = options.connect ?? connectViem;
   const expectedChainId = options.expectedChainId;
   const onHead = options.onHead;
+  const random = options.random ?? Math.random;
   const subscriptions = new Set<TrackedSubscription>();
 
   let activeIndex = 0;
   let activeConnection: ViemConnection | undefined;
   let inFlightFailover: Promise<void> | undefined;
   let closed = false;
+  let highestHead: number | undefined;
+  let reconnectAttempt = 0;
+  let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
 
   const emit = (event: WebSocketPoolEvent): void => {
     options.onEvent?.(event);
@@ -121,7 +139,14 @@ export function createWebSocketPool(options: WebSocketPoolOptions): WebSocketPoo
         if (closed || conn !== activeConnection || entry.unsubscribed) return;
         if (onHead && entry.options.params[0] === "newHeads") {
           const head = extractHead(data);
-          if (head) onHead(head);
+          if (head && (highestHead === undefined || head.number >= highestHead)) {
+            highestHead = head.number;
+            try {
+              onHead(head);
+            } catch {
+              // The head sink (e.g. a closed RPC pool) must not block delivery to the subscriber.
+            }
+          }
         }
         entry.options.onData(data);
       },
@@ -173,6 +198,9 @@ export function createWebSocketPool(options: WebSocketPoolOptions): WebSocketPoo
         activeConnection = conn;
         activeIndex = candidateIndex;
         previous?.close();
+        reconnectAttempt = 0;
+        clearTimeout(reconnectTimer);
+        reconnectTimer = undefined;
         emit({ type: "connect", endpoint: candidate.label });
         if (fromLabel !== undefined) {
           emit({
@@ -199,7 +227,22 @@ export function createWebSocketPool(options: WebSocketPoolOptions): WebSocketPoo
 
     activeConnection?.close();
     activeConnection = undefined;
+    // Upstream handles died with the connection; replay re-creates them on reconnect.
+    for (const entry of subscriptions) entry.upstream = undefined;
+    scheduleReconnect();
     throw lastError!;
+  };
+
+  const scheduleReconnect = (): void => {
+    clearTimeout(reconnectTimer);
+    const ceiling = Math.min(RECONNECT_MAX_MS, RECONNECT_BASE_MS * 2 ** reconnectAttempt);
+    reconnectAttempt += 1;
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = undefined;
+      if (subscriptions.size === 0) return;
+      void runFailover("reconnect").catch(ignore);
+    }, Math.round(ceiling * (0.5 + unitRandom(random) * 0.5)));
+    reconnectTimer.unref?.();
   };
 
   const runFailover = (reason: string): Promise<void> => {
@@ -211,14 +254,51 @@ export function createWebSocketPool(options: WebSocketPoolOptions): WebSocketPoo
     return pending;
   };
 
+  /**
+   * Attach a tracked subscription to the current connection. Waits out any failover in flight (whose replay
+   * snapshot may predate the entry), and drops an upstream subscription that landed on a connection a failover
+   * replaced while it was being opened.
+   */
+  const attach = async (entry: TrackedSubscription): Promise<void> => {
+    for (;;) {
+      if (closed) throw new Error("WebSocket pool is closed.");
+      if (entry.upstream) return;
+      if (inFlightFailover) {
+        await inFlightFailover.catch(ignore);
+        continue;
+      }
+      const conn = activeConnection;
+      if (!conn) {
+        await runFailover("initial");
+        continue;
+      }
+      const endpoint = endpoints[activeIndex]!;
+      let sub: EthereumSubscription;
+      try {
+        sub = await subscribeOn(conn, endpoint, entry);
+      } catch (err) {
+        if (closed) throw toError(err);
+        const error = scrubError(err, endpoint.url, endpoint.publicUrl);
+        emit({ type: "error", endpoint: endpoint.label, error });
+        if (conn === activeConnection) await runFailover(error.message);
+        continue;
+      }
+      if (closed || conn !== activeConnection || inFlightFailover) {
+        safeUnsubscribe(sub);
+        continue;
+      }
+      entry.upstream = sub;
+      entry.lastId = sub.subscriptionId;
+      return;
+    }
+  };
+
   return {
     activeEndpoint(): string | undefined {
       return activeConnection ? endpoints[activeIndex]!.label : undefined;
     },
 
     async subscribe(subOptions: EthereumSubscriptionOptions): Promise<EthereumSubscription> {
-      if (closed) throw new Error("WebSocket pool is closed.");
-      if (inFlightFailover) await inFlightFailover.catch(ignore);
       if (closed) throw new Error("WebSocket pool is closed.");
 
       const entry: TrackedSubscription = {
@@ -237,44 +317,16 @@ export function createWebSocketPool(options: WebSocketPoolOptions): WebSocketPoo
           }
           entry.unsubscribed = true;
           subscriptions.delete(entry);
-          const current = entry.upstream!;
+          const current = entry.upstream;
           entry.upstream = undefined;
+          if (!current) return { result: true } as Awaited<ReturnType<EthereumSubscription["unsubscribe"]>>;
           return await current.unsubscribe();
         },
       };
 
-      if (activeConnection) {
-        const conn = activeConnection;
-        const endpoint = endpoints[activeIndex]!;
-        try {
-          const sub = await subscribeOn(conn, endpoint, entry);
-          if (closed) {
-            safeUnsubscribe(sub);
-            throw new Error("WebSocket pool is closed.");
-          }
-          entry.upstream = sub;
-          entry.lastId = sub.subscriptionId;
-          subscriptions.add(entry);
-          return handle;
-        } catch (err) {
-          if (closed) throw toError(err);
-          const error = scrubError(err, endpoint.url, endpoint.publicUrl);
-          emit({ type: "error", endpoint: endpoint.label, error });
-          subscriptions.add(entry);
-          try {
-            await runFailover(error.message);
-            return handle;
-          } catch (failoverErr) {
-            entry.unsubscribed = true;
-            subscriptions.delete(entry);
-            throw failoverErr;
-          }
-        }
-      }
-
       subscriptions.add(entry);
       try {
-        await runFailover("initial");
+        await attach(entry);
         return handle;
       } catch (err) {
         entry.unsubscribed = true;
@@ -291,6 +343,9 @@ export function createWebSocketPool(options: WebSocketPoolOptions): WebSocketPoo
     close(): void {
       if (closed) return;
       closed = true;
+      clearTimeout(reconnectTimer);
+      reconnectTimer = undefined;
+      highestHead = undefined;
       for (const entry of subscriptions) {
         entry.unsubscribed = true;
         const upstream = entry.upstream;
