@@ -22,6 +22,9 @@ describe("tron URL resolution and message decoding", () => {
   test("resolves /jsonrpc and native HTTP API URLs cleanly", () => {
     expect(resolveJsonRpcUrl("https://api.trongrid.io")).toBe("https://api.trongrid.io/jsonrpc");
     expect(resolveJsonRpcUrl("https://api.trongrid.io/")).toBe("https://api.trongrid.io/jsonrpc");
+    expect(resolveJsonRpcUrl("https://api.trongrid.io///")).toBe("https://api.trongrid.io/jsonrpc");
+    expect(resolveHttpApiUrl("https://api.trongrid.io/JSONRPC//", "wallet/getnowblock")).toBe("https://api.trongrid.io/wallet/getnowblock");
+    expect(resolveHttpApiUrl(`https://a.example${"/".repeat(50_000)}`, "wallet/getnowblock")).toBe("https://a.example/wallet/getnowblock");
     expect(resolveJsonRpcUrl("https://api.trongrid.io/jsonrpc")).toBe("https://api.trongrid.io/jsonrpc");
     expect(resolveJsonRpcUrl("https://lb.drpc.org/ogrpc?network=tron&dkey=k")).toBe(
       "https://lb.drpc.org/ogrpc?network=tron&dkey=k",

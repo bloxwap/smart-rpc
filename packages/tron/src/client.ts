@@ -20,13 +20,21 @@ export function resolveJsonRpcUrl(baseUrl: string, explicit?: string): string {
   if (explicit !== undefined) return explicit;
   const parsed = new URL(baseUrl);
   if (parsed.search !== "" || /\/jsonrpc\/?$/i.test(parsed.pathname)) return baseUrl;
-  return `${baseUrl.replace(/\/+$/, "")}/jsonrpc`;
+  return `${trimTrailingSlashes(baseUrl)}/jsonrpc`;
 }
 
 /** Resolve a native Tron FullNode / SolidityNode HTTP path against a provider base URL. */
 export function resolveHttpApiUrl(baseUrl: string, normalizedMethod: string): string {
-  const base = baseUrl.replace(/\/jsonrpc\/?$/i, "").replace(/\/+$/, "");
+  let base = trimTrailingSlashes(baseUrl);
+  if (base.toLowerCase().endsWith("/jsonrpc")) base = trimTrailingSlashes(base.slice(0, -"/jsonrpc".length));
   return `${base}/${normalizedMethod}`;
+}
+
+/** Drop trailing `/` characters with a linear scan; a `/\/+$/` replace backtracks on long runs of slashes. */
+function trimTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 47) end -= 1;
+  return end === value.length ? value : value.slice(0, end);
 }
 
 /**

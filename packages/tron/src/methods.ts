@@ -194,7 +194,11 @@ export function isTronRateLimit(error: Error): boolean {
 /** True when the endpoint's own plan or gateway policy refused this request shape. */
 export function isTronRestriction(error: Error): boolean {
   if (isProviderRestriction(error)) return true;
-  return /not available on free plan|upgrade your plan|api key.*not allowed/i.test(error.message);
+  // Core already covers free-plan and upgrade wording. Substring checks instead of `/api key.*not allowed/`,
+  // which backtracks on repeated "api key".
+  const message = error.message.toLowerCase();
+  const key = message.indexOf("api key");
+  return key !== -1 && message.includes("not allowed", key + "api key".length);
 }
 
 /** Failover predicate combining Tron broadcast error codes with shared transport/RPC rules. */

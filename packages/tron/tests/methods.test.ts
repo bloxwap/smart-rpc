@@ -80,6 +80,10 @@ describe("Tron method classification and parsing", () => {
     expect(isTronRestriction(new Error("method is not available on free plan, please upgrade"))).toBe(true);
     expect(isTronRestriction(new Error("API key is not allowed to access blockchain"))).toBe(true);
     expect(isTronRestriction(new Error("timeout"))).toBe(false);
+    expect(isTronRestriction(new Error("please upgrade your plan"))).toBe(true);
+    // "not allowed" must follow "api key"; long repeats stay linear.
+    expect(isTronRestriction(new Error("not allowed: api key"))).toBe(false);
+    expect(isTronRestriction(new Error(`${"api key ".repeat(50_000)}!`))).toBe(false);
 
     expect(shouldTronFailover(withCode("bad sig", "SIGERROR"))).toBe(false);
     expect(shouldTronFailover(withCode("busy", "SERVER_BUSY"))).toBe(true);
