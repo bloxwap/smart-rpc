@@ -31,48 +31,76 @@ export function isCoalescableMethod(
 }
 
 /**
- * `method` plus params serialized with sorted object keys. Undefined when the params cannot be serialized.
+ * `method` plus params serialized with sorted object keys. Undefined when the params cannot be serialized
+ * (a cycle, or nesting deeper than {@link MAX_KEY_DEPTH}).
+ *
+ * This runs on every cache lookup and coalesced call, so it avoids the generic costs that dominated it: no
+ * cycle-tracking set (a depth bound ends a cycle instead), an insertion sort for the few keys an RPC param
+ * object has, and plain quoting for strings that need no JSON escaping.
  */
 export function coalesceKey(method: string, params: unknown): string | undefined {
-  const value = writeValue(params, new Set());
+  const value = writeValue(params, 0);
   return value === undefined ? undefined : `${method}:${value}`;
 }
 
-function writeValue(value: unknown, path: Set<object>): string | undefined {
-  if (value === undefined) return "u";
-  if (value === null || typeof value === "boolean" || typeof value === "string") {
-    return JSON.stringify(value);
+/** Deeper params are not keyed: no RPC param nests this far, and a cycle reaches it. */
+const MAX_KEY_DEPTH = 64;
+
+/** Printable ASCII other than a quote or backslash: JSON quotes these strings unchanged. */
+const PLAIN_STRING = /^[\x20\x21\x23-\x5b\x5d-\x7e]*$/;
+
+function writeString(value: string): string {
+  return value.length <= 256 && PLAIN_STRING.test(value) ? `"${value}"` : JSON.stringify(value);
+}
+
+function writeValue(value: unknown, depth: number): string | undefined {
+  switch (typeof value) {
+    case "string": return writeString(value);
+    case "number": return String(value);
+    case "boolean": return value ? "true" : "false";
+    case "undefined": return "u";
+    case "bigint": return `${value}n`;
+    case "object": break;
+    default: return `<${typeof value}>`;
   }
-  if (typeof value === "number") return String(value);
-  if (typeof value === "bigint") return `${value}n`;
-  if (typeof value !== "object") return `<${typeof value}>`;
-  if (path.has(value)) return undefined;
-  path.add(value);
-  let result: string | undefined;
+  if (value === null) return "null";
+  if (depth >= MAX_KEY_DEPTH) return undefined;
   const toJson: unknown = (value as { toJSON?: unknown }).toJSON;
-  if (typeof toJson === "function") {
-    result = writeValue(toJson.call(value), path);
-  } else if (Array.isArray(value)) {
-    result = "[";
+  if (typeof toJson === "function") return writeValue(toJson.call(value), depth + 1);
+  if (Array.isArray(value)) {
+    let result = "[";
     for (let index = 0; index < value.length; index += 1) {
-      const item = writeValue(value[index], path);
-      if (item === undefined) { result = undefined; break; }
-      result += (index > 0 ? "," : "") + item;
+      const item = writeValue(value[index], depth + 1);
+      if (item === undefined) return undefined;
+      result += index > 0 ? `,${item}` : item;
     }
-    if (result !== undefined) result += "]";
-  } else {
-    result = "{";
-    const keys = Object.keys(value).sort();
-    for (let index = 0; index < keys.length; index += 1) {
-      const key = keys[index] as string;
-      const item = writeValue((value as Record<string, unknown>)[key], path);
-      if (item === undefined) { result = undefined; break; }
-      result += (index > 0 ? "," : "") + JSON.stringify(key) + ":" + item;
-    }
-    if (result !== undefined) result += "}";
+    return `${result}]`;
   }
-  path.delete(value);
-  return result;
+  const keys = sortedKeys(value);
+  let result = "{";
+  for (let index = 0; index < keys.length; index += 1) {
+    const key = keys[index] as string;
+    const item = writeValue((value as Record<string, unknown>)[key], depth + 1);
+    if (item === undefined) return undefined;
+    result += `${index > 0 ? "," : ""}${writeString(key)}:${item}`;
+  }
+  return `${result}}`;
+}
+
+/** Own enumerable keys in code-unit order, the order `Array.prototype.sort` gives, without its overhead. */
+function sortedKeys(value: object): string[] {
+  const keys = Object.keys(value);
+  if (keys.length > 16) return keys.sort();
+  for (let index = 1; index < keys.length; index += 1) {
+    const key = keys[index] as string;
+    let at = index - 1;
+    while (at >= 0 && (keys[at] as string) > key) {
+      keys[at + 1] = keys[at] as string;
+      at -= 1;
+    }
+    keys[at + 1] = key;
+  }
+  return keys;
 }
 
 interface Entry {

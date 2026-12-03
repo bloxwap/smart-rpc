@@ -47,6 +47,14 @@ const BLOCK_SLOTS: Readonly<Record<string, number>> = {
 
 const TAGS: ReadonlySet<string> = new Set(["latest", "pending", "safe", "finalized", "earliest"]);
 
+/** Methods that execute a call object in params[0], so a call to a precompile needs `precompiles` support. */
+const PRECOMPILE_CALL_METHODS: ReadonlySet<string> = new Set([
+  "eth_call",
+  "eth_estimateGas",
+  "eth_createAccessList",
+  "debug_traceCall",
+]);
+
 /** Test request selectors without rewriting finality, historical state, or extension fields. */
 export function supportsEvmRequest(
   capabilities: EthereumEndpointCapabilities | undefined,
@@ -58,7 +66,7 @@ export function supportsEvmRequest(
   if (capabilities.trace === false && method.startsWith("trace_")) return false;
   if (capabilities.subscriptions === false && (method === "eth_subscribe" || method === "eth_unsubscribe")) return false;
   const params = Array.isArray(request.params) ? request.params : [];
-  if (capabilities.precompiles === false && method === "eth_call" && isPrecompileCall(params[0])) return false;
+  if (capabilities.precompiles === false && PRECOMPILE_CALL_METHODS.has(method) && isPrecompileCall(params[0])) return false;
   const stateSlot = STATE_SLOTS[method];
   const blockSlot = stateSlot ?? BLOCK_SLOTS[method];
   if (blockSlot !== undefined) {

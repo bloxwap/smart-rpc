@@ -226,6 +226,8 @@ export class WarmStart {
   /**
    * Monotonic timer clock anchored at the first request. Advances with `options.now()`, and also follows
    * `Date.now()` forward so timer-driven tests with a frozen custom `now` still make progress.
+   * It never runs backwards; a forward wall-clock step only brings the next save or load timeout earlier, which
+   * is harmless, so the wall clock is not filtered out.
    */
   #clock(): number {
     this.#elapsed = Math.max(

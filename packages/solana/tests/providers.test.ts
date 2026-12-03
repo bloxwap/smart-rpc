@@ -233,4 +233,55 @@ describe("solana() keyed providers integration", () => {
     );
     await expect(sameUrlCall({ method: "getSlot" })).rejects.toThrow(`timeout ${publicUrl}`);
   });
+
+  test("redacts read-only DOMException messages by replacing the error, and passes plain aborts through", async () => {
+    const secret = "sol-secret-abort";
+    const secretUrl = `https://solana-mainnet.g.alchemy.com/v2/${secret}`;
+    const publicUrl = "https://solana-mainnet.g.alchemy.com/v2/[redacted]";
+    const callWith = (thrown: unknown) => jsonRpcCaller(secretUrl, async () => {
+      throw thrown;
+    }, undefined, publicUrl);
+
+    // DOMException.message is getter-only: a new Error keeps the name and redacted message, without the cause.
+    for (const name of ["AbortError", "TimeoutError"]) {
+      const original = new DOMException(`request to ${secretUrl} aborted`, name);
+      const err = await callWith(original)({ method: "getSlot" }).catch((caught: unknown) => caught) as Error;
+      expect(err).not.toBe(original);
+      expect(err).toBeInstanceOf(Error);
+      expect(err.name).toBe(name);
+      expect(err.message).toBe(`request to ${publicUrl} aborted`);
+      expect(err.cause).toBeUndefined();
+      expect(String(err)).not.toContain(secret);
+    }
+
+    // A plain abort without the secret is rethrown untouched.
+    const abort = new DOMException("This operation was aborted", "AbortError");
+    const abortErr = await callWith(abort)({ method: "getSlot" }).catch((caught: unknown) => caught);
+    expect(abortErr).toBe(abort);
+
+    // A real AbortSignal abort surfaces as the original AbortError.
+    const controller = new AbortController();
+    const signalCall = jsonRpcCaller(secretUrl, (_input, init) => new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(init.signal?.reason as Error));
+    }), undefined, publicUrl);
+    const pending = signalCall({ method: "getSlot" }, { signal: controller.signal }).catch((caught: unknown) => caught);
+    controller.abort();
+    const signalErr = await pending as Error;
+    expect(signalErr).toBe(controller.signal.reason);
+    expect(signalErr.name).toBe("AbortError");
+
+    // A read-only field deeper in the chain under a nameless, messageless object still yields a redacted Error.
+    const frozenCause = Object.freeze({ message: `inner ${secretUrl}` });
+    const nested = await callWith({ cause: frozenCause })({ method: "getSlot" }).catch((caught: unknown) => caught) as Error;
+    expect(nested).toBeInstanceOf(Error);
+    expect(nested.name).toBe("Error");
+    expect(nested.message).toBe(`Solana RPC request to ${publicUrl} failed.`);
+    expect(nested.cause).toBeUndefined();
+
+    // A getter-only field without the secret is left alone; writable secret fields are still redacted in place.
+    const getterOnly = Object.defineProperty({ url: secretUrl }, "message", { get: () => "no secret here", enumerable: true });
+    const getterErr = await callWith(getterOnly)({ method: "getSlot" }).catch((caught: unknown) => caught) as { url: string; message: string };
+    expect(getterErr).toBe(getterOnly);
+    expect(getterErr.url).toBe(publicUrl);
+  });
 });

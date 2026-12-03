@@ -360,7 +360,7 @@ export class ReadCache {
     const source = this.#source;
     if (source) {
       const hot =
-        plan.kind === "latest" || plan.kind === "logs" || (plan.kind === "timed" && this.#config.timedMaxAgeMs > 0)
+        plan.kind === "latest" || plan.kind === "logs" || (plan.kind === "timed" && this.#refreshesTimed())
           ? this.#watch(plan, now)
           : undefined;
       if (hot) {
@@ -625,6 +625,16 @@ export class ReadCache {
       at: now,
       bytes: stored.bytes,
     });
+  }
+
+  /**
+   * Timed answers are refreshed on head ticks only when a refreshed answer outlives the tick that fetched it.
+   * A shorter lifetime (HyperEVM precompiles: 500ms against a 1s tick) would spend a background read per key
+   * per tick on answers that mostly expire before they are read; those keys are served from foreground fills.
+   */
+  #refreshesTimed(): boolean {
+    const { timedMaxAgeMs, refreshInterval } = this.#config;
+    return timedMaxAgeMs > 0 && (refreshInterval === false || timedMaxAgeMs > refreshInterval);
   }
 
   #watch(plan: CachePlan, now: number): HotKey | undefined {

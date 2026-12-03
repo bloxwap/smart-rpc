@@ -70,7 +70,11 @@ const SAFE_SOLANA_METHODS = new Set([
 
 const UNSAFE_SOLANA = /send|sign|submit|airdrop/i;
 
-/** Methods worth caching. TTLs in the Solana reference are not applied. */
+/**
+ * Methods worth caching. TTLs in the Solana reference are not applied. `getSignaturesForAddress` and
+ * `getSignatureStatuses` are coalesced but not cached: a cached "latest" history query becomes a hot key the read
+ * cache would refresh every tick against the expensive history index.
+ */
 const CACHEABLE = new Set([
   "getBalance",
   "getBlock",
@@ -89,7 +93,6 @@ const CACHEABLE = new Set([
   "getMultipleAccounts",
   "getAccountInfo",
   "getProgramAccounts",
-  "getSignaturesForAddress",
   "getSlot",
   "getSupply",
   "getTokenAccountBalance",

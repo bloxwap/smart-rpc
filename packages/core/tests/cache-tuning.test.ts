@@ -284,6 +284,26 @@ describe("timedMaxAgeMs", () => {
     cache.close();
   });
 
+  test("timed answers that expire within one tick are served from fills, not refreshed in the background", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    const fake = fakeSource(() => ({ result: "0xbb", block: undefined }));
+    const cache = sourced(
+      { refreshInterval: 1_000, timedMaxAgeMs: 500 },
+      fake,
+      evmCachePolicy({ isTimedCall: () => true }),
+    );
+    fake.source.now = () => Date.now();
+    missed(cache, "eth_call", [TX]).fill("0xaa", undefined);
+    expect(cache.lookup("eth_call", [TX], true)).toMatchObject({ hit: true, result: "0xaa" });
+    expect(cache.stats().hotKeys).toBe(0);
+
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(fake.reads).toEqual([]);
+    expect(cache.lookup("eth_call", [TX], true)?.hit).toBe(false);
+    cache.close();
+  });
+
   test("does not blindly refresh fresh timed entries on every tick, and refreshes evicted ones", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(0);

@@ -200,11 +200,55 @@ describe("lease delegation", () => {
     expect(pool.snapshot).toHaveBeenCalledWith("eth_call", "high");
     expect(lease.priority()).toBe("normal");
     lease.setPriority("high");
-    expect(pool.setPriority).toHaveBeenCalledWith("high");
+    // A lease's priority is its own: the shared pool, and so every other tenant, is untouched.
+    expect(pool.setPriority).not.toHaveBeenCalled();
+    expect(lease.priority()).toBe("high");
     expect(lease.scores()).toBe(SCORES);
     expect(lease.cacheStats()).toBe(STATS);
     expect(lease.restoreScores(SCORES)).toBe(true);
     expect(pool.restoreScores).toHaveBeenCalledWith(SCORES);
+  });
+
+  test("lease priority applies to its own requests, snapshots and events only", async () => {
+    const scope = createPoolScope();
+    const { pool, emit } = fakePool();
+    const lease = acquire(scope, pool);
+    const peer = acquire(scope, pool);
+    const seen = vi.fn();
+    const peerSeen = vi.fn();
+    lease.onEvent(seen);
+    peer.onEvent(peerSeen);
+
+    // Before setting one, a lease follows the pool and passes its events through.
+    const shared: RpcEvent = { type: "priority", previous: "normal", priority: "low" };
+    emit(shared);
+    expect(seen).toHaveBeenCalledWith(shared);
+
+    lease.setPriority("high");
+    lease.setPriority("high");
+    expect(seen).toHaveBeenCalledTimes(2);
+    expect(seen).toHaveBeenLastCalledWith({ type: "priority", previous: "normal", priority: "high" });
+    expect(peerSeen).toHaveBeenCalledTimes(1);
+    expect(() => lease.setPriority("urgent" as "high")).toThrow();
+
+    await lease.request({ method: "eth_call" });
+    expect(pool.request).toHaveBeenLastCalledWith({ method: "eth_call", priority: "high" });
+    await lease.request({ method: "eth_call", priority: "low" });
+    expect(pool.request).toHaveBeenLastCalledWith({ method: "eth_call", priority: "low" });
+    await peer.request({ method: "eth_call" });
+    expect(pool.request).toHaveBeenLastCalledWith({ method: "eth_call" });
+    await lease.requestBatch([{ method: "eth_call" }]);
+    expect(pool.requestBatch).toHaveBeenLastCalledWith([{ method: "eth_call", priority: "high" }]);
+    lease.snapshot("eth_call");
+    expect(pool.snapshot).toHaveBeenLastCalledWith("eth_call", "high");
+    expect(peer.priority()).toBe("normal");
+
+    // Once a lease has its own priority, the pool's default changing is not its event.
+    emit(shared);
+    expect(seen).toHaveBeenCalledTimes(2);
+    expect(peerSeen).toHaveBeenCalledTimes(2);
+    lease.close();
+    peer.close();
   });
 
   test.each([

@@ -395,3 +395,20 @@ describe("Coalescer", () => {
     expect(cleared).toEqual([1]);
   });
 });
+
+describe("coalesceKey serialization", () => {
+  test("matches a sorted-key JSON shape, escapes only when needed, and refuses cycles", () => {
+    const wide = Object.fromEntries(Array.from({ length: 20 }, (_, index) => [`k${String(19 - index).padStart(2, "0")}`, index]));
+    const sorted = Object.keys(wide).sort();
+    expect(coalesceKey("m", wide)).toBe(`m:{${sorted.map((key) => `"${key}":${String(wide[key])}`).join(",")}}`);
+    expect(coalesceKey("m", [{ to: "0xAB", data: "0x" }, "latest"])).toBe('m:[{"data":"0x","to":"0xAB"},"latest"]');
+    // Strings JSON must escape go through JSON.stringify, so distinct values never collide.
+    expect(coalesceKey("m", ['a"b', "c\\d", "é", "x".repeat(300)])).toBe(`m:${JSON.stringify(['a"b', "c\\d", "é", "x".repeat(300)])}`);
+    expect(coalesceKey("m", [true, false, null, undefined, 1n, 2, () => 0])).toBe('m:[true,false,null,u,1n,2,<function>]');
+    expect(coalesceKey("m", { toJSON: () => ["0x1"] })).toBe('m:["0x1"]');
+    const cycle: unknown[] = [];
+    cycle.push(cycle);
+    expect(coalesceKey("m", cycle)).toBeUndefined();
+    expect(coalesceKey("m", [{ a: cycle }])).toBeUndefined();
+  });
+});

@@ -93,27 +93,34 @@ export function connectViem(url: string, options: ViemConnectionOptions): ViemCo
       await ensureIdentity();
       if (closed) throw new Error("Connection is closed.");
       const watched = watchSocket(value, () => { identityVerified = false; });
-      watched();
-      const upstream = await value.subscribe({
-        ...args,
-        onData: (...params: Parameters<EthereumSubscriptionOptions["onData"]>) => {
-          watched();
-          if (!identityVerified) {
-            void ensureIdentity().then(
-              () => { if (!closed) args.onData(...params); },
-              () => undefined,
-            );
-            return;
-          }
-          args.onData(...params);
-        },
-      });
+      watched.check();
+      let upstream: Awaited<ReturnType<typeof value.subscribe>>;
+      try {
+        upstream = await value.subscribe({
+          ...args,
+          onData: (...params: Parameters<EthereumSubscriptionOptions["onData"]>) => {
+            watched.check();
+            if (!identityVerified) {
+              void ensureIdentity().then(
+                () => { if (!closed) args.onData(...params); },
+                () => undefined,
+              );
+              return;
+            }
+            args.onData(...params);
+          },
+        });
+      } catch (error) {
+        watched.stop();
+        throw error;
+      }
       let released = false;
       const owned: EthereumSubscription = {
         get subscriptionId() { return upstream.subscriptionId; },
         unsubscribe() {
           released = true;
           subscriptions.delete(owned);
+          watched.stop();
           return upstream.unsubscribe();
         },
       };
@@ -230,34 +237,54 @@ class BatchCancellation {
   }
 }
 
-function watchSocket(value: object, onReplace: () => void): () => void {
+/**
+ * Watch the socket viem shares for this URL. `check` notes a replaced socket; `stop` removes the close
+ * listener, so a socket that outlives many subscriptions (each failover makes one) does not collect listeners.
+ */
+function watchSocket(value: object, onReplace: () => void): { check: () => void; stop: () => void } {
   let current: WebSocket | undefined;
-  return () => {
-    if (!("getSocket" in value) || typeof value.getSocket !== "function") return;
-    let socket: WebSocket | undefined;
-    try {
-      socket = value.getSocket() as WebSocket;
-    } catch {
-      return;
-    }
-    if (!socket || socket === current) return;
-    if (current) onReplace();
-    current = socket;
-    socket.addEventListener("close", () => onReplace());
+  let stopped = false;
+  const onClose = (): void => onReplace();
+  return {
+    check(): void {
+      if (stopped || !("getSocket" in value) || typeof value.getSocket !== "function") return;
+      let socket: WebSocket | undefined;
+      try {
+        socket = value.getSocket() as WebSocket;
+      } catch {
+        return;
+      }
+      if (!socket || socket === current) return;
+      if (current) {
+        current.removeEventListener("close", onClose);
+        onReplace();
+      }
+      current = socket;
+      socket.addEventListener("close", onClose);
+    },
+    stop(): void {
+      stopped = true;
+      current?.removeEventListener("close", onClose);
+      current = undefined;
+    },
   };
 }
 
 const MAX_RATE_LIMIT_RESET_MS = 300_000;
 const UNIX_EPOCH_SECONDS_THRESHOLD = 1_000_000_000;
+/** Above this a reset is an epoch in milliseconds (an epoch in seconds stays below it until the year 33658). */
+const UNIX_EPOCH_MILLISECONDS_THRESHOLD = 1_000_000_000_000;
 
 function rateLimitResetMs(headers: Headers, now: number): number {
   const raw = headers.get("x-ratelimit-reset") ?? headers.get("ratelimit-reset");
   if (raw === null) return 0;
   const n = Number(raw);
   if (!Number.isFinite(n) || n <= 0) return 0;
-  const ms = n > UNIX_EPOCH_SECONDS_THRESHOLD
-    ? Math.max(0, Math.ceil(n * 1_000 - now))
-    : Math.ceil(n * 1_000);
+  const ms = n > UNIX_EPOCH_MILLISECONDS_THRESHOLD
+    ? Math.max(0, Math.ceil(n - now))
+    : n > UNIX_EPOCH_SECONDS_THRESHOLD
+      ? Math.max(0, Math.ceil(n * 1_000 - now))
+      : Math.ceil(n * 1_000);
   return Math.min(MAX_RATE_LIMIT_RESET_MS, ms);
 }
 

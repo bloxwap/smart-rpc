@@ -96,7 +96,10 @@ export interface HyperEvmTransport extends SmartRpcTransport {
   warmup(options?: WarmupOptions): Promise<void>;
   /**
    * Feed an externally observed head (e.g. from a WebSocket `newHeads` subscription) into head tracking
-   * and reorg detection. Pass `chainId` on a dual-network transport to target a single network.
+   * and reorg detection. The dual-network transport requires `chainId` (`"eip155:999"` or `"eip155:998"`) and
+   * routes the head to exactly that network's pool; a missing `chainId` throws instead of broadcasting one
+   * network's head into the other's head tracking. (Typed optional only so the transport stays assignable to
+   * `SmartRpcTransport`.)
    */
   observeHead(head: ObservedHead & { chainId?: string | undefined }): void;
   /** Current dynamic routing priority across both HyperEVM networks. */
@@ -149,9 +152,12 @@ function shared(options: HyperEvmOptions): Omit<EthereumOptions, "chainId" | "ch
 
 function hyperEvmCache(cache: EthereumOptions["cache"]): EthereumOptions["cache"] {
   if (cache === false) return false;
-  return typeof cache === "object"
-    ? { timedMaxAgeMs: HYPEREVM_TIMED_MAX_AGE_MS, ...cache }
-    : { timedMaxAgeMs: HYPEREVM_TIMED_MAX_AGE_MS };
+  if (typeof cache !== "object") return { timedMaxAgeMs: HYPEREVM_TIMED_MAX_AGE_MS };
+  // An explicit `timedMaxAgeMs: undefined` must not erase the default, and timed entries never outlive maxAgeMs.
+  return {
+    ...cache,
+    timedMaxAgeMs: cache.timedMaxAgeMs ?? Math.min(HYPEREVM_TIMED_MAX_AGE_MS, cache.maxAgeMs ?? HYPEREVM_TIMED_MAX_AGE_MS),
+  };
 }
 
 function configuredEndpoints(options: HyperEvmOptions, chainId: 999 | 998): readonly EthereumEndpoint[] | undefined {
@@ -200,13 +206,15 @@ function combine(transports: readonly RpcPool[]): HyperEvmTransport {
       return Promise.all(transports.map((transport) => transport.warmup(options))).then(() => undefined);
     },
     observeHead(head: ObservedHead & { chainId?: string | undefined }): void {
-      if (head.chainId !== undefined) {
-        const target = transports.find((transport) => transport.chainIds.includes(head.chainId!));
-        if (!target) throw new UnknownChainError(head.chainId);
-        target.observeHead(head);
-        return;
+      const chainId = head.chainId;
+      if (!chainId) {
+        throw new Error(
+          `hyperevm() observeHead() requires chainId (${transports.flatMap((transport) => transport.chainIds).join(" or ")}) on the dual-network transport.`,
+        );
       }
-      for (const transport of transports) transport.observeHead(head);
+      const target = transports.find((transport) => transport.chainIds.includes(chainId));
+      if (!target) throw new UnknownChainError(chainId);
+      target.observeHead(head);
     },
     close(): void {
       for (const transport of transports) transport.close?.();

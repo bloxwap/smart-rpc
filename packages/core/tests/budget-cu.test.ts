@@ -216,7 +216,7 @@ describe("Budgets method-cost weighting", () => {
     expect(budgets.remaining("alchemy")).toBe(0);
   });
 
-  test("clamps cost > capacity so heavy requests succeed when full instead of deadlocking", () => {
+  test("admits cost > capacity once full and charges it in full, so the sustained rate holds", () => {
     let now = 0;
     const budgets = new Budgets(() => now);
     budgets.configure("small", {
@@ -228,30 +228,62 @@ describe("Budgets method-cost weighting", () => {
     const heavy = budgets.costFor("small", "eth_getLogs");
     expect(heavy).toBe(75);
 
-    // Bucket starts completely full at capacity (20): heavy request succeeds and drains to 0.
+    // Bucket starts full at capacity (20): the heavy request goes and leaves the bucket 55 tokens in debt.
     expect(budgets.has("small", heavy)).toBe(true);
     expect(budgets.take("small", heavy)).toBe(true);
     expect(budgets.remaining("small")).toBe(0);
 
-    // Partially refilled (10 tokens): heavy request waits for full capacity (20), not 75.
+    // After 1s the bucket is still in debt (-45): no request of any size goes.
     now = 1_000;
-    expect(budgets.remaining("small")).toBe(10);
-    expect(budgets.has("small", heavy)).toBe(false);
+    expect(budgets.remaining("small")).toBe(0);
+    expect(budgets.has("small", 1)).toBe(false);
     expect(budgets.take("small", heavy)).toBe(false);
-    expect(budgets.refillMs(["small"], heavy)).toBe(1_000);
+    // Full again after 75 tokens' worth of refill: 7.5s from the first take.
+    expect(budgets.refillMs(["small"], heavy)).toBe(6_500);
 
-    // Completely full again (20 tokens): heavy request succeeds.
-    now = 2_000;
+    // 75 CU every 7.5s is the configured 10 CU/s, where charging only the capacity allowed 37.5 CU/s.
+    now = 7_500;
     expect(budgets.has("small", heavy)).toBe(true);
     expect(budgets.take("small", heavy)).toBe(true);
     expect(budgets.remaining("small")).toBe(0);
 
-    // Even after a rate limit shrinks burst capacity, heavy request still succeeds once full.
+    // A reserve is never clamped: a cost that fills the bucket is never spare.
+    now = 30_000;
+    expect(budgets.has("small", heavy)).toBe(true);
+    expect(budgets.has("small", heavy, 1)).toBe(false);
+
+    // Even after a rate limit shrinks burst capacity, the heavy request still goes once full.
     budgets.rateLimited("small", 1_000);
-    now = 20_000;
+    now = 200_000;
     expect(budgets.has("small", heavy)).toBe(true);
     expect(budgets.take("small", heavy)).toBe(true);
     expect(budgets.remaining("small")).toBe(0);
+  });
+
+  test("method costs charge each bucket in its own units", () => {
+    const budgets = new Budgets(() => 0);
+    // The endpoint bucket counts requests; the provider bucket counts compute units.
+    budgets.configure(
+      "keyed",
+      { rps: 10, burst: 10 },
+      "provider:alchemy",
+      { rps: 330, burst: 660, costByMethod: { eth_getLogs: 75 }, defaultCost: 10 },
+    );
+    expect(budgets.take("keyed", { methods: ["eth_getLogs"] })).toBe(true);
+    expect(budgets.take("keyed", { methods: [undefined] })).toBe(true);
+    // Two requests from the endpoint bucket, 85 CU from the provider bucket.
+    expect(budgets.remaining("keyed")).toBe(8);
+    // The provider's 575 CU left cover seven more log calls; the endpoint still has a request after them.
+    for (let index = 0; index < 7; index += 1) expect(budgets.take("keyed", { methods: ["eth_getLogs"] })).toBe(true);
+    expect(budgets.remaining("keyed")).toBe(1);
+    expect(budgets.has("keyed", { methods: ["eth_getLogs"] })).toBe(false);
+    expect(budgets.has("keyed", { methods: ["eth_chainId"] })).toBe(true);
+    // Several methods sum per bucket: one request each from the endpoint, 75 + 10 CU from the provider.
+    const other = new Budgets(() => 0);
+    other.configure("keyed", { rps: 2, burst: 2 }, "p", { rps: 85, burst: 85, costByMethod: { eth_getLogs: 75 }, defaultCost: 10 });
+    expect(other.has("keyed", { methods: ["eth_chainId", "eth_getLogs"] })).toBe(true);
+    expect(other.has("keyed", { methods: ["eth_chainId", "eth_getLogs"] }, 1)).toBe(false);
+    expect(other.refillMs(["keyed"], { methods: ["eth_getLogs"] })).toBe(0);
   });
 
   test("charges endpoint and shared provider buckets atomically with per-bucket clamping", () => {

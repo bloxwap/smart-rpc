@@ -681,6 +681,56 @@ describe("hyperevm audit wins: WebSocket pool export, blockHashProbeTop, timedMa
       overrideClient.close();
     }
 
+    // `timedMaxAgeMs: undefined` keeps the 500ms default instead of falling back to maxAgeMs.
+    now = 0;
+    const undefinedMock = mockRpc(() => "0x1");
+    const undefinedClient = hyperevm({
+      chainId: 999,
+      endpoints: ["https://timed-undefined.example/rpc"],
+      verifyIdentity: false,
+      headLag: false,
+      race: false,
+      cache: { refreshInterval: false, timedMaxAgeMs: undefined },
+      now: () => now,
+      fetchFn: undefinedMock.fetchFn,
+    });
+    try {
+      await undefinedClient.request({ method: "eth_call", params: [precompile, "latest"] });
+      now = 500;
+      await undefinedClient.request({ method: "eth_call", params: [precompile, "latest"] });
+      expect(undefinedMock.calls.filter((call) => call.method === "eth_call")).toHaveLength(1);
+      now = 501;
+      await undefinedClient.request({ method: "eth_call", params: [precompile, "latest"] });
+      expect(undefinedMock.calls.filter((call) => call.method === "eth_call")).toHaveLength(2);
+    } finally {
+      undefinedClient.close();
+    }
+
+    // A caller maxAgeMs below 500ms also bounds timed precompile caching.
+    now = 0;
+    const shortMock = mockRpc(() => "0x1");
+    const shortClient = hyperevm({
+      chainId: 999,
+      endpoints: ["https://timed-short.example/rpc"],
+      verifyIdentity: false,
+      headLag: false,
+      race: false,
+      cache: { refreshInterval: false, maxAgeMs: 100 },
+      now: () => now,
+      fetchFn: shortMock.fetchFn,
+    });
+    try {
+      await shortClient.request({ method: "eth_call", params: [precompile, "latest"] });
+      now = 100;
+      await shortClient.request({ method: "eth_call", params: [precompile, "latest"] });
+      expect(shortMock.calls.filter((call) => call.method === "eth_call")).toHaveLength(1);
+      now = 101;
+      await shortClient.request({ method: "eth_call", params: [precompile, "latest"] });
+      expect(shortMock.calls.filter((call) => call.method === "eth_call")).toHaveLength(2);
+    } finally {
+      shortClient.close();
+    }
+
     now = 0;
     const implicitCacheMock = mockRpc(() => "0x1");
     const implicitCacheClient = hyperevm({
@@ -701,7 +751,7 @@ describe("hyperevm audit wins: WebSocket pool export, blockHashProbeTop, timedMa
     }
   });
 
-  test("dual-network HyperEvmTransport forwards warmup() and observeHead() across both pools", async () => {
+  test("dual-network HyperEvmTransport forwards warmup() across both pools and routes observeHead() by chainId", async () => {
     const mainnetA = "https://dual-m1.example/rpc";
     const mainnetB = "https://dual-m2.example/rpc";
     const testnetA = "https://dual-t1.example/rpc";
@@ -736,13 +786,15 @@ describe("hyperevm audit wins: WebSocket pool export, blockHashProbeTop, timedMa
       ]);
 
       mock.calls.length = 0;
-      // observeHead without chainId forwards to both pools.
-      client.observeHead({ number: 500, hash: `0x${"aa".repeat(32)}` });
-      await expect(client.request({ chainId: HYPEREVM_MAINNET_CAIP, method: "eth_blockNumber" })).resolves.toBe("0x1f4");
-      await expect(client.request({ chainId: HYPEREVM_TESTNET_CAIP, method: "eth_blockNumber" })).resolves.toBe("0x1f4");
-      expect(mock.calls).toEqual([]);
+      // observeHead without chainId throws instead of poisoning the other network's head.
+      expect(() => client.observeHead({ number: 500, hash: `0x${"aa".repeat(32)}` })).toThrow(
+        /observeHead\(\) requires chainId \(eip155:999 or eip155:998\)/,
+      );
+      expect(() => client.observeHead({ chainId: undefined, number: 500 })).toThrow(/requires chainId/);
+      expect(() => client.observeHead({ chainId: "", number: 500 })).toThrow(/requires chainId/);
 
-      // observeHead with explicit chainId updates only the targeted pool.
+      // Each network's head lands only in its own pool.
+      client.observeHead({ chainId: HYPEREVM_TESTNET_CAIP, number: 500, hash: `0x${"aa".repeat(32)}` });
       client.observeHead({ chainId: HYPEREVM_MAINNET_CAIP, number: 600, hash: `0x${"bb".repeat(32)}` });
       await expect(client.request({ chainId: HYPEREVM_MAINNET_CAIP, method: "eth_blockNumber" })).resolves.toBe("0x258");
       await expect(client.request({ chainId: HYPEREVM_TESTNET_CAIP, method: "eth_blockNumber" })).resolves.toBe("0x1f4");

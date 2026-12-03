@@ -210,6 +210,22 @@ export function isProviderRestriction(error: Error): boolean {
   return classifyRpcError(error) === "restriction";
 }
 
+/**
+ * True when a smaller request may succeed: this endpoint refused the call's block span, response size or result
+ * count. Unlike {@link isProviderRestriction}, a refusal at any size (an API key, a plan tier, a required filter)
+ * does not count, so a caller splitting block ranges never splits on it. Aggregates such as
+ * `AllEndpointsFailedError` count when any per-endpoint error in `.errors` does.
+ */
+export function isRangeLimitError(error: Error): boolean {
+  const candidates: unknown[] = [error];
+  if ("errors" in error && Array.isArray(error.errors)) candidates.push(...error.errors);
+  return candidates.some((candidate) => {
+    if (!(candidate instanceof Error)) return false;
+    const text = errorText(candidate);
+    return hasSpanLimitWording(text) || (GENERIC_LIMIT_MESSAGE.test(text) && classifyRpcError(candidate) === "restriction");
+  });
+}
+
 /** True when the method is a signed raw transaction send that may be rebroadcast. */
 export function isRebroadcastMethod(method: string): boolean {
   return DEFAULT_REBROADCAST.has(method);

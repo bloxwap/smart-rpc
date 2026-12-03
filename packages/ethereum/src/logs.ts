@@ -1,4 +1,4 @@
-import { isProviderRestriction, toError, type RpcPool } from "@smart-rpc/core";
+import { isRangeLimitError, toError, type RpcPool } from "@smart-rpc/core";
 import { numericBlock } from "./capabilities.js";
 
 export interface LogRangeOptions {
@@ -88,7 +88,7 @@ export async function requestLogs(
       const chunk = pending[i];
       const result = results[i];
       if (result.status === "rejected") {
-        const bisectable = autoBisect && chunk.end - chunk.start + 1n > minWidth && isProviderRestriction(toError(result.reason));
+        const bisectable = autoBisect && chunk.end - chunk.start + 1n > minWidth && isRangeLimitError(toError(result.reason));
         failures.push({ chunk, reason: result.reason, bisectable });
       } else if (!Array.isArray(result.value)) {
         nonArray = true;

@@ -57,6 +57,11 @@ describe("endpoint capability routing", () => {
     expect(supportsEvmRequest(noPrecompiles, { method: "eth_getBalance", params: [precompile, "latest"] })).toBe(true);
     expect(supportsEvmRequest({ precompiles: true }, { method: "eth_call", params: [{ to: precompile }, "latest"] })).toBe(true);
     expect(supportsEvmRequest({}, { method: "eth_call", params: [{ to: precompile }, "latest"] })).toBe(true);
+    // Every method that executes the call object needs precompile support too.
+    for (const method of ["eth_estimateGas", "eth_createAccessList", "debug_traceCall"]) {
+      expect(supportsEvmRequest(noPrecompiles, { method, params: [{ to: precompile }, "latest"] })).toBe(false);
+      expect(supportsEvmRequest(noPrecompiles, { method, params: [{ to: ordinary }, "latest"] })).toBe(true);
+    }
   });
 
   test("routes HyperCore precompile eth_call away from endpoints with precompiles: false", async () => {

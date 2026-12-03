@@ -1,6 +1,6 @@
 import { Budgets } from "./budget.js";
 import { TransportClosedError } from "./errors.js";
-import type { RpcPriority } from "./priority.js";
+import { validatePriority, type RpcPriority } from "./priority.js";
 import type { ObservedHead, PoolShareScope, RpcPool, RpcRequest, WarmupOptions } from "./types.js";
 import type { RpcEvent } from "./events.js";
 
@@ -65,6 +65,12 @@ function lease(entry: Entry, release: () => void): RpcPool {
   const listeners = new Set<() => void>();
   let closed = false;
   const unavailable = (): boolean => closed || entry.closed;
+  // Each lease keeps its own priority so one tenant's setPriority never reroutes another tenant's calls.
+  // Until a lease sets one, it follows the shared pool's.
+  let ownPriority: RpcPriority | undefined;
+  const eventListeners = new Set<(event: RpcEvent) => void>();
+  const withPriority = (request: RpcRequest): RpcRequest =>
+    ownPriority === undefined || request.priority !== undefined ? request : { ...request, priority: ownPriority };
   const stopListening = (): void => {
     for (const stop of listeners) stop();
     listeners.clear();
@@ -74,11 +80,11 @@ function lease(entry: Entry, release: () => void): RpcPool {
     endpoints: entry.pool.endpoints,
     async request(request: RpcRequest): Promise<unknown> {
       if (unavailable()) throw new TransportClosedError();
-      return entry.pool.request(request);
+      return entry.pool.request(withPriority(request));
     },
     async requestBatch(requests: readonly RpcRequest[]): Promise<PromiseSettledResult<unknown>[]> {
       if (unavailable()) throw new TransportClosedError();
-      return entry.pool.requestBatch(requests);
+      return entry.pool.requestBatch(ownPriority === undefined ? requests : requests.map(withPriority));
     },
     probe(): Promise<void> {
       return unavailable() ? Promise.resolve() : entry.pool.probe();
@@ -90,11 +96,16 @@ function lease(entry: Entry, release: () => void): RpcPool {
       if (unavailable()) throw new TransportClosedError();
       entry.pool.observeHead(head);
     },
-    snapshot: (method?: string, priority?: RpcPriority) => entry.pool.snapshot(method, priority),
-    priority: () => entry.pool.priority(),
+    snapshot: (method?: string, priority?: RpcPriority) => entry.pool.snapshot(method, priority ?? ownPriority),
+    priority: () => ownPriority ?? entry.pool.priority(),
     setPriority(priority: RpcPriority): void {
       if (unavailable()) throw new TransportClosedError();
-      entry.pool.setPriority(priority);
+      const next = validatePriority(priority);
+      const previous = ownPriority ?? entry.pool.priority();
+      ownPriority = next;
+      if (previous === next) return;
+      const event: RpcEvent = { type: "priority", previous, priority: next };
+      for (const listener of eventListeners) listener(event);
     },
     scores: () => entry.pool.scores(),
     restoreScores: (snapshot: unknown) => unavailable() ? false : entry.pool.restoreScores(snapshot),
@@ -102,11 +113,16 @@ function lease(entry: Entry, release: () => void): RpcPool {
     onEvent(listener: (event: RpcEvent) => void): () => void {
       if (unavailable()) return () => undefined;
       let active = true;
-      const stopPool = entry.pool.onEvent(listener);
+      // Pool priority events describe the shared default, which this lease no longer follows once it set its own.
+      const stopPool = entry.pool.onEvent((event) => {
+        if (event.type !== "priority" || ownPriority === undefined) listener(event);
+      });
+      eventListeners.add(listener);
       const stop = (): void => {
         if (!active) return;
         active = false;
         listeners.delete(stop);
+        eventListeners.delete(listener);
         stopPool();
       };
       listeners.add(stop);

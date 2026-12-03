@@ -293,6 +293,9 @@ describe("RpcPool and SmartRpc dynamic priority", () => {
     };
     const router = createSmartRpc({ transports: [p1, p2, customNoPriority] });
     try {
+      // p1 is "low" and p2 "normal": mixed priorities read as "normal" rather than the first transport's.
+      expect(router.priority()).toBe("normal");
+      p2.setPriority("low");
       expect(router.priority()).toBe("low");
       router.setPriority("high");
       expect(router.priority()).toBe("high");

@@ -288,7 +288,28 @@ function buildPool(
   }
   const breaker = new Breaker(resolveBreaker(options.breaker), now);
   const built = buildEndpoints(options);
-  const budgetId = (id: string): string => budgetNamespace === "" ? id : JSON.stringify([budgetNamespace, id]);
+  // Budget lookups run for every candidate of every pick: reuse each endpoint's namespaced id and each method's
+  // cost descriptor instead of building them per call.
+  const budgetIds = new Map<string, string>();
+  const budgetId = (id: string): string => {
+    if (budgetNamespace === "") return id;
+    let namespaced = budgetIds.get(id);
+    if (namespaced === undefined) {
+      namespaced = JSON.stringify([budgetNamespace, id]);
+      budgetIds.set(id, namespaced);
+    }
+    return namespaced;
+  };
+  const methodCosts = new Map<string | undefined, { readonly methods: readonly (string | undefined)[] }>();
+  const costOf = (method: string | undefined): { readonly methods: readonly (string | undefined)[] } => {
+    let cost = methodCosts.get(method);
+    if (cost === undefined) {
+      cost = { methods: [method] };
+      // Methods come from callers; a pool sees a bounded set in practice, and this keeps a pathological caller bounded.
+      if (methodCosts.size < 1_024) methodCosts.set(method, cost);
+    }
+    return cost;
+  };
   const providerGroupId = (group: string, crossChain: boolean): string =>
     crossChain && sharedBudgetNamespace !== ""
       ? JSON.stringify([sharedBudgetNamespace, group])
@@ -308,21 +329,13 @@ function buildPool(
         provider,
       );
     },
-    costFor: (id: string, method?: string): number => budgetStore.costFor(budgetId(id), method),
-    has: (id: string, method?: string): boolean => {
-      const bid = budgetId(id);
-      return budgetStore.has(bid, budgetStore.costFor(bid, method));
-    },
-    take: (id: string, method?: string): boolean => {
-      const bid = budgetId(id);
-      return budgetStore.take(bid, budgetStore.costFor(bid, method));
-    },
+    // Each bucket is charged in its own units (requests or compute units) for the methods named.
+    has: (id: string, method?: string, reserve = 0, alsoMethod?: string): boolean =>
+      budgetStore.has(budgetId(id), alsoMethod === undefined ? costOf(method) : { methods: [alsoMethod, method] }, reserve),
+    take: (id: string, method?: string): boolean => budgetStore.take(budgetId(id), costOf(method)),
     remaining: (id: string): number | null => budgetStore.remaining(budgetId(id)),
     refillMs: (ids: Iterable<string>, method?: string): number =>
-      Math.min(...[...ids].map((id) => {
-        const bid = budgetId(id);
-        return budgetStore.refillMs([bid], budgetStore.costFor(bid, method));
-      })),
+      budgetStore.refillMs([...ids].map(budgetId), costOf(method)),
     heldMs: (id: string): number => budgetStore.heldMs(budgetId(id)),
     rateLimited: (id: string, retryAfter: number): RateLimitOutcome => budgetStore.rateLimited(budgetId(id), retryAfter),
     served: (id: string): void => budgetStore.served(budgetId(id)),
@@ -342,10 +355,7 @@ function buildPool(
    * foreground call wait for a refill or push a provider over its documented rate. Unbudgeted endpoints are
    * always spare.
    */
-  const spare = (id: string, method?: string): boolean => {
-    const remaining = budgets.remaining(id);
-    return remaining === null || remaining >= budgets.costFor(id, method) + 1;
-  };
+  const spare = (id: string, method?: string): boolean => budgets.has(id, method, 1);
   const operations = new WeakMap<AbortSignal, Operation>();
   const stateful = policy.statefulMethods;
   const handles = new Map<string, { endpoint: string; upstream: unknown }>();
@@ -791,6 +801,7 @@ function buildPool(
     const requestPromise = Promise.resolve().then(() =>
       target.call({ method, params }, { signal: controller.signal }),
     );
+    let stopWatching = noProgress;
     const abortPromise = new Promise<never>((_resolve, reject) => {
       const fail = (): void => reject(abortError(controller.signal));
       if (controller.signal.aborted) {
@@ -798,6 +809,7 @@ function buildPool(
         return;
       }
       controller.signal.addEventListener("abort", fail, { once: true });
+      stopWatching = () => controller.signal.removeEventListener("abort", fail);
     });
     const promise = Promise.race([
       requestPromise.then(
@@ -855,7 +867,10 @@ function buildPool(
       .finally(() => {
         clearTimeout(timer);
         unlink();
-        if (!controller.signal.aborted) controller.abort();
+        // Abort a settled call so the endpoint releases what it tied to the signal (sockets, listeners). The race
+        // is over, so its own listener goes first, and a shared reason saves building a DOMException per call.
+        stopWatching();
+        if (!controller.signal.aborted) controller.abort(CALL_SETTLED);
         end();
       });
     return {
@@ -1161,6 +1176,11 @@ function buildPool(
     throw new AllEndpointsFailedError(errors);
   };
 
+  /**
+   * Errors from shared runs that ended for the starter's reasons (its operation ran out of time or attempts, or
+   * a background refresh had no spare budget), so a joiner retries under its own.
+   */
+  const endedRuns = new WeakSet<object>();
   const sendShared = (
     method: string,
     params: unknown,
@@ -1172,28 +1192,54 @@ function buildPool(
     background = false,
     priority?: RpcPriority,
   ): Promise<unknown> => {
+    // The coalescer runs the closure of whichever caller started the shared request.
+    let ranHere = false;
     const run = async (caller: AbortSignal | undefined, progress = noProgress): Promise<unknown> => {
+      ranHere = true;
       const operation = batchOperation ?? new Operation(options.operationBudget, timeout, caller);
       const signal = batchOperation && caller ? AbortSignal.any([operation.signal, caller]) : operation.signal;
       operations.set(signal, operation);
       try { return await send(method, params, signal, idempotent, rebroadcast, barred, progress, background, priority); }
+      catch (error) {
+        // The starter's own deadline or attempt ceiling ended this run, not the request itself. Likewise a
+        // background refresh, which spends spare tokens only, refused for budget: a caller may wait for a refill.
+        if (
+          typeof error === "object" && error !== null &&
+          ((operation.signal.aborted && caller?.aborted !== true) || operation.remaining === 0 ||
+            (background && error instanceof BudgetExhaustedError))
+        ) {
+          endedRuns.add(error);
+        }
+        throw error;
+      }
       finally { if (!batchOperation) operation.close(); }
     };
     const share = (options.coalesce ?? true) && isCoalescableMethod(method, idempotent, policy.uncoalescedMethods);
     const baseKey = share ? coalesceKey(method, params) : undefined;
-    // Two calls can have identical params while barring different endpoints (for example, per-request capability filters or pinning).
+    // Two calls can have identical params while barring different endpoints (for example, per-request capability
+    // filters or pinning) or routing at different priorities. Sharing across those would route one caller by
+    // another's rules. A background refresh is shared on purpose; see `endedRuns` for its budget refusals.
+    const routed = priority ?? board.priority();
+    const flavor = routed === "normal" ? "" : `\u0001${routed}`;
     const key = baseKey === undefined
       ? undefined
       : barred.size === 0
-        ? baseKey
-        : `${baseKey}\u0000${[...barred].sort().join("\u0000")}`;
+        ? baseKey + flavor
+        : `${baseKey}\u0000${[...barred].sort().join("\u0000")}${flavor}`;
     if (key === undefined) return run(signal);
     return coalescer.request(
       key,
       signal,
       (sharedSignal, progress) => run(sharedSignal, progress),
       () => emit({ type: "coalesce", method }),
-    );
+    ).catch((error: unknown) => {
+      // A joiner keeps its own deadline and attempt ceiling. When the run it joined ended because the
+      // starter's operation (often another batch's) ran out, it runs once more under its own.
+      // WeakSet.has is false for a non-object reason.
+      if (ranHere || !endedRuns.has(error as object)) throw error;
+      // An aborted caller's own run rejects with its abort before any upstream call.
+      return run(signal);
+    });
   };
 
   const probeCall = (useBlockHash: boolean): { method: string; params: unknown } =>
@@ -1221,18 +1267,14 @@ function buildPool(
     lastProbeAt = now();
     // Background maintenance leaves one token for a foreground call. This matters
     // for low-quota public RPCs whose refill is slower than the probe interval.
-    const funded = (id: string, method: string): boolean => {
-      const remaining = budgets.remaining(id);
-      return remaining === null || remaining >= budgets.costFor(id, method) + (reserveToken ? 1 : 0);
-    };
+    const funded = (id: string, method: string): boolean => budgets.has(id, method, reserveToken ? 1 : 0);
     const hashTargets = hashProbeIds();
     const pending = built.map(async (endpoint) => {
       const useBlockHash = policy.blockHashProbe === true && (hashTargets === undefined || hashTargets.has(endpoint.id));
       const probe = probeCall(useBlockHash);
       if (breaker.isOpen(endpoint.id) || !endpoint.supports(probe.method) || !funded(endpoint.id, probe.method)) return;
-      const remaining = budgets.remaining(endpoint.id);
-      const refreshBudget = remaining === null ||
-        remaining >= budgets.costFor(endpoint.id, policy.identityMethod) + budgets.costFor(endpoint.id, probe.method) + (reserveToken ? 1 : 0);
+      // An identity re-check runs only when the probe it precedes stays funded too.
+      const refreshBudget = budgets.has(endpoint.id, probe.method, reserveToken ? 1 : 0, policy.identityMethod);
       const reason = await checkChain(endpoint, undefined, refreshBudget);
       if (reason || !funded(endpoint.id, probe.method)) return;
       await start(endpoint, probe.method, probe.params, undefined, false, false).promise.then(
@@ -1831,6 +1873,9 @@ function untilAborted<T>(promise: Promise<T>, signal: AbortSignal | undefined): 
     promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
   });
 }
+
+/** The abort reason a finished call's signal carries: an `AbortError`, built once rather than once per call. */
+const CALL_SETTLED: Error = Object.freeze(Object.assign(new Error("The RPC call already settled."), { name: "AbortError" }));
 
 function linkAbort(controller: AbortController, signal: AbortSignal | undefined): () => void {
   if (!signal) return () => undefined;

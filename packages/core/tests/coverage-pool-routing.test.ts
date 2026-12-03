@@ -583,6 +583,64 @@ describe("batch coalescing", () => {
     client.close();
   });
 
+  test("a joiner whose shared run ended on the starter's attempt ceiling runs again under its own", async () => {
+    const first = deferred<string>();
+    const a = node("a", (_method, nth) => (nth === 1 ? first.promise : "0xa"));
+    const b = node("b", () => "0xb");
+    const log = recorder();
+    const client = pool([a.config, b.config], {
+      routing: "best",
+      coalesce: true,
+      hedge: false,
+      operationBudget: { maxRequests: 1 },
+      onEvent: log.onEvent,
+    });
+    const batch = client.requestBatch([read]);
+    await hops(10);
+    const joined = client.request(read);
+    await hops(10);
+    expect(log.of("coalesce")).toHaveLength(1);
+    first.reject(new Error("a flaked"));
+    expect(await batch).toMatchObject([{ status: "rejected" }]);
+    // The batch spent its only attempt; the standalone caller still had one of its own.
+    expect(await joined).toMatch(/^0x[ab]$/);
+    client.close();
+  });
+
+  test("a joiner aborted while its shared run ends rejects with its own abort", async () => {
+    const first = deferred<string>();
+    const a = node("a", (_method, nth) => (nth === 1 ? first.promise : "0xa"));
+    const client = pool([a.config], { coalesce: true, hedge: false, operationBudget: { maxRequests: 1 } });
+    const batch = client.requestBatch([read]);
+    await hops(10);
+    const controller = new AbortController();
+    const joined = client.request({ ...read, signal: controller.signal });
+    await hops(10);
+    first.reject(new Error("a flaked"));
+    // Abort lands after the shared rejection is queued but before the joiner's retry decision.
+    void Promise.resolve().then(() => controller.abort());
+    const [batchResult] = await batch;
+    expect(batchResult).toMatchObject({ status: "rejected" });
+    await expect(joined).rejects.toMatchObject({ name: "AbortError" });
+    client.close();
+  });
+
+  test("identical reads at different priorities are routed independently; same priority shares", async () => {
+    const answer = deferred<string>();
+    const endpoint = node("rpc", () => answer.promise);
+    const client = pool([endpoint.config], { coalesce: true });
+    const pending = [
+      client.request(read),
+      client.request({ ...read, priority: "normal" }),
+      client.request({ ...read, priority: "high" }),
+    ];
+    await hops(10);
+    expect(endpoint.calls).toHaveLength(2);
+    answer.resolve("0x1");
+    expect(await Promise.all(pending)).toEqual(["0x1", "0x1", "0x1"]);
+    client.close();
+  });
+
   test("matching wire params with different eligible endpoints are routed independently", async () => {
     let round = 0;
     const a = node("a", () => "a", { supportsRequest: () => ++round === 1 });
@@ -605,6 +663,17 @@ describe("batch coalescing", () => {
       expect(endpoint.methods()).toEqual([request.method, request.method]);
       client.close();
     }
+  });
+});
+
+describe("budget cost descriptors", () => {
+  test("a caller sending many distinct methods is still charged per call once the descriptor memo is full", async () => {
+    const endpoint = node("rpc", () => "0x1", { rps: 0.001, burst: 10_000 });
+    const client = pool([endpoint.config]);
+    for (let index = 0; index < 1_100; index += 1) await client.request({ method: `custom_method${index}` });
+    expect(endpoint.calls).toHaveLength(1_100);
+    expect(client.snapshot()[0]?.tokens).toBe(10_000 - 1_100);
+    client.close();
   });
 });
 
