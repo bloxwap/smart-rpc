@@ -1,5 +1,11 @@
 # @bloxwap/smart-rpc
 
+## 0.6.1
+
+### Patch Changes
+
+- 3cc9fc0: Bump the org security workflows to v1.1.1.
+
 ## 0.6.0
 
 ### Minor Changes
