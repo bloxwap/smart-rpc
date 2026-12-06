@@ -1,16 +1,36 @@
-# Smart RPC
+<h1 align="center">Smart RPC</h1>
 
-Performance-optimized, multi-chain JSON-RPC routing for TypeScript. One package includes the shared router and every built-in transport.
+<p align="center"><strong>Performance-optimized, multi-chain JSON-RPC routing for TypeScript. <a href="apps/docs/content/docs/index.mdx">Read the docs</a>.</strong></p>
 
-## Install
+<p align="center">
+  <a href="https://www.npmjs.com/package/@bloxwap/smart-rpc"><img alt="npm version" src="https://img.shields.io/npm/v/@bloxwap/smart-rpc?color=blue&style=flat-square"></a>
+  <a href="https://www.npmjs.com/package/@bloxwap/smart-rpc"><img alt="npm downloads" src="https://img.shields.io/npm/dm/@bloxwap/smart-rpc.svg?style=flat-square"></a>
+  <a href="https://bundlejs.com/?q=@bloxwap/smart-rpc&amp;config=%7B%22esbuild%22%3A%7B%22external%22%3A%5B%22viem%22%5D%7D%7D"><img alt="Bundle size" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdeno.bundlejs.com%2F%3Fq%3D%40bloxwap%2Fsmart-rpc%26config%3D%257B%2522esbuild%2522%253A%257B%2522external%2522%253A%255B%2522viem%2522%255D%257D%257D&amp;query=%24.size.compressedSize&amp;label=minzipped+size&amp;style=flat-square&amp;color=blue"></a>
+</p>
+
+## Features
+
+- **Multi-chain routing.** Route requests by CAIP-2 chain ID through built-in EVM, Solana, and Tron transports.
+- **Adaptive endpoint selection.** Per-method latency scoring, safe-read racing, failover, bounded retries, circuit breakers, and chain-identity checks.
+- **Bounded caching.** Freshness-aware reads, in-flight coalescing, rolling log indexes, reorg invalidation, and optional warm-start score persistence.
+- **Provider-aware traffic control.** Endpoint and provider-group budgets, rate-limit cooldowns, head-lag awareness, and capability-aware routing.
+- **Flexible providers.** Documented public defaults, dedicated endpoints, keyed-provider expansion, and custom provider definitions.
+- **Split ESM output.** One package with chain subpath exports; the root registers no transports, and bundlers can exclude unused chains.
+- **Tested.** CI enforces 100% statement, branch, function, and line coverage.
+
+## Installation
 
 ```sh
 npm install @bloxwap/smart-rpc
 ```
 
-Node.js 22.12 or later is required.
+Node.js 22.12 or later is required. The package is ESM-only and includes every built-in transport; `viem` is installed as a dependency for EVM HTTP and WebSocket connections.
 
-## Use
+## Release status
+
+`0.6.0` is available on [npm](https://www.npmjs.com/package/@bloxwap/smart-rpc); expect breaking changes before `1.0`. See the [changelog](packages/smart-rpc/CHANGELOG.md) before upgrading.
+
+## Usage
 
 ```ts
 import { createSmartRpc } from "@bloxwap/smart-rpc";
@@ -22,18 +42,20 @@ const rpc = createSmartRpc({
   transports: [ethereum(), hyperevm(), solana()],
 });
 
-const block = await rpc.request({
+const blockNumber = await rpc.request({
   chainId: "eip155:999",
   method: "eth_blockNumber",
   params: [],
 });
 ```
 
-Every chain uses a subpath of `@bloxwap/smart-rpc`, so application bundles include only imported transports. The release package contains no private workspace dependencies.
+A request reaches only the transport that registered its CAIP-2 chain ID. Import each factory from `@bloxwap/smart-rpc/<chain>` and pass it to `createSmartRpc()`; no separate chain package is required. See the [transport inventory](apps/docs/content/docs/transports.mdx) for subpaths and network IDs.
 
-## Keyed providers
+Built-in factories use documented keyless public endpoints by default. Passing `endpoints` replaces the selected network's defaults; a dual-network `hyperevm()` uses `testnetEndpoints` for testnet. Endpoint budgets are local safeguards, not provider capacity or uptime guarantees. Review [Public RPCs](apps/docs/content/docs/public-rpcs.md) before production use.
 
-Pass runtime API keys or client IDs to `createProviders()` to automatically expand keyed endpoints across every supported transport ahead of built-in public fallbacks. Blank values are ignored, and keys are redacted from events, snapshots, and errors.
+### Keyed providers
+
+`createProviders()` expands runtime credentials into keyed endpoints ahead of the public defaults. It supports Alchemy, dRPC, Dwellir, thirdweb, OnFinality, TronGrid, custom definitions, and per-chain URLs.
 
 ```ts
 import { createProviders, createSmartRpc } from "@bloxwap/smart-rpc";
@@ -55,50 +77,36 @@ const rpc = createSmartRpc({
 });
 ```
 
-| Key option | Provider | Credential | Default budget | Supported networks |
-| --- | --- | --- | --- | --- |
-| `alchemy` | Alchemy | API key | 12 rps / 20 burst | Ethereum, OP Mainnet, BNB Smart Chain, Gnosis, Polygon, Monad, opBNB, HyperEVM (mainnet & testnet), Mantle, Base, Arbitrum One, Celo, Avalanche, Ink, Celo Sepolia, Solana (mainnet & devnet), Tron mainnet |
-| `drpc` | dRPC | API key (`dkey`) | 20 rps / 30 burst | Ethereum, OP Mainnet, Flare, BNB Smart Chain, Gnosis, Polygon, X Layer, opBNB, HyperEVM (mainnet & testnet), Mantle, Base, Arbitrum One, Celo, Etherlink, Avalanche, Ink, Celo Sepolia, Solana (mainnet & devnet), Tron (mainnet, Shasta & Nile) |
-| `dwellir` | Dwellir | API key | 15 rps / 20 burst | Ethereum, OP Mainnet, BNB Smart Chain, Polygon, HyperEVM (mainnet & testnet), Mantle, Base, Arbitrum One, Avalanche, Solana mainnet, Tron mainnet |
-| `thirdweb` | thirdweb | Client ID | 10 rps / 20 burst | Any EVM chain (`eip155:<chainId>`) |
-| `onfinality` | OnFinality | API key | 10 rps / 15 burst | Ethereum, OP Mainnet, BNB Smart Chain, Polygon, HyperEVM mainnet, Base, Arbitrum One, Avalanche |
-| `trongrid` | TronGrid | Pro API key (`TRON-PRO-API-KEY`) | 15 rps / 30 burst | Tron (mainnet, Shasta & Nile) |
-| `definitions` + `keys` | Custom multi-chain | Custom resolver | Configurable | Any custom `ProviderDefinition` registered by name |
-| `custom` | Per-chain URLs | Dedicated URL / headers | Configurable | Any CAIP-2 chain ID (e.g. QuickNode, Chainstack, Helius, or private nodes) |
+Blank values are ignored. Each key accepts a string or an options object (`{ key, weight, weighting, rps, burst, providerBudget, crossChainBudget, headers, chains, scope }`). Set `includePublicDefaults: false` to route exclusively to keyed endpoints on chains they cover. See [keyed-provider details](packages/smart-rpc/README.md#keyed-providers) for supported networks and default budgets.
 
-Each key accepts either a string or an options object (`{ key, weight, weighting, rps, burst, providerBudget, crossChainBudget, headers, chains, scope }`). Set `includePublicDefaults: false` to route exclusively to keyed endpoints on chains they cover.
-
-Caller-visible enforcement is listed in the [migration guide](apps/docs/content/docs/migration.md). Solana unknown methods are single-shot, `earliest` is not an alias of block 0, Solana `getTransaction` is immutable only at `finalized`, and HyperEVM probes block hashes so a forward reorg drops cached state.
+Unknown Solana methods are single-shot. The EVM block tag `earliest` is sent unchanged rather than treated as block 0. Solana `getTransaction` is retained without an age limit only at `finalized`. HyperEVM block-hash and parent-hash probes drop cached state after an observed reorg. See the [migration guide](apps/docs/content/docs/migration.md) for all caller-visible behavior.
 
 ## Documentation
 
-The Next.js and Fumadocs application lives in [`apps/docs`](apps/docs). It includes the complete performance-feature table, installation, configuration, transport notes, public RPC registries, migration guidance, benchmarks, and research.
+The documentation source lives in [`apps/docs/content/docs`](apps/docs/content/docs). Start with the [quick start](apps/docs/content/docs/quick-start.mdx), [configuration guide](apps/docs/content/docs/configuration.mdx), and [library reference](apps/docs/content/docs/reference.md); transport notes, benchmarks, migration guidance, and research are included alongside them.
+
+The Next.js and Fumadocs app lives in [`apps/docs`](apps/docs). Run `pnpm docs:dev` to serve it on port 3901, or `pnpm docs:build` for a static export.
+
+## Development
+
+Node.js 22.12 or later and pnpm 10 are required. The published package lives in [`packages/smart-rpc`](packages/smart-rpc); private core and chain workspaces are compiled into its split ESM bundle.
 
 ```sh
-pnpm install
-pnpm docs:dev
-```
-
-The documentation development server runs on port 3901. Build the static site with `pnpm docs:build`.
-
-## Repository layout
-
-| Path | Role |
-| --- | --- |
-| `apps/docs` | Documentation application and content. |
-| `packages/smart-rpc` | Single published, split ESM bundle. |
-| `packages/*` | Private core and chain workspaces compiled into the published package. |
-| `examples/quick-start` | Minimal consumer example. |
-| `scripts` | Maintenance and public RPC verification. |
-
-## Develop
-
-```sh
+pnpm install --frozen-lockfile
 pnpm typecheck
 pnpm test
+pnpm coverage
 pnpm build
 pnpm docs:check
 pnpm docs:build
 ```
 
-See [development](apps/docs/content/docs/development.mdx) for workflows and bundle details, and the [library reference](apps/docs/content/docs/reference.md) for complete API behavior and defaults.
+See the [development guide](apps/docs/content/docs/development.mdx) for repository layout, bundle details, and automation.
+
+## Security
+
+Load provider credentials from environment variables or a secret store; never commit them. `createProviders()` redacts keys from events, snapshots, and errors. Public RPC registries are researched snapshots, not guarantees of future availability or undocumented capabilities.
+
+## License
+
+[MIT](LICENSE)
