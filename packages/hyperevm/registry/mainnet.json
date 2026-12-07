@@ -1,7 +1,7 @@
 {
   "version": 1,
   "chainId": 999,
-  "updatedAt": "2026-12-03T10:23:52.202Z",
+  "updatedAt": "2026-12-07T16:23:11.204Z",
   "policy": {
     "windowMs": 2419200000,
     "minObservations": 3,
@@ -13,18 +13,18 @@
   },
   "endpoints": [
     {
-      "url": "https://rpc.hyperliquid.xyz/evm",
+      "url": "https://rpc.purroofgroup.com",
       "eligible": true,
-      "weight": 1,
+      "weight": 0.15,
       "rank": 1,
       "stats": {
-        "observations": 6,
-        "successes": 5,
-        "uptime": 0.8333,
-        "latencyMs": 193.3,
-        "tailMs": 571.4,
+        "observations": 3,
+        "successes": 3,
+        "uptime": 1,
+        "latencyMs": 166.3,
+        "tailMs": 258.7,
         "medianLag": 0,
-        "established": true,
+        "established": false,
         "precompileOk": true
       }
     },
@@ -37,42 +37,26 @@
         "observations": 6,
         "successes": 6,
         "uptime": 1,
-        "latencyMs": 253.4,
-        "tailMs": 1223,
+        "latencyMs": 137.1,
+        "tailMs": 371.5,
         "medianLag": 1,
         "established": true,
         "precompileOk": true
       }
     },
     {
-      "url": "https://hyperliquid.drpc.org",
+      "url": "https://rpc.hyperliquid.xyz/evm",
       "eligible": true,
-      "weight": 0.15,
+      "weight": 1,
       "rank": 3,
       "stats": {
         "observations": 6,
-        "successes": 4,
-        "uptime": 0.6667,
-        "latencyMs": 273.8,
-        "tailMs": 291.8,
-        "medianLag": 1,
-        "established": false,
-        "precompileOk": true
-      }
-    },
-    {
-      "url": "https://rpc.purroofgroup.com",
-      "eligible": true,
-      "weight": 0.15,
-      "rank": 4,
-      "stats": {
-        "observations": 2,
-        "successes": 2,
-        "uptime": 1,
-        "latencyMs": 672.7,
-        "tailMs": 951.7,
+        "successes": 5,
+        "uptime": 0.8333,
+        "latencyMs": 145.5,
+        "tailMs": 218,
         "medianLag": 0,
-        "established": false,
+        "established": true,
         "precompileOk": true
       }
     },
@@ -80,14 +64,30 @@
       "url": "https://hyperliquid.api.pocket.network",
       "eligible": true,
       "weight": 0.15,
+      "rank": 4,
+      "stats": {
+        "observations": 2,
+        "successes": 2,
+        "uptime": 1,
+        "latencyMs": 493.7,
+        "tailMs": 788,
+        "medianLag": 1.5,
+        "established": false,
+        "precompileOk": true
+      }
+    },
+    {
+      "url": "https://hyperliquid.drpc.org",
+      "eligible": true,
+      "weight": 0.15,
       "rank": 5,
       "stats": {
-        "observations": 1,
-        "successes": 1,
-        "uptime": 1,
-        "latencyMs": 823.2,
-        "tailMs": 823.2,
-        "medianLag": 2,
+        "observations": 6,
+        "successes": 4,
+        "uptime": 0.6667,
+        "latencyMs": 275.3,
+        "tailMs": 371.9,
+        "medianLag": 1,
         "established": false,
         "precompileOk": true
       }
@@ -101,7 +101,7 @@
         "observations": 6,
         "successes": 6,
         "uptime": 1,
-        "latencyMs": 655.3,
+        "latencyMs": 217.1,
         "tailMs": 2232.5,
         "medianLag": 0,
         "established": true,
@@ -110,14 +110,14 @@
     },
     {
       "url": "https://hyperliquid-json-rpc.stakely.io",
-      "eligible": true,
-      "weight": 1,
-      "rank": 7,
+      "eligible": false,
+      "weight": 0,
+      "rank": null,
       "stats": {
         "observations": 6,
-        "successes": 6,
-        "uptime": 1,
-        "latencyMs": 661.9,
+        "successes": 5,
+        "uptime": 0.8333,
+        "latencyMs": 649.8,
         "tailMs": 3086.7,
         "medianLag": 5.5,
         "established": true,
