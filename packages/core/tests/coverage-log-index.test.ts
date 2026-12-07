@@ -128,10 +128,58 @@ describe("a fetched response must match the filter it was fetched for", () => {
   test("an empty address list matches nothing, and a log needs a string address", () => {
     expect(accepts({ address: [] }, [])).toBe(true);
     expect(accepts({ address: [] }, [log(2, 0)])).toBe(false);
+    expect(accepts({ address: 123 }, [log(2, 0)])).toBe(false);
+    expect(accepts({ address: [5, ADDRESS] }, [log(2, 0)])).toBe(true);
     expect(accepts({ address: ADDRESS }, [log(2, 0, { address: 7 })])).toBe(false);
     expect(accepts({ address: ADDRESS }, [log(2, 0, { address: ADDRESS.toUpperCase().replace("0X", "0x") })])).toBe(
       true,
     );
+    // Nested filter metadata (both hex and non-hex) normalizes cleanly and blocks with 3+ logs deduplicate via per-block map.
+    const nestedPlan = rolling({ address: ADDRESS, extra: { hex: "0xABCD", label: "plain" }, fromBlock: "0x1", toBlock: "0x5" });
+    expect(nestedPlan.filter).toEqual({ address: ADDRESS.toLowerCase(), extra: { hex: "0xabcd", label: "plain" } });
+    const multi = [
+      log(2, 0, { extras: [{ nested: "a" }] }),
+      log(2, 1),
+      log(2, 2),
+      log(2, 1),
+    ];
+    const index = new LogIndex();
+    const pending = miss(index, { address: ADDRESS, fromBlock: "0x1", toBlock: "0x5" });
+    expect(pending.fetch.fill(multi, 0)).toBe(true);
+    const hit = index.lookup(rolling({ address: ADDRESS, fromBlock: "0x1", toBlock: "0x5" }), { head: 10, now: 0 });
+    expect(hit?.hit && hit.result.length).toBe(3);
+
+    // LRU promotion on older key, middle-overlap retention, and tail rollover past entire base window.
+    const lru = new LogIndex({ window: 3, maxEntries: 2 });
+    const planA = rolling({ address: ADDRESS, fromBlock: "0x1", toBlock: "0x2" });
+    const planB = rolling({ address: "0x00000000000000000000000000000000000000bb", fromBlock: "0x1", toBlock: "0x2" });
+    const planC = rolling({ address: "0x00000000000000000000000000000000000000cc", fromBlock: "0x1", toBlock: "0x2" });
+    miss(lru, { address: ADDRESS, fromBlock: "0x1", toBlock: "0x2" }, 2).fetch.fill([log(1, 0), log(2, 0)], 0);
+    miss(lru, { address: "0x00000000000000000000000000000000000000bb", fromBlock: "0x1", toBlock: "0x2" }, 2).fetch.fill([], 0);
+    // Reading planA promotes it past planB so inserting planC evicts planB.
+    expect(lru.lookup(planA, { head: 2, now: 0 })?.hit).toBe(true);
+    miss(lru, { address: "0x00000000000000000000000000000000000000cc", fromBlock: "0x1", toBlock: "0x2" }, 2).fetch.fill([], 0);
+    expect(lru.metadata(planA.key)).toBeDefined();
+    expect(lru.metadata(planB.key)).toBeUndefined();
+    expect(lru.metadata(planC.key)).toBeDefined();
+    // Tail rollover where window drops all of base.logs and trims incoming too.
+    const tailMiss = lru.lookup(rolling({ address: ADDRESS, fromBlock: "0x1", toBlock: "0xa" }), { head: 10, now: 0 });
+    expect(tailMiss && !tailMiss.hit && tailMiss.fetch.kind === "tail").toBe(true);
+    if (tailMiss && !tailMiss.hit) {
+      expect(tailMiss.fetch.fill([log(3, 0), log(8, 0), log(10, 0)], 0)).toBe(true);
+    }
+    expect(lru.metadata(planA.key)).toMatchObject({ from: 8, to: 10, logCount: 2 });
+    // Overlapping merge that retains logs both before `from` and after `to` while replacing the middle.
+    const overlap = new LogIndex({ window: 20 });
+    const baseSeed = miss(overlap, { address: ADDRESS, fromBlock: "0x1", toBlock: "0xa" }, 10);
+    expect(baseSeed.fetch.fill([log(2, 0), log(5, 0), log(9, 0)], 0)).toBe(true);
+    // Force a refresh/overlap merge via stale maxAgeMs: 0.
+    const staleMid = overlap.lookup(rolling({ address: ADDRESS, fromBlock: "0x4", toBlock: "latest" }), { head: 6, now: 10, maxAgeMs: 0 });
+    if (staleMid && !staleMid.hit) {
+      expect(staleMid.fetch.fill([log(5, 1)], 10)).toBe(true);
+    }
+    const afterMid = overlap.lookup(rolling({ address: ADDRESS, fromBlock: "0x1", toBlock: "0xa" }), { head: 10, now: 10 });
+    expect(afterMid?.hit && afterMid.result.map((item) => item.blockNumber)).toEqual(["0x2", "0x5", "0x9"]);
   });
 
   test("topics must be arrays on both sides", () => {

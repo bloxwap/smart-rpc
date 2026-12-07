@@ -1,22 +1,22 @@
+import type { CacheKind, CachePolicy } from "@smart-rpc/core/cache";
 import {
-  blockNumberFromResult,
   isAlreadyKnownError,
-  isHeadSensitiveRead,
   isIdempotentMethod,
   isProviderRestriction,
   isRateLimitError,
-  nonNegativeHead,
-  parseQuantity,
   shouldFailover,
-  type CacheKind,
-  type CachePolicy,
-} from "@smart-rpc/core";
+} from "@smart-rpc/core/evm-methods";
+import { isHeadSensitiveRead } from "@smart-rpc/core/pin";
+import { blockNumberFromResult, nonNegativeHead, parseQuantity } from "@smart-rpc/core/quantity";
+
+function stripLeadingSlashLower(method: string): string {
+  return (method.startsWith("/") ? method.slice(1) : method).toLowerCase();
+}
 
 /** Strip any leading `/` and lowercase native Tron HTTP paths; leave JSON-RPC method names untouched. */
 export function normalizeTronMethod(method: string): string {
   if (!isTronHttpMethod(method)) return method;
-  const trimmed = method.startsWith("/") ? method.slice(1) : method;
-  return trimmed.toLowerCase();
+  return stripLeadingSlashLower(method);
 }
 
 /** True when `method` targets Tron's native FullNode or SolidityNode HTTP API (`/wallet/*`, `/walletsolidity/*`). */
@@ -153,17 +153,20 @@ export function isSafeTronMethod(
   extraNonSafe: readonly string[] = [],
   extraSafe: readonly string[] = [],
 ): boolean {
-  const normalized = normalizeTronMethod(method);
-  const blocked = extraNonSafe.some((entry) => normalizeTronMethod(entry) === normalized);
-  if (blocked) return false;
-  if (isTronHttpMethod(method)) {
+  const isHttp = isTronHttpMethod(method);
+  const normalized = isHttp ? stripLeadingSlashLower(method) : method;
+  if (extraNonSafe.length > 0 && extraNonSafe.some((entry) => normalizeTronMethod(entry) === normalized)) {
+    return false;
+  }
+  if (isHttp) {
     if (SAFE_TRON_HTTP_METHODS.has(normalized)) return true;
     return !UNSAFE_TRON_PATTERN.test(normalized) &&
+      extraSafe.length > 0 &&
       extraSafe.some((entry) => normalizeTronMethod(entry) === normalized);
   }
   if (method === "eth_sendRawTransaction" || method === "eth_sendRawTransactionSync") return false;
   if (isIdempotentMethod(method)) return true;
-  return !UNSAFE_TRON_PATTERN.test(method) && extraSafe.includes(method);
+  return !UNSAFE_TRON_PATTERN.test(method) && extraSafe.length > 0 && extraSafe.includes(method);
 }
 
 /** True when a Tron broadcast method may fail over on endpoint failure. */
@@ -230,8 +233,9 @@ export function tronHeadFromResult(method: string, result: unknown, params?: unk
 
 /** True when a Tron read depends on the moving head and should avoid lagging endpoints. */
 export function isHeadSensitiveTronMethod(method: string, params: unknown): boolean {
-  const normalized = normalizeTronMethod(method);
-  if (isTronHttpMethod(method)) return HEAD_SENSITIVE_TRON_HTTP.has(normalized);
+  if (isTronHttpMethod(method)) {
+    return HEAD_SENSITIVE_TRON_HTTP.has(stripLeadingSlashLower(method));
+  }
   return isHeadSensitiveRead(method, params);
 }
 
@@ -239,8 +243,8 @@ export function isHeadSensitiveTronMethod(method: string, params: unknown): bool
 export function tronCachePolicy(): CachePolicy {
   return {
     classify(method: string, params: unknown): CacheKind | false {
-      const normalized = normalizeTronMethod(method);
       if (isTronHttpMethod(method)) {
+        const normalized = stripLeadingSlashLower(method);
         if (IMMUTABLE_TRON_HTTP.has(normalized)) return "immutable";
         return LATEST_TRON_HTTP.has(normalized) ? "fresh" : false;
       }

@@ -2,11 +2,11 @@ const { readFileSync } = require("node:fs");
 
 const packageDirectory = "packages/smart-rpc";
 
-function readRelease() {
+function readRelease(dir = packageDirectory) {
   const { name, version } = JSON.parse(
-    readFileSync(`${packageDirectory}/package.json`, "utf8"),
+    readFileSync(`${dir}/package.json`, "utf8"),
   );
-  const changelog = readFileSync(`${packageDirectory}/CHANGELOG.md`, "utf8");
+  const changelog = readFileSync(`${dir}/CHANGELOG.md`, "utf8");
   const section = changelog.split(/^## /m).find((entry) => entry.startsWith(`${version}\n`));
   if (!section) throw new Error(`Missing changelog for ${name}@${version}`);
   return { name, version, notes: section.slice(version.length).trim() };

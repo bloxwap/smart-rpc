@@ -6,7 +6,9 @@
  * @module
  */
 
-import { parseQuantity, toError, unitRandom } from "@smart-rpc/core";
+import { toError } from "@smart-rpc/core/error-util";
+import { parseQuantity } from "@smart-rpc/core/quantity";
+import { unitRandom } from "@smart-rpc/core/retry";
 
 import {
   connectViem,

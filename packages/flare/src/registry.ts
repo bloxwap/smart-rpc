@@ -1,4 +1,4 @@
-import { SAFE_EVM_METHODS } from "@smart-rpc/core";
+import { SAFE_EVM_METHODS } from "@smart-rpc/core/evm-methods";
 import type { EthereumEndpointConfig } from "@smart-rpc/ethereum";
 
 /** Exact URLs from Flare's network overview. Paths are provider-specific. */

@@ -28,7 +28,7 @@ Node.js 22.12 or later is required. The package is ESM-only and includes every b
 
 ## Release status
 
-`0.6.0` is available on [npm](https://www.npmjs.com/package/@bloxwap/smart-rpc); expect breaking changes before `1.0`. See the [changelog](packages/smart-rpc/CHANGELOG.md) before upgrading.
+`0.6.1` is available on [npm](https://www.npmjs.com/package/@bloxwap/smart-rpc); expect breaking changes before `1.0`. See the [changelog](packages/smart-rpc/CHANGELOG.md) before upgrading.
 
 ## Usage
 

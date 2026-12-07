@@ -1,4 +1,4 @@
-import { isPrecompileCall } from "@smart-rpc/core";
+import { isPrecompileCall } from "@smart-rpc/core/pin";
 
 /** Endpoint facts. Omitted values are unknown, never a promise of provider support. */
 export type EvmBlockTag = "latest" | "pending" | "safe" | "finalized" | "earliest";

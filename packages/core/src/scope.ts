@@ -257,45 +257,69 @@ export const TRON_CATEGORY_METHODS: Readonly<Record<TronRequestCategory, readonl
   ],
 };
 
-const ALL_CATEGORIES: ReadonlySet<string> = new Set([
-  ...Object.keys(EVM_CATEGORY_METHODS),
+const ALL_CATEGORIES: ReadonlySet<string> = /* @__PURE__ */ new Set([
+  "state",
+  "gas",
+  "writes",
+  "blocks",
+  "transactions",
+  "logs",
+  "filters",
+  "meta",
   "debug",
   "trace",
-  ...Object.keys(SOLANA_CATEGORY_METHODS),
-  ...Object.keys(TRON_CATEGORY_METHODS),
 ]);
 
-const EVM_METHOD_TO_CATEGORY: ReadonlyMap<string, EvmRequestCategory> = new Map(
-  Object.entries(EVM_CATEGORY_METHODS).flatMap(([category, methods]) =>
-    methods.map((method) => [method, category as EvmRequestCategory] as const),
-  ),
-);
+let evmMethodMap: ReadonlyMap<string, EvmRequestCategory> | undefined;
+let solanaMethodMap: ReadonlyMap<string, SolanaRequestCategory> | undefined;
+let tronMethodMap: ReadonlyMap<string, TronRequestCategory> | undefined;
 
-const SOLANA_METHOD_TO_CATEGORY: ReadonlyMap<string, SolanaRequestCategory> = new Map(
-  Object.entries(SOLANA_CATEGORY_METHODS).flatMap(([category, methods]) =>
-    methods.map((method) => [method, category as SolanaRequestCategory] as const),
-  ),
-);
+function getEvmMethodMap(): ReadonlyMap<string, EvmRequestCategory> {
+  return (evmMethodMap ??= new Map(
+    Object.entries(EVM_CATEGORY_METHODS).flatMap(([category, methods]) =>
+      methods.map((method) => [method, category as EvmRequestCategory] as const),
+    ),
+  ));
+}
 
-const TRON_METHOD_TO_CATEGORY: ReadonlyMap<string, TronRequestCategory> = new Map(
-  Object.entries(TRON_CATEGORY_METHODS).flatMap(([category, methods]) =>
-    methods.map((method) => [method, category as TronRequestCategory] as const),
-  ),
-);
+function getSolanaMethodMap(): ReadonlyMap<string, SolanaRequestCategory> {
+  return (solanaMethodMap ??= new Map(
+    Object.entries(SOLANA_CATEGORY_METHODS).flatMap(([category, methods]) =>
+      methods.map((method) => [method, category as SolanaRequestCategory] as const),
+    ),
+  ));
+}
 
-/** Classify an EVM, Solana, or Tron RPC method into its {@link RequestCategory}, or undefined if unknown. */
-export function categorizeRpcMethod(method: string, protocol: "evm" | "solana" | "tron"): RequestCategory | undefined {
-  if (protocol === "solana") return SOLANA_METHOD_TO_CATEGORY.get(method);
-  if (protocol === "tron") {
-    const normalized = method.startsWith("/") ? method.slice(1).toLowerCase() : method.toLowerCase();
-    const native = TRON_METHOD_TO_CATEGORY.get(normalized);
-    if (native) return native;
-  }
-  const direct = EVM_METHOD_TO_CATEGORY.get(method);
+function getTronMethodMap(): ReadonlyMap<string, TronRequestCategory> {
+  return (tronMethodMap ??= new Map(
+    Object.entries(TRON_CATEGORY_METHODS).flatMap(([category, methods]) =>
+      methods.map((method) => [method, category as TronRequestCategory] as const),
+    ),
+  ));
+}
+
+function categorizeEvmMethod(method: string): RequestCategory | undefined {
+  const direct = getEvmMethodMap().get(method);
   if (direct) return direct;
   if (method.startsWith("debug_")) return "debug";
   if (method.startsWith("trace_")) return "trace";
   return undefined;
+}
+
+function categorizeSolanaMethod(method: string): RequestCategory | undefined {
+  return getSolanaMethodMap().get(method);
+}
+
+function categorizeTronMethod(method: string): RequestCategory | undefined {
+  const normalized = method.startsWith("/") ? method.slice(1).toLowerCase() : method.toLowerCase();
+  return getTronMethodMap().get(normalized) ?? categorizeEvmMethod(method);
+}
+
+/** Classify an EVM, Solana, or Tron RPC method into its {@link RequestCategory}, or undefined if unknown. */
+export function categorizeRpcMethod(method: string, protocol: "evm" | "solana" | "tron"): RequestCategory | undefined {
+  if (protocol === "solana") return categorizeSolanaMethod(method);
+  if (protocol === "tron") return categorizeTronMethod(method);
+  return categorizeEvmMethod(method);
 }
 
 /** Validate a {@link RequestScope} upfront so typos fail at configuration time. */
@@ -311,14 +335,9 @@ export function validateRequestScope(scope: RequestScope | undefined, label = "s
   }
 }
 
-/**
- * Compile a {@link RequestScope} into a fast predicate.
- * When `identityMethod` is provided (e.g. `eth_chainId` / `getGenesisHash`), it stays permitted under
- * allowlists unless explicitly blocked in `denyMethods`, so chain identity checks continue working.
- */
-export function compileRequestScope(
+function compileWithCategorizer(
   scope: RequestScope | undefined,
-  protocol: "evm" | "solana" | "tron",
+  categorize: (method: string) => RequestCategory | undefined,
   identityMethod?: string,
 ): ((method: string) => boolean) | undefined {
   if (scope === undefined) return undefined;
@@ -333,10 +352,49 @@ export function compileRequestScope(
   return (method: string): boolean => {
     if (denyMethods?.has(method)) return false;
     if (identityMethod !== undefined && method === identityMethod) return true;
-    const category = categorizeRpcMethod(method, protocol);
+    const category = categorize(method);
     if (category !== undefined && denyCategories?.has(category)) return false;
     if (!allowlistMode) return true;
     if (allowMethods?.has(method)) return true;
     return category !== undefined && allowCategories?.has(category) === true;
   };
+}
+
+/** Tree-shakeable EVM-only scope compiler. */
+export function compileEvmRequestScope(
+  scope: RequestScope | undefined,
+  identityMethod?: string,
+): ((method: string) => boolean) | undefined {
+  return compileWithCategorizer(scope, categorizeEvmMethod, identityMethod);
+}
+
+/** Tree-shakeable Solana-only scope compiler. */
+export function compileSolanaRequestScope(
+  scope: RequestScope | undefined,
+  identityMethod?: string,
+): ((method: string) => boolean) | undefined {
+  return compileWithCategorizer(scope, categorizeSolanaMethod, identityMethod);
+}
+
+/** Tree-shakeable Tron-only scope compiler. */
+export function compileTronRequestScope(
+  scope: RequestScope | undefined,
+  identityMethod?: string,
+): ((method: string) => boolean) | undefined {
+  return compileWithCategorizer(scope, categorizeTronMethod, identityMethod);
+}
+
+/**
+ * Compile a {@link RequestScope} into a fast predicate.
+ * When `identityMethod` is provided (e.g. `eth_chainId` / `getGenesisHash`), it stays permitted under
+ * allowlists unless explicitly blocked in `denyMethods`, so chain identity checks continue working.
+ */
+export function compileRequestScope(
+  scope: RequestScope | undefined,
+  protocol: "evm" | "solana" | "tron",
+  identityMethod?: string,
+): ((method: string) => boolean) | undefined {
+  if (protocol === "solana") return compileSolanaRequestScope(scope, identityMethod);
+  if (protocol === "tron") return compileTronRequestScope(scope, identityMethod);
+  return compileEvmRequestScope(scope, identityMethod);
 }

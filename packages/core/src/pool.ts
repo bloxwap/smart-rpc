@@ -56,7 +56,7 @@ import {
   shouldFailover,
 } from "./evm-methods.js";
 import { assertTimerMs, Operation } from "./operation.js";
-import { isHeadSensitiveRead, LatestPin, resolvePin } from "./pin.js";
+import type { LatestPin, PinLatestOptions, PinSource } from "./pin.js";
 import {
   inferEndpointTransport,
   validateEndpointTier,
@@ -143,7 +143,7 @@ interface ResolvedHedge {
   multiplier: number;
 }
 
-const NO_BAR: ReadonlySet<string> = new Set();
+const NO_BAR: ReadonlySet<string> = /* @__PURE__ */ new Set();
 const noProgress = (): void => undefined;
 
 /** How long an endpoint that refused a request shape is not sent that shape first again. */
@@ -185,8 +185,17 @@ function spanClass(fromBlock: unknown, toBlock: unknown): string {
   return `~${Math.ceil(Math.log2(span + 1))}`;
 }
 
-/** Build a pool. Registration with {@link createSmartRpc} is separate and explicit. */
-export function createPool(options: PoolOptions): RpcPool {
+/** Optional latest-block pinning hooks injected by {@link createPool}. */
+export interface PoolPinSupport {
+  createPin(value: boolean | PinLatestOptions, source: PinSource, probeMethod: string): LatestPin;
+  isHeadSensitiveRead(method: string, params: unknown): boolean;
+}
+
+/**
+ * Build a pool without eagerly coupling `LatestPin`.
+ * Callers omitting `pinSupport` must supply `policy.isHeadSensitive` and set `policy.pin: false`.
+ */
+export function createCorePool(options: PoolOptions, pinSupport?: PoolPinSupport): RpcPool {
   const rawNow = options.now ?? ((): number => Date.now());
   const now = monotonicClock(rawNow);
   const sharing = options.sharing;
@@ -200,7 +209,7 @@ export function createPool(options: PoolOptions): RpcPool {
     try {
       const lease = sharing.scope.acquire(key, budgetKey, now, options.now, fingerprint, (budgets) => {
         built = true;
-        return buildPool(options, budgets, budgetKey, sharedBudgetBase, now);
+        return buildPool(options, budgets, budgetKey, sharedBudgetBase, now, pinSupport);
       });
       if (!built) for (const endpoint of options.endpoints) endpoint.close?.();
       return lease;
@@ -209,7 +218,7 @@ export function createPool(options: PoolOptions): RpcPool {
       throw error;
     }
   }
-  return buildPool(options, new Budgets(now), "", "", now);
+  return buildPool(options, new Budgets(now), "", "", now, pinSupport);
 }
 
 function buildPool(
@@ -218,6 +227,7 @@ function buildPool(
   budgetNamespace: string,
   sharedBudgetNamespace: string,
   now: () => number,
+  pinSupport: PoolPinSupport | undefined,
 ): RpcPool {
   const policy = options.policy;
   const random = options.random ?? Math.random;
@@ -358,13 +368,21 @@ function buildPool(
   const spare = (id: string, method?: string): boolean => budgets.has(id, method, 1);
   const operations = new WeakMap<AbortSignal, Operation>();
   const stateful = policy.statefulMethods;
+  const statefulAll: ReadonlySet<string> | undefined = stateful
+    ? new Set([...stateful.create, ...stateful.use, ...stateful.release])
+    : undefined;
+  const statefulUseOrRelease: ReadonlySet<string> | undefined = stateful
+    ? new Set([...stateful.use, ...stateful.release])
+    : undefined;
+  const statefulRelease: ReadonlySet<string> | undefined = stateful
+    ? new Set(stateful.release)
+    : undefined;
   const handles = new Map<string, { endpoint: string; upstream: unknown }>();
   let handleSequence = 0n;
   const learnedUnsupported = new Map<string, Set<string>>();
   const supports = (endpoint: BuiltEndpoint, method: string): boolean =>
     endpoint.supports(method) && !learnedUnsupported.get(endpoint.id)?.has(method);
-  const isStateful = (method: string): boolean =>
-    stateful !== undefined && [...stateful.create, ...stateful.use, ...stateful.release].includes(method);
+  const isStateful = (method: string): boolean => statefulAll !== undefined && statefulAll.has(method);
   const scoreConfig = resolveScoreConfig(options.score);
   if (policy.maxUnitsPerSecond !== undefined) {
     assertNonNegative(policy.maxUnitsPerSecond, "smart-rpc policy.maxUnitsPerSecond");
@@ -373,7 +391,7 @@ function buildPool(
   const benignMiss = policy.isBenignMiss ?? isBlockNotHeldError;
   const rateLimited = policy.isRateLimited ?? isRateLimitError;
   const restricted = policy.isRestriction ?? isProviderRestriction;
-  const headSensitive = policy.isHeadSensitive ?? isHeadSensitiveRead;
+  const headSensitive = policy.isHeadSensitive ?? pinSupport!.isHeadSensitiveRead;
   const alreadyKnown = policy.isAlreadyKnown ?? isAlreadyKnownError;
   /**
    * Request shapes an endpoint's policy refused recently, by endpoint and shape, with when the memory ends. Such an
@@ -402,6 +420,7 @@ function buildPool(
     if (restrictions.size > RESTRICTION_ENTRIES) restrictions.delete(restrictions.keys().next().value as string);
   };
   const listeners = new Set<(event: RpcEvent) => void>();
+  let hasListeners = options.onEvent !== undefined;
   const emit = (event: RpcEvent): void => {
     try {
       options.onEvent?.(event);
@@ -484,10 +503,9 @@ function buildPool(
   });
   const servable = (id: string, method: string): boolean =>
     gates.get(id)?.verified === true && !quarantined(id) && !breaker.isOpen(id) && byId.get(id)?.supports(method) === true && !learnedUnsupported.get(id)?.has(method);
-  const pinConfig = resolvePin(policy.pin ?? false, false);
-  const pin = headLag.enabled
-    ? new LatestPin(
-        pinConfig,
+  const pin = headLag.enabled && pinSupport
+    ? pinSupport.createPin(
+        policy.pin ?? false,
         {
           heads: (maxAgeMs: number) => board.heads(maxAgeMs),
           maxLag: headLag.pinMaxLag,
@@ -798,29 +816,38 @@ function buildPool(
     const end = board.begin(endpoint.id, timeout + INFLIGHT_GRACE_MS);
     emit({ type: "request", endpoint: endpoint.url, method });
     const started = now();
-    const requestPromise = Promise.resolve().then(() =>
-      target.call({ method, params }, { signal: controller.signal }),
-    );
     let stopWatching = noProgress;
-    const abortPromise = new Promise<never>((_resolve, reject) => {
-      const fail = (): void => reject(abortError(controller.signal));
+    const promise = new Promise<
+      | { readonly kind: "result"; readonly result: unknown }
+      | { readonly kind: "error"; readonly error: unknown }
+      | { readonly kind: "abort"; readonly error: unknown }
+    >((resolve) => {
+      let settled = false;
+      const finish = (
+        value:
+          | { readonly kind: "result"; readonly result: unknown }
+          | { readonly kind: "error"; readonly error: unknown }
+          | { readonly kind: "abort"; readonly error: unknown },
+      ): void => {
+        if (settled) return;
+        settled = true;
+        stopWatching();
+        resolve(value);
+      };
+      const fail = (): void => finish({ kind: "abort", error: abortError(controller.signal) });
       if (controller.signal.aborted) {
         fail();
-        return;
+      } else {
+        controller.signal.addEventListener("abort", fail, { once: true });
+        stopWatching = () => controller.signal.removeEventListener("abort", fail);
       }
-      controller.signal.addEventListener("abort", fail, { once: true });
-      stopWatching = () => controller.signal.removeEventListener("abort", fail);
-    });
-    const promise = Promise.race([
-      requestPromise.then(
-        (result) => ({ kind: "result" as const, result }),
-        (error: unknown) => ({ kind: "error" as const, error }),
-      ),
-      abortPromise.then(
-        /* v8 ignore next -- @preserve the abort promise only rejects */ () => ({ kind: "abort" as const, error: undefined }),
-        (error: unknown) => ({ kind: "abort" as const, error }),
-      ),
-    ])
+      Promise.resolve()
+        .then(() => target.call({ method, params }, { signal: controller.signal }))
+        .then(
+          (result) => finish({ kind: "result", result }),
+          (error: unknown) => finish({ kind: "error", error }),
+        );
+    })
       .then((outcome) => {
         const latencyMs = Math.max(0, now() - started);
         if (outcome.kind === "result") {
@@ -903,15 +930,19 @@ function buildPool(
   const avoidAsLead = (method: string, params: unknown, exclude: ReadonlySet<string>): ReadonlySet<string> => {
     let head: boolean | undefined;
     const refused = restrictedFor(method, params);
-    const avoid = new Set<string>();
+    let avoid: Set<string> | undefined;
     let alternative = false;
-    for (const endpoint of built) {
+    for (let i = 0; i < built.length; i += 1) {
+      const endpoint = built[i]!;
       if (exclude.has(endpoint.id)) continue;
       const lagging = headLag.enabled && board.lagging(endpoint.id) && (head ??= headSensitive(method, params));
-      if (lagging || refused.has(endpoint.id)) avoid.add(endpoint.id);
-      else if (!alternative && servable(endpoint.id, method) && budgets.has(endpoint.id, method)) alternative = true;
+      if (lagging || refused.has(endpoint.id)) {
+        (avoid ??= new Set()).add(endpoint.id);
+      } else if (!alternative && servable(endpoint.id, method) && budgets.has(endpoint.id, method)) {
+        alternative = true;
+      }
     }
-    return alternative ? avoid : NO_BAR;
+    return avoid && alternative ? avoid : NO_BAR;
   };
 
   const barredFrom = (holders: ReadonlySet<string> | undefined): ReadonlySet<string> =>
@@ -1369,9 +1400,11 @@ function buildPool(
 
   const newestHead = (method: string): { block: number; ageMs: number } | undefined => {
     let best: { block: number; ageMs: number } | undefined;
-    for (const reading of board.heads(Number.POSITIVE_INFINITY)) {
-      if (!reading.trusted || !servable(reading.id, method)) continue;
-      if (!best || reading.head > best.block) best = { block: reading.head, ageMs: reading.ageMs };
+    if (headLag.enabled) {
+      for (const reading of board.heads(Number.POSITIVE_INFINITY)) {
+        if (!reading.trusted || !servable(reading.id, method)) continue;
+        if (!best || reading.head > best.block) best = { block: reading.head, ageMs: reading.ageMs };
+      }
     }
     if (externalHead !== undefined) {
       const ageMs = Math.max(0, now() - externalHead.at);
@@ -1415,51 +1448,19 @@ function buildPool(
     return held;
   };
 
-  const execute = async (request: RpcRequest, batchOperation?: Operation): Promise<unknown> => {
-    if (closed) throw new TransportClosedError();
-    if (request.chainId !== undefined && !policy.chainIds.includes(request.chainId)) {
-      throw new UnknownChainError(request.chainId);
-    }
-    const callPriority = request.priority === undefined
-      ? board.priority()
-      : validatePriority(request.priority, "smart-rpc request.priority");
-    touch();
-    cache?.touch();
-    const warming = warm.touch();
-    if (warming) await warming;
-    const method = request.method;
-    const idempotent = !isStateful(method) && policy.isSafeMethod(method);
-    const rebroadcast = policy.isRebroadcastMethod?.(method) ?? false;
-    let params = request.params;
-    let owner: { endpoint: string; upstream: unknown } | undefined;
-    let handle: string | undefined;
-    if (stateful && [...stateful.use, ...stateful.release].includes(method)) {
-      handle = Array.isArray(params) && typeof params[0] === "string" ? params[0] : undefined;
-      owner = handle === undefined ? undefined : handles.get(handle);
-      if (!owner || !Array.isArray(params)) throw new Error("Unknown or expired RPC stateful handle.");
-      params = [owner.upstream, ...params.slice(1)];
-    }
-    const signal = request.signal;
-    if (signal?.aborted) throw abortError(signal);
-    if (method === "eth_blockNumber" && method === policy.probeMethod && idempotent && (pin?.answersBlockNumber || cache || externalHead !== undefined)) {
-      const pinned = pin?.blockNumber();
-      if (pinned !== undefined) return pinned;
-      const local = cache?.blockNumber() ?? (
-        externalHead !== undefined && Math.max(0, now() - externalHead.at) <= cacheConfig.maxAgeMs
-          ? toHexQuantity(externalHead.block)
-          : undefined
-      );
-      if (local !== undefined) return pin?.answersBlockNumber ? pin.observe(local) : local;
-      const upstream = await sendShared(method, params, signal, idempotent, rebroadcast, NO_BAR, batchOperation, false, callPriority);
-      return pin?.answersBlockNumber ? pin.observe(upstream) : upstream;
-    }
-    const cached = cache?.lookup(method, params, idempotent, newestHead);
-    if (cached?.hit) {
-      emit({ type: "cache", method, outcome: "hit", stale: cached.stale });
-      return cached.result;
-    }
-    if (cached && !cached.hit) emit({ type: "cache", method, outcome: "miss", stale: null });
-    if (cached && !cached.hit && cached.fetch) {
+  const executeMiss = async (
+    method: string,
+    params: unknown,
+    signal: AbortSignal | undefined,
+    idempotent: boolean,
+    rebroadcast: boolean,
+    callPriority: RpcPriority,
+    owner: { endpoint: string; upstream: unknown } | undefined,
+    handle: string | undefined,
+    cached: Exclude<ReturnType<ReadCache["lookup"]>, { hit: true }>,
+    batchOperation: Operation | undefined,
+  ): Promise<unknown> => {
+    if (cached && cached.fetch) {
       const fetch = cached.fetch;
       try {
         const read = await routeCacheRead(
@@ -1487,21 +1488,96 @@ function buildPool(
         // Only a latest-derived miss has a distinct, unchanged original query to use as its fallback.
       }
     }
-    const pinned = cached && !cached.hit && cached.fetch
+    const pinned = cached && cached.fetch
       ? { params, holders: undefined, block: undefined }
       : (pin?.pin(method, params, idempotent) ?? { params, holders: undefined, block: undefined });
-    const barred = new Set(barredFrom(pinned.holders));
-    for (const endpoint of built) {
-      if ((owner && owner.endpoint !== endpoint.id) || !endpoint.supportsRequest({ method, params: pinned.params })) barred.add(endpoint.id);
+    const holders = pinned.holders;
+    const requestView = { method, params: pinned.params };
+    let barred: Set<string> | undefined;
+    let capable = false;
+    for (let i = 0; i < built.length; i += 1) {
+      const endpoint = built[i]!;
+      if (
+        (holders !== undefined && !holders.has(endpoint.id)) ||
+        (owner && owner.endpoint !== endpoint.id) ||
+        !endpoint.supportsRequest(requestView)
+      ) {
+        (barred ??= new Set()).add(endpoint.id);
+      } else if (!capable && supports(endpoint, method)) {
+        capable = true;
+      }
     }
-    if (!built.some((endpoint) => !barred.has(endpoint.id) && supports(endpoint, method))) throw new EndpointCapabilityError(method);
-    const result = await sendShared(method, pinned.params, signal, idempotent, rebroadcast, barred, batchOperation, false, callPriority);
-    if (handle && stateful?.release.includes(method) && result === true) handles.delete(handle);
-    if (!cached || cached.hit) {
+    if (!capable) throw new EndpointCapabilityError(method);
+    const result = await sendShared(method, pinned.params, signal, idempotent, rebroadcast, barred ?? NO_BAR, batchOperation, false, callPriority);
+    if (handle && statefulRelease !== undefined && statefulRelease.has(method) && result === true) handles.delete(handle);
+    if (!cached) {
       return method === policy.probeMethod && pin?.answersBlockNumber ? pin.observe(result) : result;
     }
     cached.fill(result, pinned.block);
     return method === policy.probeMethod && pin?.answersBlockNumber ? pin.observe(result) : result;
+  };
+
+  const executeReady = (
+    request: RpcRequest,
+    callPriority: RpcPriority,
+    batchOperation?: Operation,
+  ): Promise<unknown> => {
+    try {
+      const method = request.method;
+      const idempotent = !isStateful(method) && policy.isSafeMethod(method);
+      const rebroadcast = policy.isRebroadcastMethod?.(method) ?? false;
+      let params = request.params;
+      let owner: { endpoint: string; upstream: unknown } | undefined;
+      let handle: string | undefined;
+      if (statefulUseOrRelease !== undefined && statefulUseOrRelease.has(method)) {
+        handle = Array.isArray(params) && typeof params[0] === "string" ? params[0] : undefined;
+        owner = handle === undefined ? undefined : handles.get(handle);
+        if (!owner || !Array.isArray(params)) throw new Error("Unknown or expired RPC stateful handle.");
+        params = [owner.upstream, ...params.slice(1)];
+      }
+      const signal = request.signal;
+      if (signal?.aborted) throw abortError(signal);
+      if (method === "eth_blockNumber" && method === policy.probeMethod && idempotent && (pin?.answersBlockNumber || cache || externalHead !== undefined)) {
+        const pinned = pin?.blockNumber();
+        if (pinned !== undefined) return Promise.resolve(pinned);
+        const local = cache?.blockNumber() ?? (
+          externalHead !== undefined && Math.max(0, now() - externalHead.at) <= cacheConfig.maxAgeMs
+            ? toHexQuantity(externalHead.block)
+            : undefined
+        );
+        if (local !== undefined) return Promise.resolve(pin?.answersBlockNumber ? pin.observe(local) : local);
+        const upstream = sendShared(method, params, signal, idempotent, rebroadcast, NO_BAR, batchOperation, false, callPriority);
+        return pin?.answersBlockNumber ? upstream.then((value) => pin.observe(value)) : upstream;
+      }
+      const cached = cache?.lookup(method, params, idempotent, newestHead);
+      if (cached?.hit) {
+        if (hasListeners) emit({ type: "cache", method, outcome: "hit", stale: cached.stale });
+        return Promise.resolve(cached.result);
+      }
+      if (cached && hasListeners) emit({ type: "cache", method, outcome: "miss", stale: null });
+      return executeMiss(method, params, signal, idempotent, rebroadcast, callPriority, owner, handle, cached, batchOperation);
+    } catch (error: unknown) {
+      return Promise.reject(error);
+    }
+  };
+
+  const execute = (request: RpcRequest, batchOperation?: Operation): Promise<unknown> => {
+    try {
+      if (closed) throw new TransportClosedError();
+      if (request.chainId !== undefined && !policy.chainIds.includes(request.chainId)) {
+        throw new UnknownChainError(request.chainId);
+      }
+      const callPriority = request.priority === undefined
+        ? board.priority()
+        : validatePriority(request.priority, "smart-rpc request.priority");
+      touch();
+      cache?.touch();
+      const warming = warm.touch();
+      if (warming) return warming.then(() => executeReady(request, callPriority, batchOperation));
+      return executeReady(request, callPriority, batchOperation);
+    } catch (error: unknown) {
+      return Promise.reject(error);
+    }
   };
 
   const pool: RpcPool = {
@@ -1509,8 +1585,10 @@ function buildPool(
     endpoints: built.map((endpoint) => ({ id: endpoint.id, url: endpoint.url, weight: endpoint.weight })),
     onEvent(listener: (event: RpcEvent) => void): () => void {
       listeners.add(listener);
+      hasListeners = true;
       return () => {
         listeners.delete(listener);
+        hasListeners = options.onEvent !== undefined || listeners.size > 0;
       };
     },
     snapshot: (method = policy.probeMethod, priority?: RpcPriority): readonly EndpointSnapshot[] =>

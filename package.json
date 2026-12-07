@@ -17,6 +17,7 @@
     "docs:build": "pnpm --filter @bloxwap/smart-rpc-docs build",
     "check:rpcs": "node scripts/check-rpcs.mjs",
     "benchmark:core": "pnpm --filter @smart-rpc/core benchmark",
+    "bench": "node scripts/bench.mjs",
     "rank:hyperevm": "pnpm --filter @smart-rpc/hyperevm rank",
     "changeset": "changeset",
     "benchmark:rpcs": "node scripts/benchmark-rpcs.mjs"

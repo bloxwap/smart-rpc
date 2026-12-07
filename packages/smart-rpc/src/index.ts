@@ -2,77 +2,89 @@
  * Package root. Re-exports the core only.
  * Chain transports are subpaths (`@bloxwap/smart-rpc/ethereum`, `/hyperevm`, `/solana`).
  * This file must not import a transport, so a bundler includes a chain only when the app imports that subpath.
+ *
+ * Imports each core module directly so tsup/esbuild splits root-only modules (`providers`, `router`, `share`)
+ * cleanly away from the shared pool runtime imported by chain transports.
  */
+export type { BudgetConfig, BudgetOptions } from "@smart-rpc/core/budget";
 export {
-  AllEndpointsFailedError,
-  BUILTIN_PROVIDERS,
-  BudgetExhaustedError,
-  ChainMismatchError,
   DEFAULT_CACHE_HOT_MIN_READS,
   DEFAULT_CACHE_MAX_REFRESHES_PER_TICK,
-  DEFAULT_IDENTITY_REFRESH_MS,
-  DEFAULT_KEYED_WEIGHT,
-  DEFAULT_KEYED_WEIGHTING,
-  DEFAULT_PRIORITY_MULTIPLIERS,
-  EVM_CATEGORY_METHODS,
+  type CacheOptions,
+  type CacheStats,
+} from "@smart-rpc/core/cache";
+export { createPool } from "@smart-rpc/core/create-pool";
+export {
+  AllEndpointsFailedError,
+  BudgetExhaustedError,
+  ChainMismatchError,
   EndpointCapabilityError,
   OperationBudgetExceededError,
-  SOLANA_CATEGORY_METHODS,
-  TRON_CATEGORY_METHODS,
   TimeoutError,
   TransportClosedError,
   UnknownChainError,
-  categorizeRpcMethod,
-  compileRequestScope,
-  createPool,
-  createPoolScope,
-  createProviders,
-  createSmartRpc,
-  defaultScoreConfig,
+} from "@smart-rpc/core/errors";
+export type { EndpointSnapshot, RpcEvent } from "@smart-rpc/core/events";
+export { DEFAULT_IDENTITY_REFRESH_MS } from "@smart-rpc/core/pool";
+export {
+  DEFAULT_PRIORITY_MULTIPLIERS,
   inferEndpointTransport,
-  localStoragePersistence,
   priorityMultiplier,
   resolvePriorityMultipliers,
   validateEndpointTier,
   validateEndpointTransport,
   validatePriority,
-  type BudgetConfig,
-  type BudgetOptions,
-  type CacheOptions,
-  type CacheStats,
-  type ChainPolicy,
-  type CustomProviderEndpoint,
-  type EndpointSnapshot,
   type EndpointTier,
   type EndpointTransport,
-  type EvmRequestCategory,
-  type ObservedHead,
-  type PoolMode,
-  type PoolOptions,
-  type PoolShareScope,
-  type PoolSharingOptions,
   type PriorityMultipliers,
   type PriorityWeightMultipliers,
+  type ResolvedPriorityMultipliers,
+  type RpcPriority,
+} from "@smart-rpc/core/priority";
+export {
+  BUILTIN_PROVIDERS,
+  DEFAULT_KEYED_WEIGHT,
+  DEFAULT_KEYED_WEIGHTING,
+  createProviders,
+  type CustomProviderEndpoint,
   type ProviderDefinition,
   type ProviderEndpoint,
   type ProviderEndpointCapabilities,
   type ProviderKeyConfig,
   type ProviderKeyInput,
   type ProvidersOptions,
+  type RpcProviders,
+} from "@smart-rpc/core/providers";
+export { createSmartRpc, type SmartRpc } from "@smart-rpc/core/router";
+export {
+  EVM_CATEGORY_METHODS,
+  SOLANA_CATEGORY_METHODS,
+  TRON_CATEGORY_METHODS,
+  categorizeRpcMethod,
+  compileRequestScope,
+  type EvmRequestCategory,
   type RequestCategory,
   type RequestScope,
-  type ResolvedPriorityMultipliers,
-  type RpcProviders,
-  type ScoreBook,
   type SolanaRequestCategory,
   type TronRequestCategory,
+} from "@smart-rpc/core/scope";
+export { defaultScoreConfig } from "@smart-rpc/core/score";
+export { createPoolScope } from "@smart-rpc/core/share";
+export type {
+  ChainPolicy,
+  ObservedHead,
+  PoolMode,
+  PoolOptions,
+  PoolShareScope,
+  PoolSharingOptions,
+  RpcPool,
+  RpcRequest,
+  SmartRpcTransport,
+  WarmupOptions,
+} from "@smart-rpc/core/types";
+export {
+  localStoragePersistence,
+  type ScoreBook,
   type ScorePersistence,
   type ScoreSnapshot,
-  type RpcEvent,
-  type RpcPool,
-  type RpcPriority,
-  type RpcRequest,
-  type SmartRpc,
-  type SmartRpcTransport,
-  type WarmupOptions,
-} from "@smart-rpc/core";
+} from "@smart-rpc/core/warmstart";

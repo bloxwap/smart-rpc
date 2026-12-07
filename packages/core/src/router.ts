@@ -56,9 +56,9 @@ export function createSmartRpc(options: { transports: readonly SmartRpcTransport
       currentPriority = next;
       for (const transport of transports) transport.setPriority?.(next);
     },
-    async request(request: RpcRequest & { chainId: string }): Promise<unknown> {
+    request(request: RpcRequest & { chainId: string }): Promise<unknown> {
       const transport = byChain.get(request.chainId);
-      if (!transport) throw new UnknownChainError(request.chainId);
+      if (!transport) return Promise.reject(new UnknownChainError(request.chainId));
       return transport.request(request);
     },
     async requestBatch(requests): Promise<PromiseSettledResult<unknown>[]> {

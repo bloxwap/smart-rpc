@@ -3,7 +3,6 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   DEFAULT_CACHE_HOT_MIN_READS,
   DEFAULT_CACHE_MAX_REFRESHES_PER_TICK,
-  evmCachePolicy,
   ReadCache,
   resolveCache,
   type CacheMiss,
@@ -13,6 +12,7 @@ import {
   type CacheReadOptions,
   type CacheSource,
 } from "../src/cache.js";
+import { evmCachePolicy } from "../src/evm-cache.js";
 import type { RpcEvent } from "../src/events.js";
 
 const TX = { to: "0x000000000000000000000000000000000000dead", data: "0x" };

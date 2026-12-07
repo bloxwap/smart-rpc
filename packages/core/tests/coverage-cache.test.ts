@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import {
-  evmCachePlan,
-  evmCachePolicy,
   ReadCache,
   resolveCache,
   type CacheLookupContext,
@@ -14,6 +12,7 @@ import {
   type CacheReadOptions,
   type CacheSource,
 } from "../src/cache.js";
+import { evmCachePlan, evmCachePolicy } from "../src/evm-cache.js";
 import type { RpcEvent } from "../src/events.js";
 
 const TX = { to: "0x000000000000000000000000000000000000dead", data: "0x" };
@@ -149,6 +148,12 @@ describe("canonical EVM plans for unusual params", () => {
     // The same shapes plan normally once the call object is serializable.
     expect(evmCachePlan("eth_call", [TX], timed)?.kind).toBe("timed");
     expect(evmCachePlan("eth_call", [TX, "0x5"])?.kind).toBe("number");
+    // Multi-prefix slots, state overrides after numbered blocks, and non-hex strings starting with "0".
+    expect(evmCachePlan("eth_getStorageAt", [ADDRESS, "0x0", "0x64"])?.kind).toBe("number");
+    expect(evmCachePlan("eth_getStorageAt", [unserializable(), "0x0", "latest"])).toBeUndefined();
+    expect(evmCachePlan("eth_call", [{ a: unserializable(), b: "0x1" }, "latest"])).toBeUndefined();
+    expect(evmCachePlan("eth_call", [TX, "0x64", { [ADDRESS]: { nonce: "01" } }])?.kind).toBe("number");
+    expect(evmCachePlan("eth_call", [TX, "0x64", unserializable()])).toBeUndefined();
   });
 
   test("the policy classifies exactly what it plans", () => {

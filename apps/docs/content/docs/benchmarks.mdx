@@ -7,6 +7,15 @@ The core benchmark measures independent worker-thread workloads for cache hits, 
 
 ## Run
 
+Run the complete offline suite (core worker-thread CPU benchmarks, end-to-end router/pool throughput, coalescer dedup, 5/20/50-endpoint scoreboard scaling, LogIndex ingestion/tail-merge/reorg/bisection, error classification, cold-start import latency, and esbuild raw/gzip/brotli bundle sizes):
+
+```sh
+pnpm build
+pnpm bench
+```
+
+Or run individual core worker-thread scenarios directly:
+
 ```sh
 pnpm install
 pnpm benchmark:core -- --scenario cache --threads 1,2,4,8 --iterations 1000000

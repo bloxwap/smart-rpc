@@ -6,27 +6,23 @@
  * @module
  */
 
+import type { BudgetConfig } from "@smart-rpc/core/budget";
+import { createPool } from "@smart-rpc/core/create-pool";
+import { evmCachePolicy } from "@smart-rpc/core/evm-cache";
 import {
-  blockNumberFromResult,
-  compileRequestScope,
-  createPool,
-  evmCachePolicy,
   isAlreadyKnownError,
   isBlockNotHeldError,
   isIdempotentMethod,
   isRebroadcastMethod,
   NON_IDEMPOTENT_METHODS,
-  parseQuantity,
   shouldFailover,
-  type BudgetConfig,
-  type EndpointTier,
-  type EndpointTransport,
-  type PinLatestOptions,
-  type PoolOptions,
-  type RequestScope,
-  type RpcPool,
-  type RpcProviders,
-} from "@smart-rpc/core";
+} from "@smart-rpc/core/evm-methods";
+import type { PinLatestOptions } from "@smart-rpc/core/pin";
+import type { EndpointTier, EndpointTransport } from "@smart-rpc/core/priority";
+import type { RpcProviders } from "@smart-rpc/core/providers";
+import { blockNumberFromResult, parseQuantity } from "@smart-rpc/core/quantity";
+import { compileEvmRequestScope, type RequestScope } from "@smart-rpc/core/scope";
+import type { PoolOptions, RpcPool } from "@smart-rpc/core/types";
 import { isHex, keccak256 } from "viem";
 
 import { connectViem, type ViemConnectionOptions } from "./viem.js";
@@ -179,12 +175,16 @@ export function ethereum(options: EthereumOptions = {}): RpcPool {
   const resolvedBlockTimeMs = blockTimeMs ?? (chainId === 1 ? ETHEREUM_BLOCK_TIME_MS : undefined);
   const readableFetch = readableErrorBodies(fetchFn);
   const identityMethod = options.verifyIdentity !== false ? "eth_chainId" : undefined;
-  const poolScope = compileRequestScope(scope, "evm", identityMethod);
+  const poolScope = compileEvmRequestScope(scope, identityMethod);
+  const nonIdempotentSet: ReadonlySet<string> = nonIdempotentMethods && nonIdempotentMethods.length > 0
+    ? new Set([...NON_IDEMPOTENT_METHODS, ...nonIdempotentMethods])
+    : DEFAULT_NON_IDEMPOTENT_SET;
+  const extraSafeSet: ReadonlySet<string> | undefined = safeMethods && safeMethods.length > 0
+    ? new Set(safeMethods.filter(acceptedSafeMethod))
+    : undefined;
   const isSafeMethod = (method: string): boolean =>
-    !WRITE_PREFIX.test(method) &&
-    !NON_IDEMPOTENT_METHODS.includes(method) &&
-    !(nonIdempotentMethods ?? []).includes(method) &&
-    (isIdempotentMethod(method) || ((safeMethods ?? []).includes(method) && acceptedSafeMethod(method)));
+    !nonIdempotentSet.has(method) &&
+    (isIdempotentMethod(method) || extraSafeSet?.has(method) === true);
   void _chainId;
   void _chainIds;
   void _endpoints;
@@ -208,7 +208,7 @@ export function ethereum(options: EthereumOptions = {}): RpcPool {
       });
       const unsupported = new Set(config.unsupportedMethods ?? []);
       const supported = config.supportedMethods ? new Set(config.supportedMethods) : undefined;
-      const endpointScope = compileRequestScope(config.scope, "evm", identityMethod);
+      const endpointScope = compileEvmRequestScope(config.scope, identityMethod);
       const allows = (method: string): boolean =>
         method !== "eth_subscribe" && method !== "eth_unsubscribe" &&
         !unsupported.has(method) && (!supported || supported.has(method)) &&
@@ -292,27 +292,30 @@ type FetchFn = NonNullable<EthereumOptions["fetchFn"]>;
  * JSON-RPC error with the provider's message and the original body as `data`, under the same status and headers.
  */
 function readableErrorBodies(fetchFn: FetchFn | undefined): FetchFn {
-  return async (input, init) => {
-    const response = await (fetchFn ?? globalThis.fetch)(input, init);
-    if (response.ok) return response;
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(await response.clone().text());
-    } catch {
-      return response;
-    }
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return response;
-    if ("error" in parsed || "result" in parsed || !("message" in parsed) || typeof parsed.message !== "string") {
-      return response;
-    }
-    const body = JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32000, message: parsed.message, data: parsed } });
-    // Keep Retry-After and the rest, but describe the new body: the old length and encoding no longer apply.
-    const headers = new Headers(response.headers);
-    headers.delete("content-length");
-    headers.delete("content-encoding");
-    headers.set("content-type", "application/json");
-    return new Response(body, { status: response.status, statusText: response.statusText, headers });
-  };
+  return (input, init) =>
+    (fetchFn ?? globalThis.fetch)(input, init).then((response) =>
+      response.ok ? response : rewriteErrorBody(response),
+    );
+}
+
+async function rewriteErrorBody(response: Response): Promise<Response> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(await response.clone().text());
+  } catch {
+    return response;
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return response;
+  if ("error" in parsed || "result" in parsed || !("message" in parsed) || typeof parsed.message !== "string") {
+    return response;
+  }
+  const body = JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32000, message: parsed.message, data: parsed } });
+  // Keep Retry-After and the rest, but describe the new body: the old length and encoding no longer apply.
+  const headers = new Headers(response.headers);
+  headers.delete("content-length");
+  headers.delete("content-encoding");
+  headers.set("content-type", "application/json");
+  return new Response(body, { status: response.status, statusText: response.statusText, headers });
 }
 
 function mergeProviderEndpoints(
@@ -423,8 +426,10 @@ function assertEthereumChainIds(chainId: number, chainIds: readonly string[], en
   }
 }
 
+const DEFAULT_NON_IDEMPOTENT_SET: ReadonlySet<string> = /* @__PURE__ */ new Set(NON_IDEMPOTENT_METHODS);
+
 function acceptedSafeMethod(method: string): boolean {
-  return !UNSAFE_EXTENSION.test(method) && !WRITE_PREFIX.test(method) && !NON_IDEMPOTENT_METHODS.includes(method);
+  return !UNSAFE_EXTENSION.test(method) && !WRITE_PREFIX.test(method) && !DEFAULT_NON_IDEMPOTENT_SET.has(method);
 }
 
 function credentialKey(

@@ -91,4 +91,25 @@ describe("scoreboard edges", () => {
       { id: "b", head: 120, ageMs: 0, trusted: true },
     ]);
   });
+
+  test("p2c prioritizes closed and funded tiers regardless of endpoint order", () => {
+    const endpoints = ["a", "b", "c", "d"].map((id, index) => ({
+      id,
+      url: `https://${id}.example`,
+      weight: 1,
+      index,
+      supports: (): boolean => true,
+    }));
+    const scoreboard = new Scoreboard(endpoints, {
+      perMethod: true,
+      headLag: false,
+      maxLag: 2,
+      staleMs: 30_000,
+      now: () => 0,
+      ejected: (id) => id === "a" || id === "d",
+      spent: (id) => id === "b",
+    });
+    // a (tier 2) -> b (tier 1) -> c (tier 0) -> d (tier 2, skipped via tier > bestTier)
+    expect(scoreboard.pick("eth_call", new Set(), "p2c", () => 0)?.id).toBe("c");
+  });
 });

@@ -37,14 +37,13 @@ export {
   DEFAULT_CACHE_MAX_REFRESHES_PER_TICK,
   DEFAULT_CACHE_MAX_STALE_BLOCKS,
   DEFAULT_CACHE_REFRESH_INTERVAL_MS,
-  evmCachePlan,
-  evmCachePolicy,
   ReadCache,
   resolveCache,
   type CacheConfig,
   type CacheHit,
   type CacheKind,
   type CacheLogFetch,
+  type CacheLogSupport,
   type CacheMiss,
   type CacheOptions,
   type CachePlan,
@@ -54,8 +53,8 @@ export {
   type CacheReadOptions,
   type CacheSource,
   type CacheStats,
-  type EvmCachePolicyOptions,
 } from "./cache.js";
+export { evmCachePlan, evmCachePolicy, type EvmCachePolicyOptions } from "./evm-cache.js";
 export {
   coalesceKey,
   Coalescer,
@@ -142,7 +141,8 @@ export {
   type PinSource,
   type PinTarget,
 } from "./pin.js";
-export { createPool, DEFAULT_IDENTITY_REFRESH_MS } from "./pool.js";
+export { createPool } from "./create-pool.js";
+export { createCorePool, DEFAULT_IDENTITY_REFRESH_MS, type PoolPinSupport } from "./pool.js";
 export {
   DEFAULT_PRIORITY_MULTIPLIERS,
   inferEndpointTransport,
@@ -186,7 +186,10 @@ export {
 export { createSmartRpc, type SmartRpc } from "./router.js";
 export {
   categorizeRpcMethod,
+  compileEvmRequestScope,
   compileRequestScope,
+  compileSolanaRequestScope,
+  compileTronRequestScope,
   EVM_CATEGORY_METHODS,
   SOLANA_CATEGORY_METHODS,
   TRON_CATEGORY_METHODS,

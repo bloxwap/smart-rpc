@@ -6,14 +6,10 @@
  * @module
  */
 
-import {
-  compileRequestScope,
-  createPool,
-  type PoolOptions,
-  type RequestScope,
-  type RpcPool,
-  type RpcProviders,
-} from "@smart-rpc/core";
+import { createCorePool } from "@smart-rpc/core/pool";
+import type { RpcProviders } from "@smart-rpc/core/providers";
+import { compileSolanaRequestScope, type RequestScope } from "@smart-rpc/core/scope";
+import type { PoolOptions, RpcPool } from "@smart-rpc/core/types";
 
 import { jsonRpcCaller, type FetchLike } from "./client.js";
 import {
@@ -93,13 +89,13 @@ export function solana(options: SolanaOptions = {}): RpcPool {
   void _endpoints;
   void _providers;
   const identityMethod = options.verifyIdentity !== false ? "getGenesisHash" : undefined;
-  const poolScope = compileRequestScope(scope, "solana", identityMethod);
-  return createPool({
+  const poolScope = compileSolanaRequestScope(scope, identityMethod);
+  return createCorePool({
     ...poolOptions,
     endpoints: endpoints.map((input) => {
       const config = typeof input === "string" ? { url: input } : input;
       const unsupported = new Set(config.unsupportedMethods ?? []);
-      const endpointScope = compileRequestScope(config.scope, "solana", identityMethod);
+      const endpointScope = compileSolanaRequestScope(config.scope, identityMethod);
       return {
         id: config.label,
         url: config.publicUrl ?? config.url,

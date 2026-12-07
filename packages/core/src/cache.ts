@@ -8,14 +8,13 @@
 
 import { coalesceKey } from "./coalesce.js";
 import type { RpcEvent } from "./events.js";
-import {
-  completeLogResult,
-  DEFAULT_LOG_INDEX_WINDOW,
+import type {
   LogIndex,
-  planLogQuery,
-  resolveLogRange,
-  type LogIndexFetch,
-  type RollingLogQueryPlan,
+  LogIndexFetch,
+  LogIndexOptions,
+  LogRange,
+  LogValue,
+  RollingLogQueryPlan,
 } from "./log-index.js";
 import { parseQuantity, toHexQuantity } from "./quantity.js";
 
@@ -47,7 +46,7 @@ export const DEFAULT_CACHE_MAX_ENTRIES = 1_000;
 export const DEFAULT_CACHE_MAX_BYTES = 8 * 1024 * 1024;
 
 /** Blocks retained by each rolling log filter index. */
-export const DEFAULT_CACHE_LOGS_WINDOW = DEFAULT_LOG_INDEX_WINDOW;
+export const DEFAULT_CACHE_LOGS_WINDOW = 1_000;
 
 export interface CacheOptions {
   /** Units a cached fresh answer may trail the newest known head. Default: 1. */
@@ -134,11 +133,20 @@ export interface CachePlan {
   immutable?: boolean | undefined;
 }
 
+/** Rolling log-index operations supplied by cache policies that produce `"logs"` plans. */
+export interface CacheLogSupport {
+  create(options: LogIndexOptions): LogIndex;
+  resolveRange(plan: RollingLogQueryPlan, head: number | undefined): LogRange | undefined;
+  completeResult(result: unknown, from: number, to: number, copyResults: boolean): LogValue[] | undefined;
+}
+
 export interface CachePolicy {
   /** False when the method must never be cached. */
   classify(method: string, params: unknown): CacheKind | false;
   /** Canonical plans override the generic `classify` plus serialized-params fallback. */
   plan?: ((method: string, params: unknown) => CachePlan | undefined) | undefined;
+  /** Rolling log index factory and helpers, populated only by policies that emit `"logs"` plans. */
+  logIndex?: CacheLogSupport | undefined;
 }
 
 export function resolveCache(value: boolean | CacheOptions | undefined): CacheConfig {
@@ -256,8 +264,6 @@ interface HotKey {
   pending: boolean;
 }
 
-const HEX = /^0x[0-9a-f]*$/i;
-
 /** One pool's read cache. */
 export class ReadCache {
   readonly #config: CacheConfig;
@@ -267,9 +273,13 @@ export class ReadCache {
   /** A consecutive hit is already newest; avoid rebuilding the Map's insertion order. */
   #newestKey: string | undefined;
   readonly #hot = new Map<string, HotKey>();
+  #newestHotKey: string | undefined;
   readonly #reads = new Map<string, number>();
   readonly #plans = new WeakMap<object, Map<string, CachePlan | null>>();
-  readonly #logIndex: LogIndex;
+  readonly #logSupport: CacheLogSupport | undefined;
+  readonly #logIndex: LogIndex | undefined;
+  #lookupHeadRead = false;
+  #lookupHeadValue: CacheLookupContext["head"];
   #bytes = 0;
   #hits = 0;
   #misses = 0;
@@ -287,7 +297,8 @@ export class ReadCache {
     this.#config = config;
     this.#policy = policy;
     this.#source = source;
-    this.#logIndex = new LogIndex({
+    this.#logSupport = policy.logIndex;
+    this.#logIndex = policy.logIndex?.create({
       window: config.logsWindow,
       maxEntries: config.maxEntries,
       maxBytes: config.maxBytes,
@@ -301,19 +312,19 @@ export class ReadCache {
     this.#entries.clear();
     this.#reads.clear();
     this.#newestKey = undefined;
-    this.#logIndex.invalidate();
+    this.#logIndex?.invalidate();
     this.#bytes = 0;
     this.#servedHead = -1;
   }
 
   stats(): CacheStats {
-    const logs = this.#logIndex.stats();
+    const logs = this.#logIndex?.stats();
     return {
       hits: this.#hits,
       misses: this.#misses,
       refreshes: this.#refreshes,
-      entries: this.#entries.size + logs.entries,
-      bytes: this.#bytes + logs.bytes,
+      entries: this.#entries.size + (logs?.entries ?? 0),
+      bytes: this.#bytes + (logs?.bytes ?? 0),
       hotKeys: this.#hot.size,
     };
   }
@@ -336,28 +347,24 @@ export class ReadCache {
     if (!idempotent || this.#closed) return undefined;
     const plan = this.#plan(method, params);
     if (!plan) return undefined;
-    const supplied = typeof context === "object" ? context : undefined;
-    const now = this.#source?.now() ?? supplied?.now ?? Date.now();
-    // The pool supplies its head reader lazily. A miss retains the request-time
-    // observation for its fill, even when that observation is undefined.
-    let observedHead: CacheLookupContext["head"] | null = null;
-    const requestHead = (): CacheLookupContext["head"] => {
-      if (typeof context !== "function") return supplied?.head;
-      if (observedHead === null) observedHead = context(method);
-      return observedHead;
-    };
-    const lookupHead = (): CacheLookupContext["head"] => {
-      const headMethod = plan.kind === "logs" ? "eth_getLogs" : plan.method;
-      if (typeof context === "function" && headMethod === method) return requestHead();
-      return this.#source?.head(headMethod) ?? requestHead();
-    };
-    const log = plan.kind === "logs" ? this.#lookupLogs(plan, now, lookupHead()?.block) : undefined;
-    const hit = log?.hit
-      ? { result: log.result, stale: log.stale }
-      : plan.kind === "logs"
-        ? undefined
-        : this.#serve(plan, now, lookupHead);
+    const isReader = typeof context === "function";
+    const supplied = isReader ? undefined : context;
     const source = this.#source;
+    const now = source ? source.now() : (supplied?.now ?? Date.now());
+
+    this.#lookupHeadRead = false;
+    this.#lookupHeadValue = undefined;
+    let log: ReturnType<LogIndex["lookup"]>;
+    let hit: CacheHit | undefined;
+
+    if (plan.kind === "logs") {
+      const head = this.#resolveLookupHead(plan, method, context, supplied);
+      log = this.#lookupLogs(plan, now, head?.block);
+      if (log?.hit) hit = { hit: true, result: log.result, stale: log.stale };
+    } else {
+      hit = this.#serve(plan, method, now, context, supplied);
+    }
+
     if (source) {
       const hot =
         plan.kind === "latest" || plan.kind === "logs" || (plan.kind === "timed" && this.#refreshesTimed())
@@ -368,14 +375,17 @@ export class ReadCache {
         this.touch();
       }
     }
+
     if (hit) {
       this.#hits += 1;
-      // LogIndex already applies this cache's copyResults policy when selecting logs.
-      return { hit: true, result: log?.hit ? hit.result : this.#copy(hit.result), stale: hit.stale };
+      return hit;
     }
+
     this.#misses += 1;
     const generation = this.#generation;
-    const fillContext = typeof context === "function" && plan.kind !== "logs" ? { now, head: requestHead() } : supplied;
+    const fillContext = isReader && plan.kind !== "logs"
+      ? { now, head: this.#readRequestHead(method, context, supplied) }
+      : supplied;
     const miss: CacheMiss = {
       hit: false,
       fill: (result: unknown, block: number | undefined): void => {
@@ -393,12 +403,12 @@ export class ReadCache {
 
   /** Re-arm a tick timer a Worker runtime dropped with the invocation that set it. */
   touch(): void {
-    if (this.#hot.size === 0 || this.#closed) return;
-    /* v8 ignore next -- @preserve hot keys are only added when a source exists */
-    if (!this.#source) return;
-    if (!this.#warm && this.#source.head(this.#source.probeMethod) === undefined) return;
+    const source = this.#source;
+    const interval = this.#config.refreshInterval;
+    if (interval === false || this.#hot.size === 0 || this.#closed || !source) return;
+    if (!this.#warm && source.head(source.probeMethod) === undefined) return;
     if (this.#timer !== undefined && Date.now() < this.#dueAt) return;
-    this.#arm(this.#source);
+    this.#arm(source, interval);
   }
 
   /** A head moved. Refresh hot keys behind it once the current task yields. */
@@ -419,32 +429,59 @@ export class ReadCache {
     this.#timer = undefined;
   }
 
+  #readRequestHead(
+    method: string,
+    context: CacheLookupContext | CacheSource["head"] | undefined,
+    supplied: CacheLookupContext | undefined,
+  ): CacheLookupContext["head"] {
+    if (typeof context !== "function") return supplied?.head;
+    if (!this.#lookupHeadRead) {
+      this.#lookupHeadRead = true;
+      this.#lookupHeadValue = context(method);
+    }
+    return this.#lookupHeadValue;
+  }
+
+  #resolveLookupHead(
+    plan: CachePlan,
+    method: string,
+    context: CacheLookupContext | CacheSource["head"] | undefined,
+    supplied: CacheLookupContext | undefined,
+  ): CacheLookupContext["head"] {
+    const headMethod = plan.kind === "logs" ? "eth_getLogs" : plan.method;
+    if (typeof context === "function" && headMethod === method) {
+      return this.#readRequestHead(method, context, supplied);
+    }
+    return this.#source?.head(headMethod) ?? this.#readRequestHead(method, context, supplied);
+  }
+
+  #computePlan(method: string, params: unknown): CachePlan | undefined {
+    const planned = this.#policy.plan?.(method, params);
+    if (planned) return planned;
+    if (this.#policy.plan) return undefined;
+    const kind = this.#policy.classify(method, params);
+    if (kind === false) return undefined;
+    const key = coalesceKey(method, params);
+    return key === undefined
+      ? undefined
+      : { kind: kind === "immutable" ? "immutable" : "latest", method, key, params: copy(params) };
+  }
+
   #plan(method: string, params: unknown): CachePlan | undefined {
-    const compute = (): CachePlan | undefined => {
-      const planned = this.#policy.plan?.(method, params);
-      if (planned) return planned;
-      if (this.#policy.plan) return undefined;
-      const kind = this.#policy.classify(method, params);
-      if (kind === false) return undefined;
-      const key = coalesceKey(method, params);
-      return key === undefined
-        ? undefined
-        : { kind: kind === "immutable" ? "immutable" : "latest", method, key, params: copy(params) };
-    };
-    if (!this.#config.immutableParams || !Array.isArray(params)) return compute();
+    if (!this.#config.immutableParams || !Array.isArray(params)) return this.#computePlan(method, params);
     let methods = this.#plans.get(params);
     if (!methods) {
       methods = new Map();
       this.#plans.set(params, methods);
     }
     if (methods.has(method)) return methods.get(method) ?? undefined;
-    const plan = compute();
+    const plan = this.#computePlan(method, params);
     methods.set(method, plan ?? null);
     return plan;
   }
 
   #lookupLogs(plan: CachePlan, now: number, head: number | undefined) {
-    if (!plan.log) return undefined;
+    if (!plan.log || !this.#logIndex) return undefined;
     return this.#logIndex.lookup(plan.log, {
       head,
       now,
@@ -454,17 +491,18 @@ export class ReadCache {
   }
 
   #logFetch(plan: CachePlan, fetch: LogIndexFetch, now: number): CacheLogFetch {
+    const logPlan = plan.log!;
+    const logIndex = this.#logIndex!;
+    const logSupport = this.#logSupport!;
     return {
       params: fetch.params,
       originalParams: plan.params,
-      pinRequired: plan.log?.from === "latest" || plan.log?.to === "latest",
+      pinRequired: logPlan.from === "latest" || logPlan.to === "latest",
       complete: (result: unknown): unknown | undefined => {
         const stored = this.#storeLogFetch(plan, fetch, result, now);
-        /* v8 ignore next -- @preserve a fetch is only attached to a plan that has a log query */
-        if (!plan.log) return undefined;
         // A coalesced caller may have merged this range first. Serve its coverage instead of repeating the query.
-        const completed = this.#logIndex.lookup(plan.log, {
-          head: plan.log.to === "latest" ? fetch.to : undefined,
+        const completed = logIndex.lookup(logPlan, {
+          head: logPlan.to === "latest" ? fetch.to : undefined,
           now: this.#source?.now() ?? now,
           maxStaleBlocks: this.#config.maxStaleBlocks,
           maxAgeMs: this.#config.maxAgeMs,
@@ -472,9 +510,9 @@ export class ReadCache {
         if (completed?.hit) return completed.result;
         // Eviction or the rolling window may discard part of a successful full-query fetch. Return that response
         // directly instead of repeating the RPC. Partial tails and invalidated fills still require the fallback.
-        const range = resolveLogRange(plan.log, fetch.to);
+        const range = logSupport.resolveRange(logPlan, fetch.to);
         return stored && range?.from === fetch.from && range.to === fetch.to
-          ? completeLogResult(result, fetch.from, fetch.to, this.#config.copyResults)
+          ? logSupport.completeResult(result, fetch.from, fetch.to, this.#config.copyResults)
           : undefined;
       },
     };
@@ -505,7 +543,7 @@ export class ReadCache {
   }
 
   #accountLogs(): void {
-    const logs = this.#logIndex.stats();
+    const logs = this.#logIndex!.stats();
     while (
       this.#entries.size + logs.entries > this.#config.maxEntries ||
       this.#bytes + logs.bytes > this.#config.maxBytes
@@ -513,59 +551,70 @@ export class ReadCache {
       const oldest = this.#entries.keys().next().value;
       /* v8 ignore next -- @preserve the index trims itself to the same limits, so entries remain */
       if (oldest === undefined) break;
-      const entry = this.#entries.get(oldest);
+      const entry = this.#entries.get(oldest)!;
       this.#entries.delete(oldest);
-      /* v8 ignore else -- @preserve the key was just read from this map */
-      if (entry) this.#bytes -= entry.bytes;
+      this.#newestKey = undefined;
+      this.#bytes -= entry.bytes;
     }
   }
 
   #serve(
     plan: CachePlan,
+    method: string,
     now: number,
-    head: () => CacheLookupContext["head"],
-  ): { result: unknown; stale: number | null } | undefined {
+    context: CacheLookupContext | CacheSource["head"] | undefined,
+    supplied: CacheLookupContext | undefined,
+  ): CacheHit | undefined {
+    if (plan.kind === "latest") {
+      const entry = this.#value(plan.key, "latest");
+      if (!entry || now - entry.at > this.#config.maxAgeMs) return undefined;
+      return this.#freshHit(entry, plan, method, context, supplied);
+    }
     if (plan.kind === "timed") {
       if (this.#config.timedMaxAgeMs === 0) return undefined;
       const entry = this.#value(plan.key, "timed");
       if (!entry || now - entry.at > this.#config.timedMaxAgeMs) return undefined;
-      return { result: entry.result, stale: null };
+      return { hit: true, result: this.#copy(entry.result), stale: null };
     }
     if (plan.kind === "immutable") {
       const entry = this.#value(plan.key, "immutable");
-      return entry ? { result: entry.result, stale: 0 } : undefined;
+      return entry ? { hit: true, result: this.#copy(entry.result), stale: 0 } : undefined;
     }
-    if (plan.kind === "number") {
-      if (plan.block === undefined || plan.exact === undefined) return undefined;
-      const latest = this.#value(plan.key, "latest");
-      if (latest?.block === plan.block && latest.exact === true) {
-        return plan.immutable
-          ? { result: latest.result, stale: 0 }
-          : this.#fresh(latest, now, head());
-      }
-      const entry = this.#entries.get(plan.exact);
-      if (entry?.kind === "immutable") {
-        this.#value(plan.exact, "immutable");
-        return { result: entry.result, stale: 0 };
-      }
-      if (entry?.kind !== "number") return undefined;
-      this.#value(plan.exact, "number");
-      return this.#fresh(entry, now, head());
+    if (plan.block === undefined || plan.exact === undefined) return undefined;
+    const latest = this.#value(plan.key, "latest");
+    if (latest?.block === plan.block && latest.exact === true) {
+      if (plan.immutable) return { hit: true, result: this.#copy(latest.result), stale: 0 };
+      if (now - latest.at > this.#config.maxAgeMs) return undefined;
+      return this.#freshHit(latest, plan, method, context, supplied);
     }
-    const entry = this.#value(plan.key, "latest");
-    return entry ? this.#fresh(entry, now, head()) : undefined;
+    const entry = this.#entries.get(plan.exact);
+    if (entry?.kind === "immutable") {
+      this.#promote(plan.exact, entry);
+      return { hit: true, result: this.#copy(entry.result), stale: 0 };
+    }
+    if (entry?.kind !== "number") return undefined;
+    this.#promote(plan.exact, entry);
+    if (now - entry.at > this.#config.maxAgeMs) return undefined;
+    return this.#freshHit(entry, plan, method, context, supplied);
   }
 
-  #fresh(
+  #freshHit(
     entry: Stored,
-    now: number,
-    head: { block: number; ageMs: number } | undefined,
-  ): { result: unknown; stale: number | null } | undefined {
-    if (now - entry.at > this.#config.maxAgeMs) return undefined;
-    if (!head || entry.block === undefined) return { result: entry.result, stale: null };
+    plan: CachePlan,
+    method: string,
+    context: CacheLookupContext | CacheSource["head"] | undefined,
+    supplied: CacheLookupContext | undefined,
+  ): CacheHit | undefined {
+    if (entry.block === undefined) {
+      return { hit: true, result: this.#copy(entry.result), stale: null };
+    }
+    const head = this.#resolveLookupHead(plan, method, context, supplied);
+    if (!head) {
+      return { hit: true, result: this.#copy(entry.result), stale: null };
+    }
     const stale = head.block - entry.block;
     if (stale < 0 || stale > this.#config.maxStaleBlocks) return undefined;
-    return { result: entry.result, stale };
+    return { hit: true, result: this.#copy(entry.result), stale };
   }
 
   #fill(
@@ -641,10 +690,17 @@ export class ReadCache {
     if (this.#config.hotKeys === 0 || this.#config.maxEntries === 0 || this.#config.maxBytes === 0) return undefined;
     const existing = this.#hot.get(plan.key);
     if (existing) {
-      this.#hot.delete(plan.key);
       existing.lastReadAt = now;
-      existing.plan = plan;
-      this.#hot.set(plan.key, existing);
+      if (plan.kind === "logs") {
+        // Materialize params snapshot before storing so caller mutations cannot affect background refreshes.
+        void plan.params;
+        existing.plan = plan;
+      }
+      if (this.#newestHotKey !== plan.key) {
+        this.#hot.delete(plan.key);
+        this.#hot.set(plan.key, existing);
+        this.#newestHotKey = plan.key;
+      }
       return existing;
     }
     if (this.#config.hotMinReads > 1) {
@@ -659,35 +715,33 @@ export class ReadCache {
       }
       this.#reads.delete(plan.key);
     }
+    // Materialize normalized params snapshot once on hot-key enrollment.
+    void plan.params;
     const entry: HotKey = { plan, lastReadAt: now, refreshing: false, pending: false };
     this.#hot.set(plan.key, entry);
+    this.#newestHotKey = plan.key;
     if (this.#hot.size > this.#config.hotKeys) {
       this.#hot.delete(this.#hot.keys().next().value as string);
     }
     return entry;
   }
 
-  #arm(source: CacheSource): void {
-    if (this.#config.refreshInterval === false) return;
+  #arm(source: CacheSource, interval: number): void {
     if (this.#timer !== undefined) clearTimeout(this.#timer);
     this.#armedAt = source.now();
-    this.#dueAt = Date.now() + this.#config.refreshInterval;
+    this.#dueAt = Date.now() + interval;
     this.#timer = setTimeout(() => {
       this.#timer = undefined;
-      void this.#tick();
-    }, this.#config.refreshInterval);
+      void this.#tick(source, interval);
+    }, interval);
     unrefTimer(this.#timer);
   }
 
-  async #tick(): Promise<void> {
-    const source = this.#source;
-    const interval = this.#config.refreshInterval;
-    /* v8 ignore next -- @preserve the timer is only armed when a source and interval exist */
-    if (!source || interval === false) return;
+  async #tick(source: CacheSource, interval: number): Promise<void> {
     this.#expireHot(source.now());
     if (this.#hot.size === 0 || this.#closed) return;
     const armedAt = this.#armedAt;
-    this.#arm(source);
+    this.#arm(source, interval);
     if (!source.active()) return;
     this.#round(true);
     if (source.ready(source.probeMethod)) {
@@ -713,16 +767,16 @@ export class ReadCache {
         if (!pending || pending.hit) continue;
         started += 1;
         hot.refreshing = true;
-        void this.#readLog(hot.plan, pending.fetch).finally(() => {
+        void this.#readLog(source, hot.plan, pending.fetch).finally(() => {
           hot.refreshing = false;
         });
         continue;
       }
-      const params = this.#stale(hot.plan, tick);
+      const params = this.#stale(source, hot.plan, tick);
       if (params === undefined || !source.ready(hot.plan.method)) continue;
       started += 1;
       hot.refreshing = true;
-      void this.#read(hot.plan.method, params).finally(() => {
+      void this.#read(source, hot.plan, params).finally(() => {
         hot.refreshing = false;
       });
     }
@@ -730,14 +784,14 @@ export class ReadCache {
 
   #expireHot(now: number): void {
     for (const [key, hot] of this.#hot) {
-      if (now - hot.lastReadAt > this.#config.hotIdleMs) this.#hot.delete(key);
+      if (now - hot.lastReadAt > this.#config.hotIdleMs) {
+        this.#hot.delete(key);
+        this.#newestHotKey = undefined;
+      }
     }
   }
 
-  #stale(plan: CachePlan, tick: boolean): unknown {
-    const source = this.#source;
-    /* v8 ignore next -- @preserve the caller returns first when there is no source */
-    if (!source) return undefined;
+  #stale(source: CacheSource, plan: CachePlan, tick: boolean): unknown {
     const interval = this.#config.refreshInterval === false ? 0 : this.#config.refreshInterval;
     if (plan.kind === "timed") {
       if (!tick) return undefined;
@@ -748,8 +802,6 @@ export class ReadCache {
       }
       return plan.params;
     }
-    /* v8 ignore next -- @preserve logs and timed plans are handled before this call */
-    if (plan.kind !== "latest") return undefined;
     const head = source.head(plan.method)?.block;
     const entry = this.#value(plan.key, "latest");
     if (head === undefined) return undefined;
@@ -759,16 +811,12 @@ export class ReadCache {
     return plan.params;
   }
 
-  async #read(method: string, params: unknown): Promise<boolean> {
-    const source = this.#source;
-    const plan = this.#plan(method, params);
-    /* v8 ignore next -- @preserve the round checks source, plan and closed synchronously first */
-    if (!source || !plan || this.#closed) return false;
+  async #read(source: CacheSource, plan: CachePlan, params: unknown): Promise<boolean> {
     const generation = this.#generation;
     this.#refreshes += 1;
-    source.emit({ type: "cache", method, outcome: "refresh", stale: null });
+    source.emit({ type: "cache", method: plan.method, outcome: "refresh", stale: null });
     try {
-      const read = await source.read(method, params);
+      const read = await source.read(plan.method, params);
       if (generation === this.#generation) this.#fill(plan, read.result, read.block, undefined);
       return generation === this.#generation;
     } catch {
@@ -777,10 +825,7 @@ export class ReadCache {
     }
   }
 
-  async #readLog(plan: CachePlan, fetch: LogIndexFetch): Promise<boolean> {
-    const source = this.#source;
-    /* v8 ignore next -- @preserve the round checks source and closed synchronously first */
-    if (!source || this.#closed) return false;
+  async #readLog(source: CacheSource, plan: CachePlan, fetch: LogIndexFetch): Promise<boolean> {
     this.#refreshes += 1;
     source.emit({ type: "cache", method: "eth_getLogs", outcome: "refresh", stale: null });
     try {
@@ -801,14 +846,18 @@ export class ReadCache {
     return this.#source?.head(method) ?? context?.head;
   }
 
-  #value(key: string, kind: Stored["kind"]): Stored | undefined {
-    const entry = this.#entries.get(key);
-    if (entry?.kind !== kind) return undefined;
+  #promote(key: string, entry: Stored): void {
     if (this.#newestKey !== key) {
       this.#entries.delete(key);
       this.#entries.set(key, entry);
       this.#newestKey = key;
     }
+  }
+
+  #value(key: string, kind: Stored["kind"]): Stored | undefined {
+    const entry = this.#entries.get(key);
+    if (entry?.kind !== kind) return undefined;
+    this.#promote(key, entry);
     return entry;
   }
 
@@ -830,9 +879,10 @@ export class ReadCache {
     for (const [oldest, old] of this.#entries) {
       if (this.#entries.size <= this.#config.maxEntries && this.#bytes <= this.#config.maxBytes) break;
       this.#entries.delete(oldest);
+      this.#newestKey = undefined;
       this.#bytes -= old.bytes;
     }
-    this.#logIndex.trim(
+    this.#logIndex?.trim(
       Math.max(0, this.#config.maxEntries - this.#entries.size),
       Math.max(0, this.#config.maxBytes - this.#bytes),
     );
@@ -843,197 +893,16 @@ export class ReadCache {
   }
 
   #copy(value: unknown): unknown {
-    return this.#config.copyResults ? copy(value) : value;
+    return typeof value === "object" && value !== null && this.#config.copyResults ? copy(value) : value;
   }
 }
 
-/** Where an EVM method carries its block tag and whether an omitted tag means latest. */
-interface BlockSlot {
-  index: number;
-  implied: boolean;
-  latest: boolean;
-  state: boolean;
-}
-
-const BLOCK_SLOTS: ReadonlyMap<string, BlockSlot> = new Map([
-  ["eth_call", { index: 1, implied: true, latest: true, state: true }],
-  ["eth_getBalance", { index: 1, implied: true, latest: true, state: true }],
-  ["eth_getCode", { index: 1, implied: true, latest: true, state: true }],
-  ["eth_getStorageAt", { index: 2, implied: true, latest: true, state: true }],
-  ["eth_getTransactionCount", { index: 1, implied: true, latest: false, state: true }],
-  ["eth_getBlockByNumber", { index: 0, implied: false, latest: true, state: false }],
-  ["eth_getSystemTxsByBlockNumber", { index: 0, implied: false, latest: true, state: false }],
-  ["eth_getBlockTransactionCountByNumber", { index: 0, implied: false, latest: false, state: false }],
-  ["eth_getTransactionByBlockNumberAndIndex", { index: 0, implied: false, latest: false, state: false }],
-]);
-
-const BY_HASH: ReadonlySet<string> = new Set([
-  "eth_getBlockByHash",
-  "eth_getSystemTxsByBlockHash",
-  "eth_getTransactionByHash",
-  "eth_getTransactionReceipt",
-  "eth_getBlockTransactionCountByHash",
-  "eth_getTransactionByBlockHashAndIndex",
-]);
-
-const INCLUSION: ReadonlySet<string> = new Set([
+const INCLUSION: ReadonlySet<string> = /* @__PURE__ */ new Set([
   "eth_getTransactionByHash",
   "eth_getTransactionReceipt",
   "eth_getTransactionByBlockHashAndIndex",
   "eth_getTransactionByBlockNumberAndIndex",
 ]);
-
-const ALWAYS_IMMUTABLE: ReadonlySet<string> = new Set([
-  "eth_getBlockByHash",
-  "eth_getSystemTxsByBlockHash",
-  "eth_getBlockTransactionCountByHash",
-  "eth_getTransactionByBlockHashAndIndex",
-]);
-
-const NEVER: ReadonlySet<string> = new Set([
-  "eth_subscribe",
-  "eth_unsubscribe",
-  "eth_newFilter",
-  "eth_newBlockFilter",
-  "eth_newPendingTransactionFilter",
-  "eth_getFilterChanges",
-  "eth_getFilterLogs",
-  "eth_uninstallFilter",
-  "eth_estimateGas",
-  "eth_gasPrice",
-  "eth_feeHistory",
-  "eth_maxPriorityFeePerGas",
-  "eth_blobBaseFee",
-  "eth_sendRawTransaction",
-  "eth_sendRawTransactionSync",
-  "eth_sendTransaction",
-  "eth_sign",
-  "eth_signTransaction",
-]);
-
-export interface EvmCachePolicyOptions {
-  /** Allow rolling and block-hash log plans. Disable for chains with nonstandard empty-log finality. Default: true. */
-  logs?: boolean | undefined;
-  /**
-   * Keep finalized-tag results, EIP-1898 hash results, and block-hash logs until eviction.
-   * Numbered state, receipts, and transactions stay fresh: a height can be replaced without repeating its block object.
-   * Default: false.
-   */
-  immutable?: boolean | undefined;
-  /** Return true for `eth_call` targets whose block tag is ignored and whose entries are bounded only by age. */
-  isTimedCall?: ((call: unknown) => boolean) | undefined;
-}
-
-/** Compute one canonical EVM plan. Safe/finalized stay distinct and fresh; pending is never cached. */
-export function evmCachePlan(
-  method: string,
-  params: unknown,
-  options: EvmCachePolicyOptions = {},
-): CachePlan | undefined {
-  if (NEVER.has(method)) return undefined;
-  if (method === "eth_chainId") {
-    return { kind: "immutable", method, key: "eth_chainId", params: [] };
-  }
-  if (!Array.isArray(params)) return undefined;
-  const normalized = normalize(params) as unknown[];
-  if (method === "eth_getLogs") {
-    if (options.logs === false) return undefined;
-    const log = planLogQuery(normalized);
-    if (log?.kind === "rolling") {
-      return { kind: "logs", method, key: log.key, params: rollingLogParams(log), log };
-    }
-    if (log?.kind === "blockHash") {
-      return {
-        kind: options.immutable ? "immutable" : "latest",
-        method,
-        key: log.key,
-        params: [log.filter],
-      };
-    }
-    return undefined;
-  }
-  if (BY_HASH.has(method)) {
-    const key = coalesceKey(method, normalized);
-    if (key === undefined) return undefined;
-    // A transaction hash can leave the canonical chain. Only hash-identified block reads are permanent.
-    const immutable = ALWAYS_IMMUTABLE.has(method);
-    return { kind: immutable ? "immutable" : "latest", method, key, params: normalized };
-  }
-  const slot = BLOCK_SLOTS.get(method);
-  if (!slot || normalized.length < slot.index) return undefined;
-  if (method === "eth_call" && options.isTimedCall?.(normalized[0])) {
-    const key = coalesceKey(method, withTag(normalized, slot.index, "latest"));
-    return key === undefined ? undefined : { kind: "timed", method, key, params: normalized };
-  }
-  const tag = readTag(normalized[slot.index], slot.implied);
-  if (tag === undefined) return undefined;
-  if (tag === "hash" || tag === "fresh" || tag === "finalized" || tag === "earliest") {
-    const key = coalesceKey(method, normalized);
-    if (key === undefined) return undefined;
-    // `earliest` stays on its own key. It is not block 0 until a node says so, and a later prune can move it.
-    const immutable =
-      options.immutable === true && (tag === "finalized" || tag === "hash");
-    return { kind: immutable ? "immutable" : "latest", method, key, params: normalized };
-  }
-  const key = coalesceKey(method, withTag(normalized, slot.index, "latest"));
-  if (key === undefined) return undefined;
-  if (tag === "latest") {
-    return slot.latest ? { kind: "latest", method, key, params: normalized } : undefined;
-  }
-  const exact = coalesceKey(method, withTag(normalized, slot.index, toHexQuantity(tag)));
-  /* v8 ignore next -- @preserve the exact key differs from a serializable key by one string */
-  if (exact === undefined) return undefined;
-  return {
-    kind: "number",
-    method,
-    key,
-    params: normalized,
-    block: tag,
-    exact,
-    guard: slot.state,
-    immutable: false,
-  };
-}
-
-/** EVM cache policy. Numbered state stays fresh unless a no-reorg chain explicitly opts into immutable results. */
-export function evmCachePolicy(options: EvmCachePolicyOptions = {}): CachePolicy {
-  const plan = (method: string, params: unknown): CachePlan | undefined => evmCachePlan(method, params, options);
-  return {
-    plan,
-    classify(method: string, params: unknown): CacheKind | false {
-      const planned = plan(method, params);
-      if (!planned) return false;
-      return planned.kind === "immutable" || planned.immutable === true ? "immutable" : "fresh";
-    },
-  };
-}
-
-/** A finality tag, latest, a block number, EIP-1898 hash, or undefined for a tag that is never cached. */
-function readTag(tag: unknown, implied: boolean): "latest" | "fresh" | "finalized" | "earliest" | "hash" | number | undefined {
-  if (tag === undefined) return implied ? "latest" : undefined;
-  if (tag === "latest") return "latest";
-  if (tag === "safe") return "fresh";
-  if (tag === "finalized") return "finalized";
-  if (tag === "earliest") return "earliest";
-  if (typeof tag === "string") return parseQuantity(tag) ?? undefined;
-  if (!isRecord(tag)) return undefined;
-  if (typeof tag.blockHash === "string") return "hash";
-  return readTag(tag.blockNumber, false);
-}
-
-function withTag(params: readonly unknown[], index: number, tag: string): unknown[] {
-  const next = params.slice();
-  next[index] = tag;
-  return next;
-}
-
-function rollingLogParams(plan: RollingLogQueryPlan): unknown {
-  return [{
-    ...plan.filter,
-    fromBlock: plan.from === "latest" ? "latest" : toHexQuantity(plan.from),
-    toBlock: plan.to === "latest" ? "latest" : toHexQuantity(plan.to),
-  }];
-}
 
 /** The block number of a block or transaction result, or null when it has none. */
 function blockOf(result: unknown): number | null {
@@ -1042,26 +911,12 @@ function blockOf(result: unknown): number | null {
   return parseQuantity(field);
 }
 
-/** A deep copy of JSON params with every hex string lower-cased. */
-function normalize(value: unknown): unknown {
-  if (typeof value === "string") return HEX.test(value) ? value.toLowerCase() : value;
-  if (Array.isArray(value)) return value.map(normalize);
-  if (isRecord(value)) {
-    const out: Record<string, unknown> = {};
-    for (const key of Object.keys(value)) out[key] = normalize(value[key]);
-    return out;
-  }
-  return value;
-}
-
 function copy(value: unknown): unknown {
+  if (typeof value !== "object" || value === null) return value;
   if (Array.isArray(value)) return value.map(copy);
-  if (isRecord(value)) {
-    const out: Record<string, unknown> = {};
-    for (const key of Object.keys(value)) out[key] = copy(value[key]);
-    return out;
-  }
-  return value;
+  const out: Record<string, unknown> = {};
+  for (const key in value) out[key] = copy((value as Record<string, unknown>)[key]);
+  return out;
 }
 
 function copyWithSize(value: unknown): { result: unknown; bytes: number } {

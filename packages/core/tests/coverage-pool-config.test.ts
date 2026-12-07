@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { MAX_TIMER_MS } from "../src/constants.js";
 import { TransportClosedError, UnknownChainError } from "../src/errors.js";
-import { createPool } from "../src/pool.js";
+import { createPool } from "../src/create-pool.js";
 import { parseQuantity } from "../src/quantity.js";
 import { createPoolScope } from "../src/share.js";
 import type { RpcEvent } from "../src/events.js";

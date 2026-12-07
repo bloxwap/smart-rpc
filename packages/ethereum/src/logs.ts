@@ -1,4 +1,6 @@
-import { isRangeLimitError, toError, type RpcPool } from "@smart-rpc/core";
+import { toError } from "@smart-rpc/core/error-util";
+import { isRangeLimitError } from "@smart-rpc/core/evm-methods";
+import type { RpcPool } from "@smart-rpc/core/types";
 import { numericBlock } from "./capabilities.js";
 
 export interface LogRangeOptions {

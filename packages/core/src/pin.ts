@@ -81,7 +81,7 @@ export function resolvePin(value: boolean | PinLatestOptions | undefined, skipPr
 }
 
 /** Where a method carries its block tag, and whether an omitted tag means `"latest"`. */
-const BLOCK_SLOTS: ReadonlyMap<string, { index: number; implied: boolean }> = new Map([
+const BLOCK_SLOTS: ReadonlyMap<string, { index: number; implied: boolean }> = /* @__PURE__ */ new Map([
   ["eth_call", { index: 1, implied: true }],
   ["eth_getBalance", { index: 1, implied: true }],
   ["eth_getCode", { index: 1, implied: true }],
@@ -112,7 +112,7 @@ export function pinParams(method: string, params: unknown, block: number, skipPr
 }
 
 /** Methods that read the head with no block parameter at all. */
-const HEAD_METHODS: ReadonlySet<string> = new Set([
+const HEAD_METHODS: ReadonlySet<string> = /* @__PURE__ */ new Set([
   "eth_blockNumber",
   "eth_gasPrice",
   "eth_bigBlockGasPrice",
@@ -123,7 +123,7 @@ const HEAD_METHODS: ReadonlySet<string> = new Set([
 ]);
 
 /** Methods whose omitted block parameter means the head, though pinning leaves them alone. */
-const OPTIONAL_HEAD_TAG: ReadonlySet<string> = new Set(["eth_estimateGas", "eth_createAccessList"]);
+const OPTIONAL_HEAD_TAG: ReadonlySet<string> = /* @__PURE__ */ new Set(["eth_estimateGas", "eth_createAccessList"]);
 
 function isHeadTag(tag: unknown): boolean {
   if (tag === "latest" || tag === "pending") return true;

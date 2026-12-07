@@ -1,4 +1,5 @@
-import { evmCachePolicy, type RpcPool } from "@smart-rpc/core";
+import { evmCachePolicy } from "@smart-rpc/core/evm-cache";
+import type { RpcPool } from "@smart-rpc/core/types";
 import { ethereum, type EthereumEndpoint, type EthereumEndpointConfig, type EthereumOptions } from "@smart-rpc/ethereum";
 
 import { AVALANCHE_MAINNET_REGISTRY, AVALANCHE_READ_METHODS, AVALANCHE_RPC_METHODS } from "./registry.js";

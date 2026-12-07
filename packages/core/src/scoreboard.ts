@@ -97,7 +97,7 @@ export class Scoreboard {
   #priority: RpcPriority;
   #headRevision = 0;
   #hasSamples = false;
-  #headView: { revision: number; at: number; value: HeadView } | undefined;
+  #headView: { revision: number; from: number; until: number; value: HeadView } | undefined;
   /** Books seeded from a stored snapshot, with when they were measured. The first live sample replaces one. */
   readonly #priors = new WeakMap<MethodStat, number>();
 
@@ -141,20 +141,45 @@ export class Scoreboard {
     random: () => number,
     priority: RpcPriority = this.#priority,
   ): RankedEndpoint | undefined {
-    const eligible = this.#endpoints.filter((endpoint) => !exclude.has(endpoint.id) && endpoint.supports(method));
     const ejected = this.#options.ejected;
-    const closed = ejected ? eligible.filter((endpoint) => !ejected(endpoint.id)) : eligible;
-    const pool = closed.length > 0 ? closed : eligible;
     const spent = this.#options.spent;
-    const funded = spent ? pool.filter((endpoint) => !spent(endpoint.id)) : pool;
-    const candidates = funded.length > 0 ? funded : pool;
-    const chosen =
-      candidates.length === 0
-        ? undefined
-        : candidates.length === 1 || mode === "best" || this.#orderedStart()
-          ? this.#best(candidates, method, priority)
-          : this.#p2c(candidates, method, random, priority);
-    if (!chosen) return undefined;
+    const endpoints = this.#endpoints;
+    if (mode === "best" || this.#orderedStart()) {
+      let bestTier = 4;
+      let best: EndpointState | undefined;
+      let bestScore = 0;
+      for (let i = 0; i < endpoints.length; i += 1) {
+        const endpoint = endpoints[i]!;
+        if (exclude.has(endpoint.id) || !endpoint.supports(method)) continue;
+        const tier = (ejected?.(endpoint.id) ? 2 : 0) + (spent?.(endpoint.id) ? 1 : 0);
+        if (tier > bestTier) continue;
+        const score = this.#score(endpoint, method, priority);
+        if (tier < bestTier || !best || score < bestScore || (!(bestScore < score) && endpoint.index <= best.index)) {
+          bestTier = tier;
+          best = endpoint;
+          bestScore = score;
+        }
+      }
+      return best ? { id: best.id, url: best.url } : undefined;
+    }
+
+    let bestTier = 4;
+    const candidates: EndpointState[] = [];
+    for (let i = 0; i < endpoints.length; i += 1) {
+      const endpoint = endpoints[i]!;
+      if (exclude.has(endpoint.id) || !endpoint.supports(method)) continue;
+      const tier = (ejected?.(endpoint.id) ? 2 : 0) + (spent?.(endpoint.id) ? 1 : 0);
+      if (tier > bestTier) continue;
+      if (tier < bestTier) {
+        bestTier = tier;
+        candidates.length = 0;
+      }
+      candidates.push(endpoint);
+    }
+    if (candidates.length === 0) return undefined;
+    const chosen = candidates.length === 1
+      ? candidates[0]!
+      : this.#p2c(candidates, method, random, priority);
     return { id: chosen.id, url: chosen.url };
   }
 
@@ -366,6 +391,7 @@ export class Scoreboard {
 
   /** Calls in flight that are still inside their deadline. Expired ones are dropped. */
   #inflight(endpoint: EndpointState): number {
+    if (endpoint.inflight.size === 0) return 0;
     const now = this.#options.now();
     for (const call of endpoint.inflight) if (call.until <= now) endpoint.inflight.delete(call);
     return endpoint.inflight.size;
@@ -434,31 +460,62 @@ export class Scoreboard {
    */
   #heads(now: number): HeadView {
     const cached = this.#headView;
-    if (cached?.revision === this.#headRevision && cached.at === now) return cached.value;
-    const fresh: HeadSample[] = [];
-    for (const endpoint of this.#endpoints) {
-      if (endpoint.head === null) continue;
-      if (now - endpoint.headAt > this.#options.staleMs) continue;
-      fresh.push({ endpoint, head: endpoint.head, at: endpoint.headAt });
+    if (cached && cached.revision === this.#headRevision && now >= cached.from && now <= cached.until) {
+      return cached.value;
     }
+    const staleMs = this.#options.staleMs;
+    const fresh: HeadSample[] = [];
+    let minFreshAt = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < this.#endpoints.length; i += 1) {
+      const endpoint = this.#endpoints[i]!;
+      if (endpoint.head !== null && now - endpoint.headAt <= staleMs) {
+        fresh.push({ endpoint, head: endpoint.head, at: endpoint.headAt });
+        if (endpoint.headAt < minFreshAt) minFreshAt = endpoint.headAt;
+      }
+      // Track the oldest fresh history sample too so cached lags stay exact until the first sample expires.
+      const history = endpoint.history;
+      for (let j = 0; j < history.length; j += 1) {
+        const sampleAt = history[j]!.at;
+        if (now - sampleAt <= staleMs) {
+          if (sampleAt < minFreshAt) minFreshAt = sampleAt;
+          break;
+        }
+      }
+    }
+    const until = minFreshAt === Number.POSITIVE_INFINITY ? Number.POSITIVE_INFINITY : minFreshAt + staleMs;
     const maxAhead = this.#options.maxAhead ?? DEFAULT_MAX_AHEAD;
     const liars = new Set<EndpointState>();
-    for (const sample of fresh) {
-      const anchor = peerMedian(sample, fresh, this.#options.maxUnitsPerSecond ?? DEFAULT_MAX_UNITS_PER_SECOND);
-      if (anchor !== null && sample.head > anchor + maxAhead) liars.add(sample.endpoint);
+    if (fresh.length > 1) {
+      const unitsPerMs = (this.#options.maxUnitsPerSecond ?? DEFAULT_MAX_UNITS_PER_SECOND) / 1_000;
+      const scratch = new Float64Array(fresh.length - 1);
+      const mid = scratch.length >>> 1;
+      for (let i = 0; i < fresh.length; i += 1) {
+        const sample = fresh[i]!;
+        let write = 0;
+        for (let j = 0; j < fresh.length; j += 1) {
+          if (j === i) continue;
+          const other = fresh[j]!;
+          const delta = sample.at - other.at;
+          scratch[write] = delta > 0 ? other.head + delta * unitsPerMs : other.head;
+          write += 1;
+        }
+        scratch.sort();
+        if (sample.head > scratch[mid]! + maxAhead) liars.add(sample.endpoint);
+      }
     }
     if (fresh.length === 2 && liars.size > 0) {
       const value = { best: null, liars: new Set<EndpointState>(), lags: new Map<EndpointState, number>() };
-      this.#headView = { revision: this.#headRevision, at: now, value };
+      this.#headView = { revision: this.#headRevision, from: now, until, value };
       return value;
     }
     let best: number | null = null;
-    for (const sample of fresh) {
+    for (let i = 0; i < fresh.length; i += 1) {
+      const sample = fresh[i]!;
       if (liars.has(sample.endpoint)) continue;
       if (best === null || sample.head > best) best = sample.head;
     }
     const value = { best, liars, lags: new Map<EndpointState, number>() };
-    this.#headView = { revision: this.#headRevision, at: now, value };
+    this.#headView = { revision: this.#headRevision, from: now, until, value };
     return value;
   }
 
@@ -470,26 +527,12 @@ export class Scoreboard {
     return left.index <= right.index ? left : right;
   }
 
-  #best(candidates: readonly EndpointState[], method: string, priority: RpcPriority): EndpointState | undefined {
-    let best: EndpointState | undefined;
-    let bestScore = 0;
-    for (const candidate of candidates) {
-      const score = this.#score(candidate, method, priority);
-      if (!best || score < bestScore || (!(bestScore < score) && candidate.index <= best.index)) {
-        best = candidate;
-        bestScore = score;
-      }
-    }
-    return best;
-  }
-
-  #p2c(candidates: readonly EndpointState[], method: string, random: () => number, priority: RpcPriority): EndpointState | undefined {
-    const first = candidates[draw(random, candidates.length)];
-    /* v8 ignore next -- @preserve p2c is only called with two or more candidates */
-    if (!first) return undefined;
+  #p2c(candidates: readonly EndpointState[], method: string, random: () => number, priority: RpcPriority): EndpointState {
+    const firstIndex = draw(random, candidates.length);
+    const first = candidates[firstIndex]!;
     let secondIndex = draw(random, candidates.length);
-    if (candidates[secondIndex] === first) secondIndex = (candidates.indexOf(first) + 1) % candidates.length;
-    const second = /* v8 ignore next -- @preserve the second index is always in range */ candidates[secondIndex] ?? first;
+    if (secondIndex === firstIndex) secondIndex = (firstIndex + 1) % candidates.length;
+    const second = candidates[secondIndex]!;
     return this.#better(first, second, method, priority);
   }
 }
@@ -516,23 +559,11 @@ const HEAD_HISTORY = 16;
  */
 const ALIGN_AFTER_MS = 500;
 
-/** Median of the other fresh heads, each carried forward to when `sample` was taken. Upper middle on an even count. */
-function peerMedian(sample: HeadSample, fresh: readonly HeadSample[], unitsPerSecond: number): number | null {
-  const others = fresh
-    .filter((other) => other !== sample)
-    .map((other) => other.head + (Math.max(0, sample.at - other.at) / 1_000) * unitsPerSecond)
-    .sort((left, right) => left - right);
-  return others[Math.floor(others.length / 2)] ?? null;
-}
-
 function copyStat(stat: MethodStat): MethodStat {
   return { ewma: stat.ewma, tail: stat.tail, error: stat.error, n: stat.n };
 }
 
 function draw(random: () => number, length: number): number {
   const scaled = Math.floor(unitRandom(random) * length);
-  /* v8 ignore next -- @preserve the sample is never negative */
-  if (scaled < 0) return 0;
-  if (scaled >= length) return length - 1;
-  return scaled;
+  return scaled >= length ? length - 1 : scaled;
 }

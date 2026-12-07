@@ -324,30 +324,43 @@ export class Budgets {
    */
   take(id: string, cost: BudgetCost = 1): boolean {
     if (this.heldMs(id) > 0) return false;
-    const buckets = this.#for(id);
-    if (buckets.some((bucket) => bucket.tokens < admitCost(bucket, unitCost(bucket, cost)))) return false;
-    for (const bucket of buckets) bucket.tokens -= Math.max(0, unitCost(bucket, cost));
-    if (!this.#buckets.has(id) || this.#buckets.get(id)?.learned === true) this.#record(id);
+    const own = this.#own(id);
+    const ownCost = own ? unitCost(own, cost) : 0;
+    if (own && own.tokens < admitCost(own, ownCost)) return false;
+    const shared = this.#shared(id);
+    const sharedCost = shared ? unitCost(shared, cost) : 0;
+    if (shared && shared.tokens < admitCost(shared, sharedCost)) return false;
+    if (own) own.tokens -= Math.max(0, ownCost);
+    if (shared) shared.tokens -= Math.max(0, sharedCost);
+    if (!own || own.learned) this.#record(id);
     return true;
   }
 
   /** Whole tokens left, never below zero. Zero while the endpoint cools down after a rate limit. Null when it has no budget. */
   remaining(id: string): number | null {
     if (this.heldMs(id) > 0) return 0;
-    const buckets = this.#for(id);
-    return buckets.length === 0 ? null : Math.max(0, Math.floor(Math.min(...buckets.map((bucket) => bucket.tokens))));
+    const own = this.#own(id);
+    const shared = this.#shared(id);
+    if (!own && !shared) return null;
+    const min = own && shared ? Math.min(own.tokens, shared.tokens) : (own ?? shared)!.tokens;
+    return Math.max(0, Math.floor(min));
   }
 
   refillMs(ids: Iterable<string>, cost: BudgetCost = 1): number {
     let soonest = Number.POSITIVE_INFINITY;
     for (const id of ids) {
-      const held = this.heldMs(id);
-      const wait = Math.max(
-        held,
-        ...this.#for(id).map((bucket) =>
-          Math.ceil(((admitCost(bucket, unitCost(bucket, cost)) - bucket.tokens) * 1_000) / bucket.rps)),
-      );
-      soonest = Math.min(soonest, wait);
+      let wait = this.heldMs(id);
+      const own = this.#own(id);
+      if (own) {
+        const ownWait = Math.ceil(((admitCost(own, unitCost(own, cost)) - own.tokens) * 1_000) / own.rps);
+        if (ownWait > wait) wait = ownWait;
+      }
+      const shared = this.#shared(id);
+      if (shared) {
+        const sharedWait = Math.ceil(((admitCost(shared, unitCost(shared, cost)) - shared.tokens) * 1_000) / shared.rps);
+        if (sharedWait > wait) wait = sharedWait;
+      }
+      if (wait < soonest) soonest = wait;
     }
     return Number.isFinite(soonest) ? soonest : 0;
   }
@@ -469,13 +482,6 @@ export class Budgets {
     const group = this.#groups.get(id);
     const shared = group === undefined ? undefined : this.#providers.get(group);
     return shared === undefined ? undefined : this.#refill(shared);
-  }
-
-  #for(id: string): Bucket[] {
-    const own = this.#buckets.get(id);
-    const group = this.#groups.get(id);
-    const shared = group === undefined ? undefined : this.#providers.get(group);
-    return [own, shared].filter((bucket): bucket is Bucket => bucket !== undefined).map((bucket) => this.#refill(bucket));
   }
 
   #refill(bucket: Bucket): Bucket {

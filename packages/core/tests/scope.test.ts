@@ -91,6 +91,12 @@ describe("request scoping", () => {
     expect(exactOnly("getBalance")).toBe(true);
     expect(exactOnly("getGenesisHash")).toBe(true);
     expect(exactOnly("getSlot")).toBe(false);
+
+    // Tron scope compiled via generic compileRequestScope entry.
+    const tronScope = compileRequestScope(["state"], "tron", "eth_chainId")!;
+    expect(tronScope("/wallet/getaccount")).toBe(true);
+    expect(tronScope("eth_chainId")).toBe(true);
+    expect(tronScope("/wallet/broadcasttransaction")).toBe(false);
   });
 
   test("rejects unknown categories in allow or deny", () => {

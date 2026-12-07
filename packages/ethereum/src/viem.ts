@@ -6,7 +6,11 @@
 
 import { http, webSocket, type WebSocketTransport, type WebSocketTransportConfig } from "viem";
 
-import { abortError, isIdempotentMethod, parseQuantity, retryAfterMs, type EndpointCall } from "@smart-rpc/core";
+import { retryAfterMs } from "@smart-rpc/core/breaker";
+import { abortError } from "@smart-rpc/core/error-util";
+import { isIdempotentMethod } from "@smart-rpc/core/evm-methods";
+import { parseQuantity } from "@smart-rpc/core/quantity";
+import type { EndpointCall } from "@smart-rpc/core/types";
 
 type SocketValue = NonNullable<ReturnType<WebSocketTransport>["value"]>;
 export type EthereumSubscriptionOptions = Parameters<SocketValue["subscribe"]>[0];

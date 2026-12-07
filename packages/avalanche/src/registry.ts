@@ -1,4 +1,4 @@
-import { NON_IDEMPOTENT_METHODS, SAFE_EVM_METHODS } from "@smart-rpc/core";
+import { NON_IDEMPOTENT_METHODS, SAFE_EVM_METHODS } from "@smart-rpc/core/evm-methods";
 import type { EthereumEndpointConfig } from "@smart-rpc/ethereum";
 
 export const AVALANCHE_RPC_URL = "https://api.avax.network/ext/bc/C/rpc";

@@ -6,7 +6,8 @@
  * @module
  */
 
-import { isRateLimitError, type CacheKind, type CachePolicy } from "@smart-rpc/core";
+import type { CacheKind, CachePolicy } from "@smart-rpc/core/cache";
+import { isRateLimitError } from "@smart-rpc/core/evm-methods";
 
 const REBROADCAST = new Set(["sendTransaction", "sendRawTransaction"]);
 

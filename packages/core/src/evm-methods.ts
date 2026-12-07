@@ -51,17 +51,17 @@ export const SAFE_EVM_METHODS: readonly string[] = [
   "eth_getUncleCountByBlockHash", "eth_getUncleCountByBlockNumber",
   "eth_getUncleByBlockHashAndIndex", "eth_getUncleByBlockNumberAndIndex",
 ];
-const SAFE: ReadonlySet<string> = new Set(SAFE_EVM_METHODS);
+const SAFE: ReadonlySet<string> = /* @__PURE__ */ new Set(SAFE_EVM_METHODS);
 
-const DEFAULT_NON_IDEMPOTENT: ReadonlySet<string> = new Set(NON_IDEMPOTENT_METHODS);
+const DEFAULT_NON_IDEMPOTENT: ReadonlySet<string> = /* @__PURE__ */ new Set(NON_IDEMPOTENT_METHODS);
 
 /** Signed raw transaction sends. Rebroadcasting the same bytes is safe, so they fail over. */
 export const REBROADCAST_METHODS: readonly string[] = ["eth_sendRawTransaction", "eth_sendRawTransactionSync"];
 
-const DEFAULT_REBROADCAST: ReadonlySet<string> = new Set(REBROADCAST_METHODS);
+const DEFAULT_REBROADCAST: ReadonlySet<string> = /* @__PURE__ */ new Set(REBROADCAST_METHODS);
 
 /** Codes and messages that describe the call, not a sick endpoint. */
-const TERMINAL_CODES: ReadonlySet<number> = new Set([
+const TERMINAL_CODES: ReadonlySet<number> = /* @__PURE__ */ new Set([
   3, // execution reverted
   -32700, // parse error
   -32600, // invalid request
@@ -96,7 +96,7 @@ const PROVIDER_RESTRICTION_MESSAGE =
   /personal token|requires? an? (?:api )?(?:key|token)\b|request blocked|(?:not served|will not serve)[^.\n]*endpoint|this endpoint will not|specify an address|missing required field '?address'? for log filter|requires? an? \w+ filter|paid (?:plan|tier)s? only|not (?:available|supported) on (?:the )?(?:free|public) (?:plan|tier)|upgrade your (?:plan|account)/i;
 
 /** Codes that report a request rate, not the call: HTTP 429 and EIP-1474 "limit exceeded". */
-const RATE_LIMIT_CODES: ReadonlySet<number> = new Set([429, -32005]);
+const RATE_LIMIT_CODES: ReadonlySet<number> = /* @__PURE__ */ new Set([429, -32005]);
 
 /**
  * A node that has not reached the block a call names. Another endpoint may hold it.
@@ -132,8 +132,12 @@ export function isIdempotentMethod(method: string, extra: readonly string[] = []
  * text, and classification only needs the reason.
  */
 const ERROR_TEXT_LIMIT = 8_000;
+const errorTextCache = /* @__PURE__ */ new WeakMap<Error, string>();
+const errorClassCache = /* @__PURE__ */ new WeakMap<Error, RpcErrorClass>();
 
 function errorText(error: Error): string {
+  const cached = errorTextCache.get(error);
+  if (cached !== undefined) return cached;
   const parts: string[] = [];
   let current: unknown = error;
   for (let depth = 0; depth < 4 && typeof current === "object" && current !== null; depth += 1) {
@@ -145,7 +149,9 @@ function errorText(error: Error): string {
     else if (typeof record.data === "object" && record.data !== null) parts.push(jsonText(record.data));
     current = record.cause;
   }
-  return parts.join("\n");
+  const joined = parts.join("\n");
+  errorTextCache.set(error, joined);
+  return joined;
 }
 
 function clip(value: string): string {
@@ -184,6 +190,14 @@ function errorStatus(error: Error): number | undefined {
  * codes stay terminal, so a malformed request is never fanned out across every endpoint.
  */
 export function classifyRpcError(error: Error): RpcErrorClass {
+  const cached = errorClassCache.get(error);
+  if (cached !== undefined) return cached;
+  const kind = computeErrorClass(error);
+  errorClassCache.set(error, kind);
+  return kind;
+}
+
+function computeErrorClass(error: Error): RpcErrorClass {
   if (isAbortError(error)) return "abort";
   const text = errorText(error);
   if (TERMINAL_MESSAGE.test(text) || REJECTED_TRANSACTION_MESSAGE.test(text)) return "terminal";

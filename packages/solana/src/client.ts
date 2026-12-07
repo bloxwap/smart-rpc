@@ -11,12 +11,15 @@ export function jsonRpcCaller(
   headers?: Readonly<Record<string, string>>,
   publicUrl?: string | undefined,
 ): EndpointCall {
+  const baseHeaders: Record<string, string> = headers
+    ? { "content-type": "application/json", ...headers }
+    : { "content-type": "application/json" };
   return async (request, options) => {
     const id = nextId++;
     try {
       const response = await fetchFn(url, {
         method: "POST",
-        headers: headers ? { "content-type": "application/json", ...headers } : { "content-type": "application/json" },
+        headers: baseHeaders,
         body: JSON.stringify({
           jsonrpc: "2.0",
           id,

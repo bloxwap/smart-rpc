@@ -72,50 +72,7 @@ export function parseOptions(args) {
   return options;
 }
 
-export async function loadRegistries(protocol) {
-  const groups = [];
-  if (!protocol || protocol === "ethereum") {
-    const ethereum = await import("../packages/smart-rpc/dist/ethereum.js");
-    groups.push({
-      protocol: "ethereum", network: "mainnet", chainId: "eip155:1", identity: 1,
-      entries: ethereum.ETHEREUM_MAINNET_REGISTRY,
-    });
-  }
-  if (!protocol || protocol === "hyperevm") {
-    const hyperevm = await import("../packages/smart-rpc/dist/hyperevm.js");
-    groups.push(
-      {
-        protocol: "hyperevm", network: "mainnet", chainId: "eip155:999", identity: 999,
-        entries: hyperevm.HYPEREVM_MAINNET_REGISTRY,
-      },
-      {
-        protocol: "hyperevm", network: "testnet", chainId: "eip155:998", identity: 998,
-        entries: hyperevm.HYPEREVM_TESTNET_REGISTRY,
-      },
-    );
-  }
-  if (!protocol || protocol === "solana") {
-    const solana = await import("../packages/smart-rpc/dist/solana.js");
-    groups.push(...["mainnet", "devnet", "testnet"].map((network) => ({
-      protocol: "solana", network, chainId: `solana:${network}`,
-      identity: solana[`${network.toUpperCase()}_GENESIS_HASH`],
-      entries: solana[`${network.toUpperCase()}_REGISTRY`],
-    })));
-  }
-  for (const [name, identity] of Object.entries(EVM_CHAINS)) {
-    if (protocol && protocol !== name) continue;
-    const transport = await import(`../packages/smart-rpc/dist/${name}.js`);
-    groups.push({
-      protocol: name, network: "mainnet", chainId: `eip155:${identity}`, identity,
-      entries: transport[`${name.toUpperCase()}_MAINNET_REGISTRY`],
-    });
-    if (name === "celo") {
-      groups.push({
-        protocol: name, network: "sepolia", chainId: "eip155:11142220", identity: 11142220,
-        entries: transport.CELO_SEPOLIA_REGISTRY,
-      });
-    }
-  }
+export function validateGroups(groups) {
   for (const group of groups) {
     if (!Array.isArray(group.entries) || group.entries.length === 0 || group.identity === undefined) {
       throw new Error(`Missing ${group.protocol} ${group.network} registry or identity export. Run pnpm build.`);
@@ -129,6 +86,53 @@ export async function loadRegistries(protocol) {
     }
   }
   return groups;
+}
+
+export async function loadRegistries(protocol, importModule = (specifier) => import(specifier)) {
+  const groups = [];
+  if (!protocol || protocol === "ethereum") {
+    const ethereum = await importModule("../packages/smart-rpc/dist/ethereum.js");
+    groups.push({
+      protocol: "ethereum", network: "mainnet", chainId: "eip155:1", identity: 1,
+      entries: ethereum.ETHEREUM_MAINNET_REGISTRY,
+    });
+  }
+  if (!protocol || protocol === "hyperevm") {
+    const hyperevm = await importModule("../packages/smart-rpc/dist/hyperevm.js");
+    groups.push(
+      {
+        protocol: "hyperevm", network: "mainnet", chainId: "eip155:999", identity: 999,
+        entries: hyperevm.HYPEREVM_MAINNET_REGISTRY,
+      },
+      {
+        protocol: "hyperevm", network: "testnet", chainId: "eip155:998", identity: 998,
+        entries: hyperevm.HYPEREVM_TESTNET_REGISTRY,
+      },
+    );
+  }
+  if (!protocol || protocol === "solana") {
+    const solana = await importModule("../packages/smart-rpc/dist/solana.js");
+    groups.push(...["mainnet", "devnet", "testnet"].map((network) => ({
+      protocol: "solana", network, chainId: `solana:${network}`,
+      identity: solana[`${network.toUpperCase()}_GENESIS_HASH`],
+      entries: solana[`${network.toUpperCase()}_REGISTRY`],
+    })));
+  }
+  for (const [name, identity] of Object.entries(EVM_CHAINS)) {
+    if (protocol && protocol !== name) continue;
+    const transport = await importModule(`../packages/smart-rpc/dist/${name}.js`);
+    groups.push({
+      protocol: name, network: "mainnet", chainId: `eip155:${identity}`, identity,
+      entries: transport[`${name.toUpperCase()}_MAINNET_REGISTRY`],
+    });
+    if (name === "celo") {
+      groups.push({
+        protocol: name, network: "sepolia", chainId: "eip155:11142220", identity: 11142220,
+        entries: transport.CELO_SEPOLIA_REGISTRY,
+      });
+    }
+  }
+  return validateGroups(groups);
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -198,48 +202,50 @@ async function request(url, method, params, timeout) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
   try {
-    const response = await fetch(url, {
-      method: "POST",
-      headers: { "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
-      signal: controller.signal,
-      redirect: "error",
-    });
-    if (!response.ok) {
-      const category = response.status === 429 ? "rate_limited"
-        : response.status === 401 ? "authentication_required"
-          : response.status === 403 ? "access_denied" : "http_error";
-      await response.body?.cancel();
-      throw new CheckFailure(category, `HTTP ${response.status} ${response.statusText}`.trim(), {
-        httpStatus: response.status,
-        ...(response.headers.has("retry-after") ? { retryAfter: response.headers.get("retry-after") } : {}),
+    try {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
+        signal: controller.signal,
+        redirect: "error",
+      });
+      if (!response.ok) {
+        const category = response.status === 429 ? "rate_limited"
+          : response.status === 401 ? "authentication_required"
+            : response.status === 403 ? "access_denied" : "http_error";
+        await response.body?.cancel();
+        throw new CheckFailure(category, `HTTP ${response.status} ${response.statusText}`.trim(), {
+          httpStatus: response.status,
+          ...(response.headers.has("retry-after") ? { retryAfter: response.headers.get("retry-after") } : {}),
+        });
+      }
+      let body;
+      try {
+        body = JSON.parse(await readBody(response));
+      } catch (error) {
+        if (error instanceof SyntaxError) throw new CheckFailure("malformed_response", "Response was not JSON.");
+        throw error;
+      }
+      if (body === null || typeof body !== "object" || Array.isArray(body) || body.jsonrpc !== "2.0" ||
+          body.id !== id || Object.hasOwn(body, "result") === Object.hasOwn(body, "error")) {
+        throw new CheckFailure("malformed_response", "Response was not a matching JSON-RPC 2.0 result or error.");
+      }
+      if (Object.hasOwn(body, "error")) {
+        const error = body.error;
+        if (!error || !Number.isInteger(error.code) || typeof error.message !== "string") {
+          throw new CheckFailure("malformed_response", "Response contained an invalid JSON-RPC error.");
+        }
+        throw new CheckFailure(rpcErrorCategory(error), error.message.slice(0, 500), { rpcCode: error.code });
+      }
+      return body.result;
+    } catch (error) {
+      if (error instanceof CheckFailure) throw error;
+      if (controller.signal.aborted) throw new CheckFailure("timeout", `Request exceeded ${timeout} ms.`);
+      throw new CheckFailure("network_error", error instanceof Error ? error.message : String(error), {
+        ...(error?.cause?.code ? { networkCode: error.cause.code } : {}),
       });
     }
-    let body;
-    try {
-      body = JSON.parse(await readBody(response));
-    } catch (error) {
-      if (error instanceof SyntaxError) throw new CheckFailure("malformed_response", "Response was not JSON.");
-      throw error;
-    }
-    if (body === null || typeof body !== "object" || Array.isArray(body) || body.jsonrpc !== "2.0" ||
-        body.id !== id || Object.hasOwn(body, "result") === Object.hasOwn(body, "error")) {
-      throw new CheckFailure("malformed_response", "Response was not a matching JSON-RPC 2.0 result or error.");
-    }
-    if (Object.hasOwn(body, "error")) {
-      const error = body.error;
-      if (!error || !Number.isInteger(error.code) || typeof error.message !== "string") {
-        throw new CheckFailure("malformed_response", "Response contained an invalid JSON-RPC error.");
-      }
-      throw new CheckFailure(rpcErrorCategory(error), error.message.slice(0, 500), { rpcCode: error.code });
-    }
-    return body.result;
-  } catch (error) {
-    if (error instanceof CheckFailure) throw error;
-    if (controller.signal.aborted) throw new CheckFailure("timeout", `Request exceeded ${timeout} ms.`);
-    throw new CheckFailure("network_error", error instanceof Error ? error.message : String(error), {
-      ...(error?.cause?.code ? { networkCode: error.cause.code } : {}),
-    });
   } finally {
     clearTimeout(timer);
   }
@@ -309,7 +315,7 @@ export async function checkEndpoint(group, entry, options, pace) {
       checks.push({ method: spec.method, status: "passed", result, durationMs: Math.round(performance.now() - requestStarted) });
     } catch (error) {
       checks.push({
-        method: spec.method, status: "failed", category: error.category ?? "network_error",
+        method: spec.method, status: "failed", category: error.category,
         message: error.message, ...error.details, durationMs: Math.round(performance.now() - requestStarted),
       });
       // Never send reads to an unverified chain or keep probing a quota/access denial.
@@ -330,15 +336,24 @@ export async function checkEndpoint(group, entry, options, pace) {
   };
 }
 
-async function main() {
-  const options = parseOptions(process.argv.slice(2));
+function defaultSetExitCode(code) {
+  process.exitCode = code;
+}
+
+export async function main(argv, deps = {}) {
+  const stdout = deps.stdout ?? process.stdout;
+  const load = deps.loadRegistries ?? loadRegistries;
+  const pacer = deps.providerPacer ?? providerPacer;
+  const check = deps.checkEndpoint ?? checkEndpoint;
+  const setExitCode = deps.setExitCode ?? defaultSetExitCode;
+  const options = parseOptions(argv);
   if (options.help) {
-    process.stdout.write(HELP);
+    stdout.write(HELP);
     return;
   }
-  const groups = await loadRegistries(options.protocol);
+  const groups = await load(options.protocol);
   const checkedAt = new Date().toISOString();
-  const pace = providerPacer(groups);
+  const pace = pacer(groups);
   const queue = groups.flatMap((group) => group.entries.map((entry) => ({ group, entry })));
   const results = new Array(queue.length);
   let cursor = 0;
@@ -346,12 +361,12 @@ async function main() {
     while (cursor < queue.length) {
       const index = cursor++;
       const { group, entry } = queue[index];
-      results[index] = await checkEndpoint(group, entry, options, pace);
+      results[index] = await check(group, entry, options, pace);
     }
   };
   await Promise.all(Array.from({ length: Math.min(options.concurrency, queue.length) }, worker));
   const passed = results.filter((result) => result.status === "passed").length;
-  process.stdout.write(`${JSON.stringify({
+  stdout.write(`${JSON.stringify({
     checkedAt, completedAt: new Date().toISOString(),
     scope: options.state ? "chain-identity-head-and-state" : "chain-identity-and-head", protocol: options.protocol ?? "all",
     note: "A passing check confirms these methods at this time only. Network errors may be local; provider availability and limits can change.",
@@ -360,11 +375,19 @@ async function main() {
     latencyNote: "Per-request latency includes HTTP and body validation, excludes provider pacing. Identity is the cold request; read samples reuse connections. Percentiles cover successful samples only; inspect failures and sample counts too.",
     total: results.length, passed, failed: results.length - passed, results,
   }, null, 2)}\n`);
-  process.exitCode = passed === results.length ? 0 : 1;
+  setExitCode(passed === results.length ? 0 : 1);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main().catch((error) => {
-  process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
-  if (error?.code === "ERR_MODULE_NOT_FOUND") process.stderr.write("Run pnpm install and pnpm build before checking RPCs.\n");
-  process.exitCode = 2;
-});
+export async function runCli(argv, deps = {}) {
+  const stderr = deps.stderr ?? process.stderr;
+  const setExitCode = deps.setExitCode ?? defaultSetExitCode;
+  try {
+    await main(argv, { ...deps, setExitCode });
+  } catch (error) {
+    stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    if (error?.code === "ERR_MODULE_NOT_FOUND") stderr.write("Run pnpm install and pnpm build before checking RPCs.\n");
+    setExitCode(2);
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await runCli(process.argv.slice(2));

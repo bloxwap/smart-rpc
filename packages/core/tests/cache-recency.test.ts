@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { evmCachePolicy, ReadCache, resolveCache, type CacheMiss } from "../src/cache.js";
+import { ReadCache, resolveCache, type CacheMiss } from "../src/cache.js";
+import { evmCachePolicy } from "../src/evm-cache.js";
 
 test("consecutive hits, replacement, eviction, and invalidation preserve LRU order", () => {
   const cache = new ReadCache(resolveCache({ maxEntries: 2 }), { classify: () => "immutable" });

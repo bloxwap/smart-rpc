@@ -13,7 +13,7 @@ import {
   type PoolOptions,
   type RpcPool,
 } from "../src/index.js";
-import { createPool } from "../src/pool.js";
+import { createPool } from "../src/create-pool.js";
 
 export function evmPolicy(chainId = 1, pin: boolean | PinLatestOptions = false): ChainPolicy {
   return {

@@ -10,19 +10,19 @@
  * @module
  */
 
-import {
-  createSmartRpc,
-  evmCachePolicy,
-  isPrecompileCall,
-  UnknownChainError,
-  type ObservedHead,
-  type RpcEvent,
-  type RpcPool,
-  type RpcPriority,
-  type RpcRequest,
-  type SmartRpcTransport,
-  type WarmupOptions,
-} from "@smart-rpc/core";
+import { UnknownChainError } from "@smart-rpc/core/errors";
+import { evmCachePolicy } from "@smart-rpc/core/evm-cache";
+import type { RpcEvent } from "@smart-rpc/core/events";
+import { isPrecompileCall } from "@smart-rpc/core/pin";
+import type { RpcPriority } from "@smart-rpc/core/priority";
+import { createSmartRpc } from "@smart-rpc/core/router";
+import type {
+  ObservedHead,
+  RpcPool,
+  RpcRequest,
+  SmartRpcTransport,
+  WarmupOptions,
+} from "@smart-rpc/core/types";
 import {
   ethereum,
   type EthereumEndpoint,

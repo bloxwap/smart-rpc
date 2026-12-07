@@ -1,4 +1,5 @@
-import { createPoolScope, type RpcPool } from "@smart-rpc/core";
+import { createPoolScope } from "@smart-rpc/core/share";
+import type { RpcPool } from "@smart-rpc/core/types";
 import { createTransport, type EIP1193RequestFn, type Transport } from "viem";
 
 import { ethereum, type EthereumOptions } from "./transport.js";

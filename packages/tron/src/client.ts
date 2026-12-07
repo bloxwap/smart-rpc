@@ -1,4 +1,5 @@
-import { toHexQuantity, type EndpointCall } from "@smart-rpc/core";
+import { toHexQuantity } from "@smart-rpc/core/quantity";
+import type { EndpointCall } from "@smart-rpc/core/types";
 
 import { isTronHttpMethod, normalizeTronMethod, parseTronHead } from "./methods.js";
 
@@ -25,10 +26,16 @@ export function resolveJsonRpcUrl(baseUrl: string, explicit?: string): string {
 
 /** Resolve a native Tron FullNode / SolidityNode HTTP path against a provider base URL. */
 export function resolveHttpApiUrl(baseUrl: string, normalizedMethod: string): string {
+  return `${normalizeHttpApiBase(baseUrl)}/${normalizedMethod}`;
+}
+
+function normalizeHttpApiBase(baseUrl: string): string {
   let base = trimTrailingSlashes(baseUrl);
   if (base.toLowerCase().endsWith("/jsonrpc")) base = trimTrailingSlashes(base.slice(0, -"/jsonrpc".length));
-  return `${base}/${normalizedMethod}`;
+  return base;
 }
+
+const UTF8_DECODER = /* @__PURE__ */ new TextDecoder("utf-8", { fatal: false });
 
 /** Drop trailing `/` characters with a linear scan; a `/\/+$/` replace backtracks on long runs of slashes. */
 function trimTrailingSlashes(value: string): string {
@@ -48,6 +55,7 @@ function trimTrailingSlashes(value: string): string {
  */
 export function tronCaller(options: TronCallerOptions): EndpointCall {
   const fetchFn = options.fetchFn ?? fetch;
+  const httpApiBase = normalizeHttpApiBase(options.url);
   const jsonRpcUrl = resolveJsonRpcUrl(options.url, options.jsonRpcUrl);
   const publicUrl = options.publicUrl;
   const baseHeaders: Record<string, string> = options.headers
@@ -59,7 +67,7 @@ export function tronCaller(options: TronCallerOptions): EndpointCall {
     payload: Record<string, unknown>,
     signal?: AbortSignal,
   ): Promise<unknown> => {
-    const targetUrl = resolveHttpApiUrl(options.url, normalizedMethod);
+    const targetUrl = `${httpApiBase}/${normalizedMethod}`;
     const response = await fetchFn(targetUrl, {
       method: "POST",
       headers: baseHeaders,
@@ -185,7 +193,7 @@ export function decodeTronMessage(value: string): string {
   for (let i = 0; i < bytes.length; i += 1) {
     bytes[i] = Number.parseInt(value.slice(i * 2, i * 2 + 2), 16);
   }
-  const decoded = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+  const decoded = UTF8_DECODER.decode(bytes);
   return /^[\x20-\x7e\r\n\t]+$/.test(decoded) ? decoded : value;
 }
 

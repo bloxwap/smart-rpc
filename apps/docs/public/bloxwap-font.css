@@ -1,0 +1,18 @@
+/* Self-hosted Bloxwap Sans & Bloxwap Mono variable Latin subsets (SIL Open Font License 1.1).
+ * Relative URLs resolve cleanly under both basePath="" and NEXT_PUBLIC_BASE_PATH="/smart-rpc". */
+@font-face {
+  font-family: "Bloxwap Sans";
+  src: url("./fonts/BloxwapSans.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+20-7E, U+A0-24D, U+250-2A7, U+2B0-2E4, U+300-34F, U+374-3F9, U+400-4F9, U+510-525, U+1D2C-1D5B, U+1D9B-1DBE, U+1E00-1EF9, U+1F00-1FFE, U+2000-2060, U+2070-208E, U+20A1-20BF, U+2103-2139, U+2150-2189, U+2190-21E7, U+2200-22C5, U+2302-23FD, U+2460-24EA, U+2500-25E6, U+2605-26A1, U+2713-2794, U+27E8-27E9, U+27F5-27F7, U+2C6D-2C6F, U+2E2E, U+A789-A7B0, U+FB00-FB06, U+FEFF;
+}
+@font-face {
+  font-family: "Bloxwap Mono";
+  src: url("./fonts/BloxwapMono.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+20-7E, U+A0-24D, U+250-2A7, U+2B0-2E4, U+300-34F, U+374-3F9, U+400-4F9, U+510-525, U+1D2C-1D5B, U+1D9B-1DBE, U+1E00-1EF9, U+1F00-1FFE, U+2000-2060, U+2070-208E, U+20A1-20BF, U+2103-2139, U+2150-2189, U+2190-21E7, U+2200-22C5, U+2302-23FD, U+2460-24EA, U+2500-25E6, U+2605-26A1, U+2713-2794, U+27E8-27E9, U+27F5-27F7, U+2C6D-2C6F, U+2E2E, U+A789-A7B0, U+FEFF;
+}

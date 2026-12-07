@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { AllEndpointsFailedError, TimeoutError } from "../src/errors.js";
-import { createPool } from "../src/pool.js";
+import { createPool } from "../src/create-pool.js";
 import { parseQuantity } from "../src/quantity.js";
 import type { RpcEvent } from "../src/events.js";
 import type { ChainPolicy, PoolEndpointConfig, PoolOptions, RpcPool } from "../src/types.js";

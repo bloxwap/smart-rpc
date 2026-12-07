@@ -8,15 +8,11 @@
  * @module
  */
 
-import {
-  compileRequestScope,
-  createPool,
-  parseQuantity,
-  type PoolOptions,
-  type RequestScope,
-  type RpcPool,
-  type RpcProviders,
-} from "@smart-rpc/core";
+import { createCorePool } from "@smart-rpc/core/pool";
+import type { RpcProviders } from "@smart-rpc/core/providers";
+import { parseQuantity } from "@smart-rpc/core/quantity";
+import { compileTronRequestScope, type RequestScope } from "@smart-rpc/core/scope";
+import type { PoolOptions, RpcPool } from "@smart-rpc/core/types";
 
 import { tronCaller, type FetchLike } from "./client.js";
 import {
@@ -99,10 +95,10 @@ export function tron(options: TronOptions = {}): RpcPool {
   void _providers;
 
   const identityMethod = options.verifyIdentity !== false ? "eth_chainId" : undefined;
-  const poolScope = compileRequestScope(scope, "tron", identityMethod);
+  const poolScope = compileTronRequestScope(scope, identityMethod);
   const resolvedBlockTimeMs = blockTimeMs ?? TRON_BLOCK_TIME_MS;
 
-  return createPool({
+  return createCorePool({
     ...poolOptions,
     endpoints: endpoints.map((input) => {
       const config: TronEndpointConfig = typeof input === "string" ? { url: input } : input;
@@ -110,7 +106,7 @@ export function tron(options: TronOptions = {}): RpcPool {
       const httpApi = config.capabilities?.httpApi !== false;
       const jsonRpc = config.capabilities?.jsonRpc !== false;
       const unsupported = new Set((config.unsupportedMethods ?? []).map(normalizeTronMethod));
-      const endpointScope = compileRequestScope(config.scope, "tron", identityMethod);
+      const endpointScope = compileTronRequestScope(config.scope, identityMethod);
       const allows = (method: string): boolean => {
         const normalized = normalizeTronMethod(method);
         if (unsupported.has(normalized)) return false;
