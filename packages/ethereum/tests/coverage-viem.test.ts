@@ -344,7 +344,7 @@ describe("dedicated subscriptions", () => {
     const connection = connectViem("wss://listeners.example", { timeout: 500, expectedChainId: 1 });
     const a = await connection.subscribe({ params: ["newHeads"], onData: vi.fn() });
     const b = await connection.subscribe({ params: ["newHeads"], onData: vi.fn() });
-    expect(first.listeners()).toBe(2);
+    expect(first.listeners()).toBe(1);
     await a.unsubscribe();
     expect(first.listeners()).toBe(1);
     // viem replaced the socket: the old socket's listener moves to the new one.
@@ -374,6 +374,116 @@ describe("dedicated subscriptions", () => {
     expect(received).toHaveBeenCalledWith({ number: "0x2" });
     expect(getSocket).toHaveBeenCalledTimes(2);
     expect(request).toHaveBeenCalledTimes(1);
+    // Repeated unsubscribe is idempotent.
+    await subscription.unsubscribe();
+    await subscription.unsubscribe();
     connection.close();
+  });
+
+  test("concurrent subscribes share one eth_chainId check and a socket close mid-check invalidates stale verification", async () => {
+    const socket = new EventTarget();
+    const firstCheck = deferred<string>();
+    const request = vi.fn<() => Promise<string>>().mockReturnValueOnce(firstCheck.promise);
+    const subscribe = vi.fn(async () => ({
+      subscriptionId: "0xsub",
+      unsubscribe: vi.fn(async () => ({ result: true })),
+    }));
+    const { wrapped } = socketChild({ request, subscribe, getSocket: () => socket });
+    const connection = connectViem("wss://shared-id.example", { timeout: 500, expectedChainId: 1 });
+    const p1 = connection.subscribe({ params: ["newHeads"], onData: vi.fn() });
+    const p2 = connection.subscribe({ params: ["syncing"], onData: vi.fn() });
+    expect(request).toHaveBeenCalledTimes(1);
+    firstCheck.resolve("0x1");
+    const [s1, s2] = await Promise.all([p1, p2]);
+    expect(request).toHaveBeenCalledTimes(1);
+
+    // Trigger a close-induced re-verification, then close again mid-flight so the stale promise cannot mark the new socket verified.
+    const staleRecheck = deferred<string>();
+    request.mockReturnValueOnce(staleRecheck.promise).mockResolvedValueOnce("0x1");
+    socket.dispatchEvent(new Event("close"));
+    const onData = wrapped().onData;
+    onData({ number: "0x2" });
+    await flush();
+    expect(request).toHaveBeenCalledTimes(2);
+    socket.dispatchEvent(new Event("close"));
+    staleRecheck.resolve("0x1");
+    await flush();
+    onData({ number: "0x3" });
+    await flush();
+    expect(request).toHaveBeenCalledTimes(3);
+
+    await s1.unsubscribe();
+    await s2.unsubscribe();
+    connection.close();
+  });
+
+  test("supports viem async getRpcClient() and async Promise getSocket(), including socket replacement and errors", async () => {
+    // 1) Async getRpcClient() with live socket getter (real viem shape)
+    const sockA = new EventTarget();
+    const sockB = new EventTarget();
+    let liveSocket: unknown = sockA;
+    const rpcClient = { get socket() { return liveSocket; } };
+    const clientGate = deferred<typeof rpcClient>();
+    const getRpcClient = vi.fn(() => clientGate.promise);
+    const request = vi.fn(async () => "0x1");
+    const subscribe = vi.fn(async () => ({
+      subscriptionId: "0xsub",
+      unsubscribe: vi.fn(async () => ({ result: true })),
+    }));
+    webSocket.mockImplementation(() => () => ({ request, value: { subscribe, getRpcClient } }));
+    const conn = connectViem("wss://rpcclient.example", { timeout: 500, expectedChainId: 1 });
+    const received = vi.fn();
+    const s1 = await conn.subscribe({ params: ["newHeads"], onData: received });
+    // Second subscribe while getRpcClient() is still loading hits the loadingClient guard.
+    const s2 = await conn.subscribe({ params: ["syncing"], onData: vi.fn() });
+    expect(getRpcClient).toHaveBeenCalledTimes(1);
+    clientGate.resolve(rpcClient);
+    await flush();
+
+    // Replace socket on rpcClient -> synchronous check detects replacement and re-verifies once.
+    liveSocket = sockB;
+    const cb = (subscribe.mock.calls as unknown as [Wrapped][])[0]![0];
+    cb.onData({ number: "0x5" });
+    await flush();
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(received).toHaveBeenCalledWith({ number: "0x5" });
+
+    // Non-socket value returned from rpcClient.socket is safely ignored.
+    liveSocket = { addEventListener: "not-a-fn" };
+    cb.onData({ number: "0x6" });
+    liveSocket = null;
+    cb.onData({ number: "0x7" });
+    await s1.unsubscribe();
+    await s2.unsubscribe();
+    conn.close();
+
+    // 2) getRpcClient() returning invalid object, rejecting, and throwing synchronously
+    for (const badGetRpcClient of [
+      vi.fn(async () => null),
+      vi.fn(async () => { throw new Error("client failed"); }),
+      vi.fn(() => { throw new Error("sync client failed"); }),
+    ]) {
+      webSocket.mockImplementation(() => () => ({ request: vi.fn(async () => "0x1"), value: { subscribe, getRpcClient: badGetRpcClient } }));
+      const badConn = connectViem("wss://badclient.example", { timeout: 500, expectedChainId: 1 });
+      const sub = await badConn.subscribe({ params: ["newHeads"], onData: vi.fn() });
+      await flush();
+      await sub.unsubscribe();
+      badConn.close();
+    }
+
+    // 3) Async Promise-returning getSocket() (resolving, rejecting, and returning non-socket)
+    const asyncSock = new EventTarget();
+    for (const getSocket of [
+      vi.fn(async () => asyncSock),
+      vi.fn(async () => { throw new Error("async socket failed"); }),
+      vi.fn(() => ({ notASocket: true })),
+    ]) {
+      webSocket.mockImplementation(() => () => ({ request: vi.fn(async () => "0x1"), value: { subscribe, getSocket } }));
+      const c = connectViem("wss://asyncsock.example", { timeout: 500, expectedChainId: 1 });
+      const sub = await c.subscribe({ params: ["newHeads"], onData: vi.fn() });
+      await flush();
+      await sub.unsubscribe();
+      c.close();
+    }
   });
 });

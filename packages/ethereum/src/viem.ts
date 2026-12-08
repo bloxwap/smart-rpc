@@ -70,6 +70,32 @@ export function connectViem(url: string, options: ViemConnectionOptions): ViemCo
   const batches = new BatchCancellation(options.batch);
   const subscriptions = new Set<EthereumSubscription>();
   let closed = false;
+  let identityVerified = false;
+  let identityPending: Promise<void> | undefined;
+  let watcher: SocketWatcher | undefined;
+
+  const resetIdentity = (): void => {
+    identityVerified = false;
+    identityPending = undefined;
+  };
+
+  const ensureIdentity = (): Promise<void> => {
+    if (identityVerified) return Promise.resolve();
+    if (identityPending) return identityPending;
+    let pending: Promise<void> | undefined;
+    pending = (async (): Promise<void> => {
+      const identity = await request({ method: "eth_chainId" });
+      if (parseQuantity(identity) !== options.expectedChainId) {
+        throw new Error("Subscription endpoint returned a different chain identity.");
+      }
+      if (identityPending === pending) identityVerified = true;
+    })().finally(() => {
+      if (identityPending === pending) identityPending = undefined;
+    });
+    identityPending = pending;
+    return pending;
+  };
+
   return {
     url,
     kind: websocket ? "websocket" : "http",
@@ -78,6 +104,7 @@ export function connectViem(url: string, options: ViemConnectionOptions): ViemCo
       if (closed) return;
       closed = true;
       batches.close();
+      watcher?.stop();
       for (const subscription of subscriptions) void subscription.unsubscribe().catch(() => undefined);
       subscriptions.clear();
     },
@@ -86,27 +113,22 @@ export function connectViem(url: string, options: ViemConnectionOptions): ViemCo
       const value = instance.value;
       if (!websocket || !value || !("subscribe" in value)) throw new Error("Subscriptions require a documented WebSocket endpoint.");
       if (options.expectedChainId === undefined) throw new Error("Subscriptions require expectedChainId for connection identity verification.");
-      let identityVerified = false;
-      const ensureIdentity = async (): Promise<void> => {
-        const identity = await request({ method: "eth_chainId" });
-        if (parseQuantity(identity) !== options.expectedChainId) {
-          throw new Error("Subscription endpoint returned a different chain identity.");
-        }
-        identityVerified = true;
-      };
+      watcher ??= watchSocket(value, resetIdentity);
+      watcher.check();
       await ensureIdentity();
       if (closed) throw new Error("Connection is closed.");
-      const watched = watchSocket(value, () => { identityVerified = false; });
-      watched.check();
+      watcher.acquire();
+      let released = false;
       let upstream: Awaited<ReturnType<typeof value.subscribe>>;
       try {
         upstream = await value.subscribe({
           ...args,
           onData: (...params: Parameters<EthereumSubscriptionOptions["onData"]>) => {
-            watched.check();
+            if (released || closed) return;
+            watcher?.check();
             if (!identityVerified) {
               void ensureIdentity().then(
-                () => { if (!closed) args.onData(...params); },
+                () => { if (!released && !closed) args.onData(...params); },
                 () => undefined,
               );
               return;
@@ -115,16 +137,18 @@ export function connectViem(url: string, options: ViemConnectionOptions): ViemCo
           },
         });
       } catch (error) {
-        watched.stop();
+        released = true;
+        watcher.release();
         throw error;
       }
-      let released = false;
       const owned: EthereumSubscription = {
         get subscriptionId() { return upstream.subscriptionId; },
         unsubscribe() {
-          released = true;
-          subscriptions.delete(owned);
-          watched.stop();
+          if (!released) {
+            released = true;
+            subscriptions.delete(owned);
+            watcher?.release();
+          }
           return upstream.unsubscribe();
         },
       };
@@ -132,8 +156,7 @@ export function connectViem(url: string, options: ViemConnectionOptions): ViemCo
         await owned.unsubscribe();
         throw new Error("Connection closed while subscribing.");
       }
-      /* v8 ignore else -- @preserve nothing can unsubscribe before this line */
-      if (!released) subscriptions.add(owned);
+      subscriptions.add(owned);
       return owned;
     },
     call: async (args, callOptions) => {
@@ -241,35 +264,113 @@ class BatchCancellation {
   }
 }
 
+interface SocketLike {
+  addEventListener(type: string, listener: () => void): void;
+  removeEventListener(type: string, listener: () => void): void;
+}
+
+interface RpcClientLike {
+  readonly socket?: unknown;
+}
+
+interface SocketWatcher {
+  acquire: () => void;
+  check: () => void;
+  release: () => void;
+  stop: () => void;
+}
+
+function asSocket(value: unknown): SocketLike | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  if (
+    "addEventListener" in value &&
+    typeof value.addEventListener === "function" &&
+    "removeEventListener" in value &&
+    typeof value.removeEventListener === "function"
+  ) {
+    return value as SocketLike;
+  }
+  return undefined;
+}
+
 /**
- * Watch the socket viem shares for this URL. `check` notes a replaced socket; `stop` removes the close
- * listener, so a socket that outlives many subscriptions (each failover makes one) does not collect listeners.
+ * Watch the socket viem shares for this URL using one shared close listener per connection.
+ * Supports both viem's async `getRpcClient()` / `getSocket()` and synchronous test doubles.
  */
-function watchSocket(value: object, onReplace: () => void): { check: () => void; stop: () => void } {
-  let current: WebSocket | undefined;
-  let stopped = false;
+function watchSocket(value: object, onReplace: () => void): SocketWatcher {
+  let current: SocketLike | undefined;
+  let rpcClient: RpcClientLike | undefined;
+  let loadingClient = false;
+  let refs = 0;
   const onClose = (): void => onReplace();
-  return {
-    check(): void {
-      if (stopped || !("getSocket" in value) || typeof value.getSocket !== "function") return;
-      let socket: WebSocket | undefined;
+  const attach = (socket: SocketLike | undefined): void => {
+    if (refs === 0 || !socket || socket === current) return;
+    if (current) {
+      current.removeEventListener("close", onClose);
+      onReplace();
+    }
+    current = socket;
+    socket.addEventListener("close", onClose);
+  };
+  const detach = (): void => {
+    current?.removeEventListener("close", onClose);
+    current = undefined;
+  };
+  const check = (): void => {
+    if (refs === 0) return;
+    if (rpcClient) {
+      attach(asSocket(rpcClient.socket));
+      return;
+    }
+    if ("getRpcClient" in value && typeof value.getRpcClient === "function") {
+      if (loadingClient) return;
+      loadingClient = true;
       try {
-        socket = value.getSocket() as WebSocket;
+        const raw: unknown = value.getRpcClient();
+        void Promise.resolve(raw)
+          .then((client) => {
+            if (typeof client === "object" && client !== null && "socket" in client) {
+              rpcClient = client as RpcClientLike;
+              attach(asSocket(rpcClient.socket));
+            }
+          })
+          .catch(() => undefined)
+          .finally(() => { loadingClient = false; });
       } catch {
-        return;
+        loadingClient = false;
       }
-      if (!socket || socket === current) return;
-      if (current) {
-        current.removeEventListener("close", onClose);
-        onReplace();
-      }
-      current = socket;
-      socket.addEventListener("close", onClose);
+      return;
+    }
+    if (!("getSocket" in value) || typeof value.getSocket !== "function") return;
+    let raw: unknown;
+    try {
+      raw = value.getSocket();
+    } catch {
+      return;
+    }
+    const sync = asSocket(raw);
+    if (sync) {
+      attach(sync);
+      return;
+    }
+    if (typeof raw === "object" && raw !== null && "then" in raw && typeof raw.then === "function") {
+      void Promise.resolve(raw).then((resolved) => attach(asSocket(resolved)), () => undefined);
+    }
+  };
+  return {
+    acquire(): void {
+      refs += 1;
+      check();
+    },
+    check,
+    release(): void {
+      if (refs === 0) return;
+      refs -= 1;
+      if (refs === 0) detach();
     },
     stop(): void {
-      stopped = true;
-      current?.removeEventListener("close", onClose);
-      current = undefined;
+      refs = 0;
+      detach();
     },
   };
 }

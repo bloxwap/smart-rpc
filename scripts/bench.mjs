@@ -10,19 +10,43 @@
  *  - logindex:    LogIndex ingestion, rolling tail-merge, reorg invalidation, and requestLogs() auto-bisection
  *  - errors:      Error classification hot paths across rate-limits, restrictions, reverts, and 8 KiB payloads
  *  - bundle:      Fresh-process cold import latency & esbuild raw/gzip/brotli bundle sizes
+ *  - connect:     Real loopback HTTP/WS cold TTFA, warmup, stalled primary escape, keep-alive reuse, WS cold connect
+ *  - reconnect:   HTTP hard crash, blackhole escape (race/hedge), 429 storm, outage TTFS, WS 50-sub drop & blackhole
+ *  - load:        High-concurrency Scoreboard inflight scaling, 1000 RPS open-loop, 5x overload, reorg stampede, isolation
+ *  - soak:        Sustained mixed HTTP+WS soak with latency drift, event-loop lag, memory, warnings, and handle leak checks
  *
  * Run `pnpm build` first. Zero network access required.
  */
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { brotliCompressSync, constants as zlibConstants, gzipSync } from "node:zlib";
 
+import {
+  evaluateGates,
+  runConnectSuite,
+  runLoadSuite,
+  runReconnectSuite,
+  runSoakSuite,
+} from "./bench-stress.mjs";
+
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const ALL_SUITES = ["core", "pool", "coalescer", "scoreboard", "logindex", "errors", "bundle"];
+const ALL_SUITES = [
+  "core",
+  "pool",
+  "coalescer",
+  "scoreboard",
+  "logindex",
+  "errors",
+  "bundle",
+  "connect",
+  "reconnect",
+  "load",
+  "soak",
+];
 
 const HELP = `Usage: node scripts/bench.mjs [options]
 
@@ -31,17 +55,20 @@ Run the offline performance benchmark suite for @bloxwap/smart-rpc.
 Options:
   --suite <list>    Comma-separated suites: ${ALL_SUITES.join(", ")} (default: all)
   --threads <list>  Worker thread counts for core suite (default: 1,2,4)
+  --soak-ms <ms>    Duration for the soak suite in milliseconds (default: 6000)
+  --check           Enforce SLO regression gates (exits non-zero if any gate fails)
   --json            Print machine-readable JSON output
   --help            Show this help
 `;
 
 function parseArgs(argv) {
-  const options = { suites: [...ALL_SUITES], threads: "1,2,4", json: false, help: false };
+  const options = { suites: [...ALL_SUITES], threads: "1,2,4", soakMs: 6_000, check: false, json: false, help: false };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--") continue;
     if (arg === "--help" || arg === "-h") return { ...options, help: true };
     if (arg === "--json") { options.json = true; continue; }
+    if (arg === "--check") { options.check = true; continue; }
     const next = argv[++i];
     if (!next || next.startsWith("--")) throw new Error(`${arg} requires a value.`);
     if (arg === "--suite") {
@@ -52,6 +79,12 @@ function parseArgs(argv) {
       options.suites = list;
     } else if (arg === "--threads") {
       options.threads = next;
+    } else if (arg === "--soak-ms") {
+      const parsed = Number(next);
+      if (!Number.isInteger(parsed) || parsed < 1_000 || parsed > 600_000) {
+        throw new Error("--soak-ms must be an integer from 1000 to 600000.");
+      }
+      options.soakMs = parsed;
     } else {
       throw new Error(`Unknown argument: ${arg}`);
     }
@@ -710,6 +743,91 @@ function printHuman(report) {
     );
     console.log();
   }
+  if (report.connect) {
+    console.log("== connect (real loopback HTTP & WebSocket) ==");
+    for (const row of report.connect) {
+      const parts = [];
+      if (row.p50Ms !== undefined) parts.push(`p50=${row.p50Ms}ms`);
+      if (row.p95Ms !== undefined) parts.push(`p95=${row.p95Ms}ms`);
+      if (row.p99Ms !== undefined) parts.push(`p99=${row.p99Ms}ms`);
+      if (row.maxMs !== undefined) parts.push(`max=${row.maxMs}ms`);
+      if (row.warmupP50Ms !== undefined) parts.push(`warmup=${row.warmupP50Ms}ms`);
+      if (row.reuseRatio !== undefined) parts.push(`reuse=${(row.reuseRatio * 100).toFixed(1)}% (${row.newTcpDuringRun} new / ${row.httpRequests} reqs)`);
+      if (row.elapsedMs !== undefined && row.p50Ms === undefined) parts.push(`elapsed=${row.elapsedMs}ms`);
+      if (row.chainIdCalls !== undefined) parts.push(`eth_chainId=${row.chainIdCalls}`);
+      if (row.subscribeCalls !== undefined) parts.push(`eth_subscribe=${row.subscribeCalls}`);
+      if (row.warnings) parts.push(`WARN=${row.warnings}`);
+      if (row.error) parts.push(`ERR=${row.error}`);
+      console.log(`  ${row.name.padEnd(32)} ${parts.join("  ")}`);
+    }
+    console.log();
+  }
+
+  if (report.reconnect) {
+    console.log("== reconnect (failover, recovery & blackhole detection) ==");
+    for (const row of report.reconnect) {
+      const parts = [];
+      if (row.failed !== undefined) parts.push(`ok=${row.succeeded}/${row.offered} failed=${row.failed}`);
+      if (row.p95Ms !== undefined) parts.push(`p95=${row.p95Ms}ms`);
+      if (row.p99Ms !== undefined) parts.push(`p99=${row.p99Ms}ms`);
+      if (row.maxMs !== undefined) parts.push(`max=${row.maxMs}ms`);
+      if (row.ejectDetectMs !== undefined && row.ejectDetectMs !== null) parts.push(`eject=${row.ejectDetectMs}ms`);
+      if (row.throttles !== undefined) parts.push(`throttles=${row.throttles} ejects=${row.ejects}`);
+      if (row.ttfsMs !== undefined) parts.push(`ttfs=${row.ttfsMs ?? "TIMEOUT"}ms`);
+      if (row.failoverMs !== undefined) parts.push(`failover=${row.failoverMs ?? "TIMEOUT"}ms`);
+      if (row.firstEventAfterDropMs !== undefined) parts.push(`firstEvent=${row.firstEventAfterDropMs ?? "TIMEOUT"}ms`);
+      if (row.chainIdCallsOnBackup !== undefined) parts.push(`backupChainId=${row.chainIdCallsOnBackup}`);
+      if (row.detected !== undefined) parts.push(`detected=${row.detected}`);
+      if (row.warnings) parts.push(`WARN=${row.warnings}`);
+      if (row.error) parts.push(`ERR=${row.error}`);
+      console.log(`  ${row.name.padEnd(32)} ${parts.join("  ")}`);
+    }
+    console.log();
+  }
+
+  if (report.load) {
+    console.log("== load (heavy concurrency, open-loop & event-loop lag) ==");
+    for (const row of report.load) {
+      const parts = [];
+      if (row.opsPerSec !== undefined) parts.push(`${row.opsPerSec.toLocaleString()} ops/s (${row.usPerOp} us/op)`);
+      if (row.achievedRps !== undefined) parts.push(`${row.achievedRps} rps (maxConc=${row.maxConcurrency})`);
+      if (row.failed !== undefined) parts.push(`failed=${row.failed}`);
+      if (row.p99Ms !== undefined) parts.push(`p99=${row.p99Ms}ms max=${row.maxMs}ms`);
+      if (row.cachedHotP99Ms !== undefined) parts.push(`cachedHotP99=${row.cachedHotP99Ms}ms`);
+      if (row.dedupRatio !== undefined) parts.push(`dedup=${row.dedupRatio}x (${row.upstreamCalls} upstream) elapsed=${row.elapsedMs}ms`);
+      if (row.batchSucceeded !== undefined) parts.push(`batch=${row.batchSucceeded}/${row.batchItems} elapsed=${row.elapsedMs}ms`);
+      if (row.healthyP99Ms !== undefined) parts.push(`healthyP99=${row.healthyP99Ms}ms failed=${row.healthyFailed}`);
+      if (row.eventLoopP99Ms !== undefined) parts.push(`elP99=${row.eventLoopP99Ms}ms elMax=${row.eventLoopMaxMs}ms`);
+      if (row.elu !== undefined) parts.push(`elu=${(row.elu * 100).toFixed(1)}%`);
+      if (row.warnings) parts.push(`WARN=${row.warnings}`);
+      console.log(`  ${row.name.padEnd(32)} ${parts.join("  ")}`);
+    }
+    console.log();
+  }
+
+  if (report.soak) {
+    const s = report.soak;
+    console.log(`== soak (${s.durationMs}ms mixed HTTP+WS+faults) ==`);
+    console.log(
+      `  offered=${s.totalOffered} failed=${s.totalFailed} heads=${s.headsReceived} tcp=${s.tcpConnections} http=${s.httpRequests}`,
+    );
+    console.log(
+      `  p99 drift: ${s.firstWindowP99Ms}ms -> ${s.lastWindowP99Ms}ms  |  eventLoop p99=${s.eventLoopP99Ms}ms max=${s.eventLoopMaxMs}ms elu=${(s.elu * 100).toFixed(1)}%`,
+    );
+    console.log(
+      `  heap: ${s.heapBeforeMb}MB -> ${s.heapAfterMb}MB (delta ${s.heapDeltaMb >= 0 ? "+" : ""}${s.heapDeltaMb}MB)  |  leakedTimers=${s.leakedTimers} warnings=${s.warnings}`,
+    );
+    console.log();
+  }
+
+  if (report.gates && report.gates.total > 0) {
+    console.log(`== Regression Gates (${report.gates.passed}/${report.gates.total} passed) ==`);
+    for (const g of report.gates.gates) {
+      const badge = g.pass ? "PASS" : "FAIL";
+      console.log(`  [${badge}] ${g.name.padEnd(44)} actual=${String(g.actual).padEnd(10)} (${g.threshold})`);
+    }
+    console.log();
+  }
 }
 
 async function main() {
@@ -721,8 +839,10 @@ async function main() {
 
   const coreDist = join(ROOT, "packages/core/dist/index.js");
   const ethDist = join(ROOT, "packages/ethereum/dist/index.js");
+  const solDist = join(ROOT, "packages/solana/dist/index.js");
   const core = await import(pathToFileURL(coreDist).href);
   const eth = await import(pathToFileURL(ethDist).href);
+  const sol = await import(pathToFileURL(solDist).href);
 
   const report = {
     timestamp: new Date().toISOString(),
@@ -738,12 +858,22 @@ async function main() {
     else if (suite === "logindex") report.logindex = await runLogIndexSuite(core, eth);
     else if (suite === "errors") report.errors = runErrorsSuite(core);
     else if (suite === "bundle") report.bundle = await runBundleSuite();
+    else if (suite === "connect") report.connect = await runConnectSuite({ core, eth, sol, rootDir: ROOT });
+    else if (suite === "reconnect") report.reconnect = await runReconnectSuite({ core, eth, sol, rootDir: ROOT });
+    else if (suite === "load") report.load = await runLoadSuite({ core, eth, sol, rootDir: ROOT });
+    else if (suite === "soak") report.soak = await runSoakSuite({ core, eth, sol, rootDir: ROOT, soakMs: options.soakMs });
   }
+
+  report.gates = evaluateGates(report);
 
   if (options.json) {
     process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
   } else {
     printHuman(report);
+  }
+
+  if (options.check && report.gates.failed > 0) {
+    process.exitCode = 1;
   }
 }
 

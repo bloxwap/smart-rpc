@@ -60,6 +60,14 @@ export interface WebSocketPoolOptions {
   onHead?: ((head: WebSocketPoolHead) => void) | undefined;
   /** Jitter source in [0, 1] for the reconnect backoff after every endpoint failed. Default: `Math.random`. */
   random?: (() => number) | undefined;
+  /**
+   * Milliseconds of silence before probing the active WebSocket with `eth_chainId` to detect
+   * silent half-open / blackholed sockets. Resets on every received event. Pass `false` to disable.
+   * Default: 15000.
+   */
+  heartbeatInterval?: number | false | undefined;
+  /** Milliseconds to wait for a heartbeat reply before failing over. Default: `min(timeout, 5000)`. */
+  heartbeatTimeout?: number | undefined;
 }
 
 export interface WebSocketPool {
@@ -93,6 +101,8 @@ interface TrackedSubscription {
 }
 
 const DEFAULT_TIMEOUT_MS = 10_000;
+const DEFAULT_HEARTBEAT_INTERVAL_MS = 15_000;
+const DEFAULT_HEARTBEAT_TIMEOUT_MS = 5_000;
 const RECONNECT_BASE_MS = 250;
 const RECONNECT_MAX_MS = 30_000;
 
@@ -110,6 +120,19 @@ export function createWebSocketPool(options: WebSocketPoolOptions): WebSocketPoo
   if (!Number.isFinite(timeout) || timeout <= 0) {
     throw new Error(`createWebSocketPool() timeout must be a positive finite number, got ${String(timeout)}.`);
   }
+  const heartbeatInterval =
+    options.heartbeatInterval === undefined ? DEFAULT_HEARTBEAT_INTERVAL_MS : options.heartbeatInterval;
+  if (heartbeatInterval !== false && (!Number.isFinite(heartbeatInterval) || heartbeatInterval <= 0)) {
+    throw new Error(
+      `createWebSocketPool() heartbeatInterval must be a positive finite number or false, got ${String(heartbeatInterval)}.`,
+    );
+  }
+  const heartbeatTimeout = options.heartbeatTimeout ?? Math.min(timeout, DEFAULT_HEARTBEAT_TIMEOUT_MS);
+  if (!Number.isFinite(heartbeatTimeout) || heartbeatTimeout <= 0) {
+    throw new Error(
+      `createWebSocketPool() heartbeatTimeout must be a positive finite number, got ${String(heartbeatTimeout)}.`,
+    );
+  }
 
   const endpoints = options.endpoints.map(normalizeEndpoint);
   const connect = options.connect ?? connectViem;
@@ -125,9 +148,65 @@ export function createWebSocketPool(options: WebSocketPoolOptions): WebSocketPoo
   let highestHead: number | undefined;
   let reconnectAttempt = 0;
   let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+  let heartbeatTimer: ReturnType<typeof setTimeout> | undefined;
+  let heartbeatProbeTimer: ReturnType<typeof setTimeout> | undefined;
+  let heartbeatAbort: AbortController | undefined;
 
   const emit = (event: WebSocketPoolEvent): void => {
     options.onEvent?.(event);
+  };
+
+  const stopHeartbeat = (): void => {
+    clearTimeout(heartbeatTimer);
+    heartbeatTimer = undefined;
+    clearTimeout(heartbeatProbeTimer);
+    heartbeatProbeTimer = undefined;
+    heartbeatAbort?.abort();
+    heartbeatAbort = undefined;
+  };
+
+  const armHeartbeat = (): void => {
+    stopHeartbeat();
+    if (closed || heartbeatInterval === false || !activeConnection || subscriptions.size === 0) return;
+    const conn = activeConnection;
+    const endpoint = endpoints[activeIndex]!;
+    heartbeatTimer = setTimeout(() => {
+      heartbeatTimer = undefined;
+      const controller = new AbortController();
+      heartbeatAbort = controller;
+      let settled = false;
+      const failHeartbeat = (raw: unknown): void => {
+        if (settled || closed || conn !== activeConnection) return;
+        settled = true;
+        stopHeartbeat();
+        const error = scrubError(raw, endpoint.url, endpoint.publicUrl);
+        emit({ type: "error", endpoint: endpoint.label, error });
+        void runFailover(error.message).catch(ignore);
+      };
+      heartbeatProbeTimer = setTimeout(() => {
+        controller.abort();
+        failHeartbeat(new Error(`WebSocket heartbeat timed out after ${heartbeatTimeout}ms.`));
+      }, heartbeatTimeout);
+      heartbeatProbeTimer.unref?.();
+      void Promise.resolve()
+        .then(() => conn.call({ method: "eth_chainId", params: [] }, { signal: controller.signal }))
+        .then(
+          (identity) => {
+            if (settled || closed || conn !== activeConnection) return;
+            if (parseQuantity(identity) !== expectedChainId) {
+              failHeartbeat(new Error("WebSocket heartbeat returned a different chain identity."));
+              return;
+            }
+            settled = true;
+            clearTimeout(heartbeatProbeTimer);
+            heartbeatProbeTimer = undefined;
+            heartbeatAbort = undefined;
+            armHeartbeat();
+          },
+          (err: unknown) => failHeartbeat(err),
+        );
+    }, heartbeatInterval);
+    heartbeatTimer.unref?.();
   };
 
   const subscribeOn = (
@@ -139,6 +218,7 @@ export function createWebSocketPool(options: WebSocketPoolOptions): WebSocketPoo
       ...entry.options,
       onData: (data) => {
         if (closed || conn !== activeConnection || entry.unsubscribed) return;
+        armHeartbeat();
         if (onHead && entry.options.params[0] === "newHeads") {
           const head = extractHead(data);
           if (head && (highestHead === undefined || head.number >= highestHead)) {
@@ -162,6 +242,7 @@ export function createWebSocketPool(options: WebSocketPoolOptions): WebSocketPoo
     });
 
   const rotate = async (reason: string): Promise<void> => {
+    stopHeartbeat();
     const hasActive = activeConnection !== undefined;
     let fromLabel = hasActive ? endpoints[activeIndex]!.label : undefined;
     let failoverReason = reason;
@@ -177,14 +258,25 @@ export function createWebSocketPool(options: WebSocketPoolOptions): WebSocketPoo
           expectedChainId,
           publicUrl: candidate.publicUrl,
         });
+        const snapshot = [...subscriptions];
+        const settled = await Promise.allSettled(
+          snapshot.map((entry) => subscribeOn(conn!, candidate, entry)),
+        );
         const nextSubs = new Map<TrackedSubscription, EthereumSubscription>();
-        for (const entry of [...subscriptions]) {
-          const sub = await subscribeOn(conn, candidate, entry);
-          if (closed) {
-            safeUnsubscribe(sub);
-            throw new Error("WebSocket pool is closed.");
+        let firstFailure: unknown;
+        let hasFailure = false;
+        for (let i = 0; i < snapshot.length; i += 1) {
+          const outcome = settled[i]!;
+          if (outcome.status === "fulfilled") {
+            nextSubs.set(snapshot[i]!, outcome.value);
+          } else if (!hasFailure) {
+            hasFailure = true;
+            firstFailure = outcome.reason;
           }
-          nextSubs.set(entry, sub);
+        }
+        if (closed || hasFailure) {
+          for (const sub of nextSubs.values()) safeUnsubscribe(sub);
+          throw closed ? new Error("WebSocket pool is closed.") : firstFailure;
         }
         let resubscribed = 0;
         for (const [entry, sub] of nextSubs) {
@@ -203,6 +295,7 @@ export function createWebSocketPool(options: WebSocketPoolOptions): WebSocketPoo
         reconnectAttempt = 0;
         clearTimeout(reconnectTimer);
         reconnectTimer = undefined;
+        armHeartbeat();
         emit({ type: "connect", endpoint: candidate.label });
         if (fromLabel !== undefined) {
           emit({
@@ -291,6 +384,7 @@ export function createWebSocketPool(options: WebSocketPoolOptions): WebSocketPoo
       }
       entry.upstream = sub;
       entry.lastId = sub.subscriptionId;
+      if (heartbeatTimer === undefined) armHeartbeat();
       return;
     }
   };
@@ -319,6 +413,7 @@ export function createWebSocketPool(options: WebSocketPoolOptions): WebSocketPoo
           }
           entry.unsubscribed = true;
           subscriptions.delete(entry);
+          if (subscriptions.size === 0) stopHeartbeat();
           const current = entry.upstream;
           entry.upstream = undefined;
           if (!current) return { result: true } as Awaited<ReturnType<EthereumSubscription["unsubscribe"]>>;
@@ -345,6 +440,7 @@ export function createWebSocketPool(options: WebSocketPoolOptions): WebSocketPoo
     close(): void {
       if (closed) return;
       closed = true;
+      stopHeartbeat();
       clearTimeout(reconnectTimer);
       reconnectTimer = undefined;
       highestHead = undefined;

@@ -55,6 +55,8 @@ interface EndpointState extends Omit<ScoreboardEndpoint, "tier" | "transport"> {
   transport: EndpointTransport;
   /** Deadlines of the calls in flight. A call past its deadline no longer counts. */
   inflight: Set<{ readonly until: number }>;
+  /** Lower bound on `call.until` across `inflight`, for O(1) `#inflight()` when nothing has expired. */
+  minInflightUntil: number;
   head: number | null;
   headAt: number;
   /** Recent head samples, oldest first, used as time-aligned lag references for peers. */
@@ -107,6 +109,7 @@ export class Scoreboard {
       tier: endpoint.tier ?? "free",
       transport: endpoint.transport ?? "http",
       inflight: new Set(),
+      minInflightUntil: Number.POSITIVE_INFINITY,
       head: null,
       headAt: 0,
       history: [],
@@ -202,11 +205,15 @@ export class Scoreboard {
    */
   begin(id: string, ttlMs: number): () => void {
     const endpoint = this.#require(id);
-    this.#inflight(endpoint);
-    const call = { until: this.#options.now() + ttlMs };
+    const now = this.#options.now();
+    if (endpoint.minInflightUntil <= now) this.#inflight(endpoint);
+    const until = now + ttlMs;
+    const call = { until };
     endpoint.inflight.add(call);
+    if (until < endpoint.minInflightUntil) endpoint.minInflightUntil = until;
     return (): void => {
       endpoint.inflight.delete(call);
+      if (endpoint.inflight.size === 0) endpoint.minInflightUntil = Number.POSITIVE_INFINITY;
     };
   }
 
@@ -268,9 +275,13 @@ export class Scoreboard {
     const now = this.#options.now();
     endpoint.head = head;
     endpoint.headAt = now;
-    const history = endpoint.history.filter((sample) => now - sample.at <= this.#options.staleMs);
+    const history = endpoint.history;
+    const cutoff = now - this.#options.staleMs;
+    let drop = 0;
+    while (drop < history.length && history[drop]!.at < cutoff) drop += 1;
+    if (drop > 0) history.splice(0, drop);
     history.push({ endpoint, head, at: now });
-    endpoint.history = history.length > HEAD_HISTORY ? history.slice(-HEAD_HISTORY) : history;
+    if (history.length > HEAD_HISTORY) history.splice(0, history.length - HEAD_HISTORY);
     this.#headRevision += 1;
     const view = this.#heads(now);
     const best = view.best ?? head;
@@ -393,7 +404,13 @@ export class Scoreboard {
   #inflight(endpoint: EndpointState): number {
     if (endpoint.inflight.size === 0) return 0;
     const now = this.#options.now();
-    for (const call of endpoint.inflight) if (call.until <= now) endpoint.inflight.delete(call);
+    if (now < endpoint.minInflightUntil) return endpoint.inflight.size;
+    let nextMin = Number.POSITIVE_INFINITY;
+    for (const call of endpoint.inflight) {
+      if (call.until <= now) endpoint.inflight.delete(call);
+      else if (call.until < nextMin) nextMin = call.until;
+    }
+    endpoint.minInflightUntil = nextMin;
     return endpoint.inflight.size;
   }
 
@@ -406,6 +423,10 @@ export class Scoreboard {
     if (endpoint.head === null || view.best === null || view.liars.has(endpoint)) return null;
     const cached = view.lags.get(endpoint);
     if (cached !== undefined) return cached;
+    if (endpoint.head >= view.best) {
+      view.lags.set(endpoint, 0);
+      return 0;
+    }
     const now = this.#options.now();
     const unitsPerSecond = this.#options.maxUnitsPerSecond ?? DEFAULT_MAX_UNITS_PER_SECOND;
     let reference = endpoint.head;
@@ -466,11 +487,15 @@ export class Scoreboard {
     const staleMs = this.#options.staleMs;
     const fresh: HeadSample[] = [];
     let minFreshAt = Number.POSITIVE_INFINITY;
+    let minHead = Number.POSITIVE_INFINITY;
+    let maxHead = Number.NEGATIVE_INFINITY;
     for (let i = 0; i < this.#endpoints.length; i += 1) {
       const endpoint = this.#endpoints[i]!;
       if (endpoint.head !== null && now - endpoint.headAt <= staleMs) {
         fresh.push({ endpoint, head: endpoint.head, at: endpoint.headAt });
         if (endpoint.headAt < minFreshAt) minFreshAt = endpoint.headAt;
+        if (endpoint.head < minHead) minHead = endpoint.head;
+        if (endpoint.head > maxHead) maxHead = endpoint.head;
       }
       // Track the oldest fresh history sample too so cached lags stay exact until the first sample expires.
       const history = endpoint.history;
@@ -485,7 +510,7 @@ export class Scoreboard {
     const until = minFreshAt === Number.POSITIVE_INFINITY ? Number.POSITIVE_INFINITY : minFreshAt + staleMs;
     const maxAhead = this.#options.maxAhead ?? DEFAULT_MAX_AHEAD;
     const liars = new Set<EndpointState>();
-    if (fresh.length > 1) {
+    if (fresh.length > 1 && maxHead - minHead > maxAhead) {
       const unitsPerMs = (this.#options.maxUnitsPerSecond ?? DEFAULT_MAX_UNITS_PER_SECOND) / 1_000;
       const scratch = new Float64Array(fresh.length - 1);
       const mid = scratch.length >>> 1;
@@ -509,10 +534,14 @@ export class Scoreboard {
       return value;
     }
     let best: number | null = null;
-    for (let i = 0; i < fresh.length; i += 1) {
-      const sample = fresh[i]!;
-      if (liars.has(sample.endpoint)) continue;
-      if (best === null || sample.head > best) best = sample.head;
+    if (liars.size === 0) {
+      best = fresh.length > 0 ? maxHead : null;
+    } else {
+      for (let i = 0; i < fresh.length; i += 1) {
+        const sample = fresh[i]!;
+        if (liars.has(sample.endpoint)) continue;
+        if (best === null || sample.head > best) best = sample.head;
+      }
     }
     const value = { best, liars, lags: new Map<EndpointState, number>() };
     this.#headView = { revision: this.#headRevision, from: now, until, value };

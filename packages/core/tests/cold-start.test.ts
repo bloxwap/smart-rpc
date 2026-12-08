@@ -1,8 +1,15 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { createPoolScope } from "../src/share.js";
 import { Scoreboard, type ScoreboardOptions } from "../src/scoreboard.js";
 import type { PoolOptions } from "../src/types.js";
 import { pool } from "./helpers.js";
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+}
 
 const endpoints = ["ranked", "established", "backup"].map((id, index) => ({
   id, url: id, index, weight: index === 0 ? 0.15 : 1, supports: () => true,
@@ -81,5 +88,134 @@ describe("ordered cold routing", () => {
     try {
       expect(() => pool(nodes, { coldStart: "weighted", sharing: { scope, key: "same" } })).toThrow(/incompatible|different|conflict/i);
     } finally { first.close(); scope.close(); }
+  });
+});
+
+describe("hedged cold-start verification", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test("escapes a stalled cold primary via hedged backup verification without waiting full timeout", async () => {
+    vi.useFakeTimers();
+    const primaryChain = deferred<string>();
+    const calls: string[] = [];
+    const client = pool(
+      [
+        {
+          id: "stalled",
+          url: "https://stalled.example",
+          call: async ({ method }) => {
+            calls.push(`stalled:${method}`);
+            if (method === "eth_chainId") return await primaryChain.promise;
+            return "0xstalled";
+          },
+        },
+        {
+          id: "fast",
+          url: "https://fast.example",
+          call: async ({ method }) => {
+            calls.push(`fast:${method}`);
+            return method === "eth_chainId" ? "0x1" : "0xfast";
+          },
+        },
+      ],
+      { coldStart: "ordered", verifyIdentity: true, race: true, timeout: 2_000 },
+    );
+
+    const pending = client.request({ method: "eth_getBalance", params: ["0x1", "latest"] });
+    await vi.advanceTimersByTimeAsync(99);
+    expect(calls).toEqual(["stalled:eth_chainId"]);
+
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(pending).resolves.toBe("0xfast");
+    expect(calls).toEqual(["stalled:eth_chainId", "fast:eth_chainId", "fast:eth_getBalance"]);
+
+    // Late resolution of primary after backup already settled is safely ignored.
+    primaryChain.resolve("0x1");
+    await vi.advanceTimersByTimeAsync(0);
+    client.close();
+  });
+
+  test("keeps waiting on primary if hedged backup fails, handles primary failure, caller abort, and budget limits", async () => {
+    vi.useFakeTimers();
+    const primaryGate = deferred<string>();
+    const backupGate = deferred<string>();
+
+    // 1) Backup fails while primary stalls, then primary fails too -> fails over cleanly.
+    const c1 = pool(
+      [
+        { id: "a", url: "https://a.example", call: ({ method }) => (method === "eth_chainId" ? primaryGate.promise : Promise.resolve("0xa")) },
+        { id: "b", url: "https://b.example", call: ({ method }) => (method === "eth_chainId" ? backupGate.promise : Promise.resolve("0xb")) },
+        { id: "c", url: "https://c.example", call: async ({ method }) => (method === "eth_chainId" ? "0x1" : "0xc") },
+      ],
+      { coldStart: "ordered", verifyIdentity: true, race: true, timeout: 2_000 },
+    );
+    const p1 = c1.request({ method: "eth_getBalance", params: ["0x1", "latest"] });
+    await vi.advanceTimersByTimeAsync(100);
+    backupGate.reject(new Error("b identity down"));
+    await vi.advanceTimersByTimeAsync(0);
+    primaryGate.reject(new Error("a identity down"));
+    await expect(p1).resolves.toBe("0xc");
+    c1.close();
+
+    // 2) Caller aborts during cold-start hedge wait -> clears timer cleanly.
+    const stalled = deferred<string>();
+    const backupLate = deferred<string>();
+    const c2 = pool(
+      [
+        { id: "a", url: "https://a.example", call: () => stalled.promise },
+        { id: "b", url: "https://b.example", call: () => backupLate.promise },
+      ],
+      { coldStart: "ordered", verifyIdentity: true, race: true, timeout: 2_000 },
+    );
+    const ac = new AbortController();
+    const p2 = c2.request({ method: "eth_getBalance", params: ["0x1", "latest"], signal: ac.signal });
+    await vi.advanceTimersByTimeAsync(100);
+    ac.abort();
+    await expect(p2).rejects.toMatchObject({ name: "AbortError" });
+    backupLate.resolve("0x1");
+    await vi.advanceTimersByTimeAsync(0);
+    c2.close();
+
+    // 3) Tight operationBudget (maxRequests: 1) skips cold backup; spent shared provider bucket skips hedge when timer fires.
+    const c3 = pool(
+      [
+        { id: "a", url: "https://a.example", call: async ({ method }) => (method === "eth_chainId" ? "0x1" : "0xa") },
+        { id: "b", url: "https://b.example", call: async ({ method }) => (method === "eth_chainId" ? "0x1" : "0xb") },
+      ],
+      { coldStart: "ordered", verifyIdentity: true, race: true, operationBudget: { maxRequests: 1 } },
+    );
+    await expect(c3.request({ method: "eth_getBalance", params: ["0x1", "latest"] })).rejects.toThrow();
+    c3.close();
+
+    // 4) Budget drained by a sibling call before hedge timer fires -> hedge skips without overspending.
+    const slowA = deferred<string>();
+    const c4 = pool(
+      [
+        {
+          id: "a",
+          url: "https://a.example",
+          budget: { rps: 0.001, burst: 3 },
+          call: ({ method }) => (method === "eth_chainId" ? slowA.promise : Promise.resolve("0xa")),
+        },
+        {
+          id: "b",
+          url: "https://b.example",
+          providerGroup: "shared",
+          providerBudget: { rps: 0.001, burst: 2 },
+          call: async ({ method }) => (method === "eth_chainId" ? "0x1" : "0xb"),
+        },
+      ],
+      { coldStart: "ordered", verifyIdentity: true, race: true, timeout: 2_000, now: () => Date.now() },
+    );
+    const p4 = c4.request({ method: "eth_getBalance", params: ["0x1", "latest"] });
+    // Exhaust b's shared provider bucket via probe() before the 100ms hedge fires.
+    const probeDone = c4.probe();
+    await vi.advanceTimersByTimeAsync(100);
+    slowA.resolve("0x1");
+    await expect(p4).resolves.toBe("0xa");
+    await probeDone;
+    c4.close();
   });
 });

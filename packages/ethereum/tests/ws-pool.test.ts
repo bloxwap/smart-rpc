@@ -1056,3 +1056,149 @@ describe("createWebSocketPool reconnect backoff", () => {
     pool.close();
   });
 });
+
+describe("createWebSocketPool parallel replay and idle heartbeat", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test("validates heartbeatInterval and heartbeatTimeout options", () => {
+    expect(() =>
+      createWebSocketPool({ endpoints: ["wss://a.example"], expectedChainId: 1, heartbeatInterval: 0 }),
+    ).toThrow("heartbeatInterval");
+    expect(() =>
+      createWebSocketPool({ endpoints: ["wss://a.example"], expectedChainId: 1, heartbeatInterval: Number.POSITIVE_INFINITY }),
+    ).toThrow("heartbeatInterval");
+    expect(() =>
+      createWebSocketPool({ endpoints: ["wss://a.example"], expectedChainId: 1, heartbeatTimeout: 0 }),
+    ).toThrow("heartbeatTimeout");
+    expect(() =>
+      createWebSocketPool({ endpoints: ["wss://a.example"], expectedChainId: 1, heartbeatTimeout: Number.NaN }),
+    ).toThrow("heartbeatTimeout");
+  });
+
+  test("parallel failover replay cleans up fulfilled subscriptions if another subscription rejects", async () => {
+    const leakedUnsub = okUnsub();
+    let bCalls = 0;
+    const { connect } = makeMockConnect((url) => {
+      if (url === "wss://b.example") {
+        return {
+          subscribeImpl: async () => {
+            bCalls += 1;
+            if (bCalls === 1) return { subscriptionId: "0xb1", unsubscribe: leakedUnsub };
+            throw new Error(`B sub ${bCalls} failed`);
+          },
+        };
+      }
+      return {};
+    });
+    const pool = createWebSocketPool({
+      endpoints: ["wss://a.example", "wss://b.example", "wss://c.example"],
+      expectedChainId: 1,
+      connect,
+    });
+    await pool.subscribe({ params: ["newHeads"], onData: () => undefined });
+    await pool.subscribe({ params: ["syncing"], onData: () => undefined });
+    await pool.subscribe({ params: ["newPendingTransactions"], onData: () => undefined });
+    await pool.failover();
+    expect(leakedUnsub).toHaveBeenCalledTimes(1);
+    expect(pool.activeEndpoint()).toBe("wss://c.example");
+    pool.close();
+  });
+
+  test("idle heartbeat probes silent connections, resets on data, and fails over on timeout, error, or chain mismatch", async () => {
+    vi.useFakeTimers();
+    const events: WebSocketPoolEvent[] = [];
+    let callMode: "ok" | "hang" | "throw" | "mismatch" = "ok";
+    const callMock = vi.fn(async () => {
+      if (callMode === "hang") return await new Promise<string>(() => undefined);
+      if (callMode === "throw") throw new Error("heartbeat socket dead");
+      if (callMode === "mismatch") return "0x2";
+      return "0x1";
+    });
+    const { connect, controls } = makeMockConnect();
+    const wrappedConnect = vi.fn((url: string, opts: ViemConnectionOptions) => {
+      const conn = connect(url, opts);
+      conn.call = callMock;
+      return conn;
+    });
+
+    const pool = createWebSocketPool({
+      endpoints: [
+        { url: "wss://a.example", label: "a" },
+        { url: "wss://b.example", label: "b" },
+      ],
+      expectedChainId: 1,
+      heartbeatInterval: 100,
+      heartbeatTimeout: 50,
+      connect: wrappedConnect,
+      onEvent: (e) => events.push(e),
+    });
+
+    // Manual failover with 0 subscriptions sets activeConnection without arming heartbeat; subscribing then arms it.
+    await pool.failover();
+    expect(pool.activeEndpoint()).toBe("a");
+    await vi.advanceTimersByTimeAsync(300);
+    expect(callMock).toHaveBeenCalledTimes(0);
+
+    const sub = await pool.subscribe({ params: ["newHeads"], onData: () => undefined });
+
+    // Receiving data resets the idle timer so no probe fires during active delivery.
+    await vi.advanceTimersByTimeAsync(80);
+    controls[0]!.subs[0]!.options.onData({ number: "0x1" } as never);
+    await vi.advanceTimersByTimeAsync(80);
+    expect(callMock).toHaveBeenCalledTimes(0);
+
+    // Silence past heartbeatInterval triggers a probe; healthy response re-arms.
+    await vi.advanceTimersByTimeAsync(20);
+    expect(callMock).toHaveBeenCalledTimes(1);
+
+    // Silent blackhole (hung probe) triggers failover after heartbeatTimeout.
+    callMode = "hang";
+    await vi.advanceTimersByTimeAsync(150);
+    expect(pool.activeEndpoint()).toBe("b");
+
+    // Chain mismatch on heartbeat triggers failover back to a.
+    callMode = "mismatch";
+    await vi.advanceTimersByTimeAsync(100);
+    expect(pool.activeEndpoint()).toBe("a");
+
+    // Probe error triggers failover back to b.
+    callMode = "throw";
+    await vi.advanceTimersByTimeAsync(100);
+    expect(pool.activeEndpoint()).toBe("b");
+
+    // Late resolution / rejection after close or failover is ignored cleanly.
+    const lateResolve = deferred<string>();
+    const lateReject = deferred<string>();
+    let probeIdx = 0;
+    callMock.mockImplementation(() => {
+      probeIdx += 1;
+      return probeIdx === 1 ? lateResolve.promise : lateReject.promise;
+    });
+    await vi.advanceTimersByTimeAsync(100);
+    await pool.failover(); // moves off b while lateResolve is in flight
+    lateResolve.resolve("0x1");
+    await vi.advanceTimersByTimeAsync(0);
+
+    await vi.advanceTimersByTimeAsync(100);
+    await sub.unsubscribe(); // unsubscribing last sub stops heartbeat
+    pool.close();
+    lateReject.reject(new Error("late failure"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(events.some((e) => e.type === "failover" && e.reason.includes("heartbeat timed out"))).toBe(true);
+
+    // heartbeatInterval: false disables probes entirely.
+    callMock.mockClear();
+    const quietPool = createWebSocketPool({
+      endpoints: ["wss://quiet.example"],
+      expectedChainId: 1,
+      heartbeatInterval: false,
+      connect: wrappedConnect,
+    });
+    await quietPool.subscribe({ params: ["newHeads"], onData: () => undefined });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(callMock).not.toHaveBeenCalled();
+    quietPool.close();
+  });
+});

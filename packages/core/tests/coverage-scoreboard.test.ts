@@ -112,4 +112,31 @@ describe("scoreboard edges", () => {
     // a (tier 2) -> b (tier 1) -> c (tier 0) -> d (tier 2, skipped via tier > bestTier)
     expect(scoreboard.pick("eth_call", new Set(), "p2c", () => 0)?.id).toBe("c");
   });
+
+  test("pruning expired in-flight calls updates minInflightUntil across multiple surviving calls and stale history trims in place", () => {
+    const { clock, scoreboard } = board(["a", "b", "c"]);
+    scoreboard.begin("a", 1_000);
+    const endMid = scoreboard.begin("a", 3_000);
+    const endLong = scoreboard.begin("a", 5_000);
+    clock.now = 1_500;
+    // begin() prunes the expired 1_000 call while retaining 3_000 and 5_000 (hits both branches of nextMin update).
+    const endNew = scoreboard.begin("a", 4_000);
+    expect(scoreboard.snapshot("eth_call").find((row) => row.id === "a")?.inflight).toBe(3);
+    endMid();
+    endLong();
+    endNew();
+    expect(scoreboard.snapshot("eth_call").find((row) => row.id === "a")?.inflight).toBe(0);
+
+    // Outlier check with different timestamps covers delta > 0 inside the median carry-forward loop.
+    clock.now = 1_000;
+    scoreboard.noteHead("a", 100);
+    clock.now = 2_000;
+    scoreboard.noteHead("b", 102);
+    clock.now = 3_000;
+    const outlier = scoreboard.noteHead("c", 5_000);
+    expect(outlier.trusted).toBe(false);
+    // Advance past staleMs so noteHead trims expired history prefix in place.
+    clock.now = 40_000;
+    expect(scoreboard.noteHead("a", 200)).toEqual({ best: 200, lag: 0, trusted: true });
+  });
 });

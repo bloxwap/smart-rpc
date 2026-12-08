@@ -726,12 +726,89 @@ function buildPool(
       if (target.providerGroup === undefined || spare(endpoint.id, policy.identityMethod)) void checkChain(target);
       return ready;
     }
-    return untilAborted(checkChain(target, parent ? operations.get(parent) : /* v8 ignore next -- @preserve send always receives a registered signal */ undefined), parent).then((reason) => {
-      if (!reason) return false;
-      exclude.add(endpoint.id);
-      errors.push(reason);
-      return true;
-    });
+    const operation = parent ? operations.get(parent) : /* v8 ignore next -- @preserve send always receives a registered signal */ undefined;
+    const primary = checkChain(target, operation);
+    const backup = raceRivals > 0 ? pickColdBackup(method, exclude, target.id, priority, operation) : undefined;
+    if (!backup) {
+      return untilAborted(primary, parent).then((reason) => {
+        if (!reason) return false;
+        exclude.add(endpoint.id);
+        errors.push(reason);
+        return true;
+      });
+    }
+    return untilAborted(
+      new Promise<boolean>((resolve) => {
+        let settled = false;
+        const done = (value: boolean): void => {
+          settled = true;
+          clearTimeout(timer);
+          parent?.removeEventListener("abort", stop);
+          resolve(value);
+        };
+        const stop = (): void => {
+          settled = true;
+          clearTimeout(timer);
+        };
+        parent?.addEventListener("abort", stop, { once: true });
+        const timer = setTimeout(() => {
+          /* v8 ignore next -- @preserve settling clears the cold-verify timer first */
+          if (settled) return;
+          if (
+            (/* v8 ignore next -- @preserve send always receives a registered signal */ operation?.remaining ?? 2) <= 1 ||
+            !budgets.has(backup.id, policy.identityMethod) ||
+            (backup.providerGroup !== undefined && !spare(backup.id, policy.identityMethod))
+          ) {
+            return;
+          }
+          void checkChain(backup, operation).then((reason) => {
+            if (settled) return;
+            if (!reason) {
+              done(false);
+              return;
+            }
+            exclude.add(backup.id);
+            errors.push(reason);
+          });
+        }, boundedTimer(Math.min(100, Math.floor(timeout / 4))));
+        unrefTimer(timer);
+        void primary.then((reason) => {
+          if (settled) return;
+          if (!reason) {
+            done(false);
+            return;
+          }
+          exclude.add(endpoint.id);
+          errors.push(reason);
+          done(true);
+        });
+      }),
+      parent,
+    );
+  };
+
+  const pickColdBackup = (
+    method: string,
+    exclude: ReadonlySet<string>,
+    primaryId: string,
+    priority: RpcPriority,
+    operation: Operation | undefined,
+  ): BuiltEndpoint | undefined => {
+    if ((/* v8 ignore next -- @preserve send always receives a registered signal */ operation?.remaining ?? 2) <= 1) return undefined;
+    const skip = new Set(exclude);
+    skip.add(primaryId);
+    const candidate = pickFromBoard(method, skip, "best", priority);
+    if (!candidate || breaker.isOpen(candidate.id)) return undefined;
+    const backup = byId.get(candidate.id);
+    if (
+      !backup ||
+      gates.get(backup.id)?.verified !== false ||
+      !budgets.has(backup.id, policy.identityMethod) ||
+      (backup.providerGroup !== undefined && !spare(backup.id, policy.identityMethod))
+    ) {
+      return undefined;
+    }
+    return backup;
   };
 
   const observedHeads = new Map<string, number>();

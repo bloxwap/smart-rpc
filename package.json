@@ -18,6 +18,7 @@
     "check:rpcs": "node scripts/check-rpcs.mjs",
     "benchmark:core": "pnpm --filter @smart-rpc/core benchmark",
     "bench": "node scripts/bench.mjs",
+    "bench:stress": "node scripts/bench.mjs --suite connect,reconnect,load,soak --check",
     "rank:hyperevm": "pnpm --filter @smart-rpc/hyperevm rank",
     "changeset": "changeset",
     "benchmark:rpcs": "node scripts/benchmark-rpcs.mjs"
