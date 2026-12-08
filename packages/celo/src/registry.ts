@@ -37,7 +37,7 @@ function publicRpc(
   return {
     id, url, provider, sourceUrls,
     ...(websocketUrl === undefined ? {} : { websocketUrl }),
-    reviewedAt: "2026-11-08",
+    reviewedAt: "2026-12-08",
     capabilities: {
       archive,
       pinning: false,
@@ -85,10 +85,10 @@ function drpc(
  */
 export const CELO_MAINNET_REGISTRY: readonly CeloPublicRpcEndpoint[] = [
   forno("celo-forno-mainnet", CELO_RPC_URL, CELO_WEBSOCKET_URL, [...sources, "https://chainlist.org/chain/42220"]),
-  publicRpc("celo-publicnode-mainnet", "PublicNode", "https://celo-rpc.publicnode.com", "wss://celo-rpc.publicnode.com", ["https://celo.publicnode.com/", "https://chainlist.org/chain/42220"]),
   publicRpc("celo-ankr-mainnet", "Ankr", "https://rpc.ankr.com/celo", "wss://rpc.ankr.com/celo", ["https://www.ankr.com/docs/rpc-service/chains/chains-list/c-i/", "https://chainlist.org/chain/42220"]),
-  publicRpc("celo-thirdweb-mainnet", "thirdweb", "https://42220.rpc.thirdweb.com", undefined, ["https://thirdweb.com/celo", "https://portal.thirdweb.com/infrastructure/rpc-edge/overview"], true),
+  publicRpc("celo-publicnode-mainnet", "PublicNode", "https://celo-rpc.publicnode.com", "wss://celo-rpc.publicnode.com", ["https://celo.publicnode.com/", "https://chainlist.org/chain/42220"]),
   publicRpc("celo-tenderly-mainnet", "Tenderly", "https://celo.gateway.tenderly.co", "wss://celo.gateway.tenderly.co", ["https://docs.tenderly.co/node-rpc/rpc-reference", "https://chainlist.org/chain/42220"]),
+  publicRpc("celo-pocket-mainnet", "Pocket Network", "https://celo.api.pocket.network", undefined, ["https://docs.pocket.network/developers/supported-chains/", "https://chainlist.org/chain/42220"]),
 ];
 export const CELO_SEPOLIA_REGISTRY: readonly CeloPublicRpcEndpoint[] = [
   forno("celo-forno-sepolia", CELO_SEPOLIA_RPC_URL, CELO_SEPOLIA_WEBSOCKET_URL, [...sources, "https://chainlist.org/chain/11142220"]),

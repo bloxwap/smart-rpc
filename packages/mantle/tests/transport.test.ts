@@ -144,7 +144,7 @@ describe("Mantle mainnet", () => {
     const pool = mantle({ fetchFn: mock.fetchFn, headLag: idle, race: false, budget: false });
     const archive = new Set(MANTLE_MAINNET_REGISTRY.filter(({ capabilities }) => capabilities?.archive).map(({ url }) => new URL(url).href));
     try {
-      expect([...archive]).toEqual([new URL(MANTLE_RPC_URL).href]);
+      expect([...archive]).toEqual([new URL("https://mantle.rpc.sentio.xyz").href, new URL(MANTLE_RPC_URL).href]);
       for (let index = 0; index < 4; index++) expect(await pool.request({ method: "eth_getBalance", params: [address, "0x1"] })).toBe("0x1");
       const reads = mock.calls.filter(({ method }) => method === "eth_getBalance");
       expect(reads.every(({ url }) => archive.has(new URL(url).href))).toBe(true);

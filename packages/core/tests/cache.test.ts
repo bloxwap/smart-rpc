@@ -97,7 +97,7 @@ describe("cache configuration and canonical plans", () => {
       timedMaxAgeMs: 2_000,
       refreshInterval: 1_000,
       hotKeys: 64,
-      hotMinReads: 1,
+      hotMinReads: 2,
       hotIdleMs: 30_000,
       maxRefreshesPerTick: 64,
       maxEntries: 1_000,
@@ -425,6 +425,7 @@ describe("background refresh", () => {
     const events: RpcEvent[] = [];
     const client = opened([a.config, b.config], {
       race: true,
+      cache: { hotMinReads: 1 },
       onEvent: (event) => events.push(event),
     });
     await client.probe();
@@ -455,7 +456,7 @@ describe("background refresh", () => {
     });
     const events: RpcEvent[] = [];
     const client = opened([a.config], {
-      cache: { maxStaleBlocks: 0, refreshInterval: false },
+      cache: { maxStaleBlocks: 0, refreshInterval: false, hotMinReads: 1 },
       onEvent: (event) => events.push(event),
     });
     await client.probe();
@@ -520,6 +521,7 @@ describe("background refresh", () => {
     });
     const client = opened([a.config], {
       retryCount: 2,
+      cache: { hotMinReads: 1 },
       operationBudget: { maxRequests: 1 },
     });
     await client.probe();
@@ -559,7 +561,7 @@ describe("background refresh", () => {
 
   test("bounds the hot list independently of retained entries", async () => {
     const a = node("a", { value: 100 });
-    const client = opened([a.config], { cache: { hotKeys: 2, refreshInterval: false } });
+    const client = opened([a.config], { cache: { hotKeys: 2, hotMinReads: 1, refreshInterval: false } });
     await client.probe();
     for (const data of ["0x01", "0x02", "0x03"]) {
       await client.request({ method: "eth_call", params: [{ ...TX, data }] });
@@ -577,7 +579,7 @@ describe("background refresh", () => {
     const policy = evmPolicy(1, true);
     policy.cachePolicy = evmCachePolicy({ isTimedCall: isPrecompileCall });
     const client = opened([a.config, b.config], {
-      cache: { refreshInterval: 10, timedMaxAgeMs: 15, hotIdleMs: 50 },
+      cache: { refreshInterval: 10, timedMaxAgeMs: 15, hotIdleMs: 50, hotMinReads: 1 },
       now: () => Date.now(),
     }, policy);
     await client.probe();

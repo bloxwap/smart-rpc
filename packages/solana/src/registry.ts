@@ -62,18 +62,29 @@ export const MAINNET_REGISTRY: readonly PublicRpcEndpoint[] = [
     url: "https://api.mainnet.solana.com",
     provider: "Solana",
     sourceUrls: ["https://solana.com/docs/references/clusters"],
-    reviewedAt: "2026-11-27",
+    reviewedAt: "2026-12-08",
     // The public cluster limits each method to 40 requests per 10 seconds and each IP to 100.
     // A burst of 6 followed by 3 r/s sends at most 36 of one method in any 10 seconds.
     rps: 3,
     burst: 6,
   },
   {
+    id: "sentio",
+    url: "https://solana.rpc.sentio.xyz",
+    provider: "Sentio",
+    sourceUrls: ["https://docs.sentio.xyz/docs/supported-network"],
+    reviewedAt: "2026-12-08",
+    // Live-verified 2026-12-08: ~48-52ms reads, 6/6 burst OK (108ms burst p50), and
+    // supports getTokenSupply and getTokenAccountsByOwner in addition to standard reads.
+    rps: 4,
+    burst: 8,
+  },
+  {
     id: "publicnode",
     url: "https://solana-rpc.publicnode.com",
     provider: "PublicNode",
     sourceUrls: ["https://solana.publicnode.com/"],
-    reviewedAt: "2026-11-27",
+    reviewedAt: "2026-12-08",
     // No numeric limit is published. 300 of 300 getBalance reads at 5 r/s over 60 seconds
     // succeeded (2026-11-27); the budget stays below that measured rate.
     rps: 4,
@@ -94,7 +105,7 @@ export const MAINNET_REGISTRY: readonly PublicRpcEndpoint[] = [
       "https://docs.pocket.network/developers/supported-chains/",
       "https://docs.pocket.network/developers/integration-examples/",
     ],
-    reviewedAt: "2026-11-08",
+    reviewedAt: "2026-12-08",
     rps: 3,
     burst: 3,
     // Pocket documents getTokenAccountsByOwner as unreliable on its public Solana gateway.

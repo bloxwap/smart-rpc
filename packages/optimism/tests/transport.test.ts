@@ -147,13 +147,12 @@ describe("OP Mainnet transport", () => {
       expect(client.endpoints.map(({ url }) => url)).toEqual(OPTIMISM_MAINNET_ENDPOINTS);
       expect(OPTIMISM_MAINNET_REGISTRY[0]?.rps).toBeUndefined();
       expect(OPTIMISM_MAINNET_REGISTRY.filter(({ capabilities }) => capabilities?.archive).map(({ id }) => id))
-        .toEqual(["optimism-tenderly", "optimism-drpc", "optimism-mainnet"]);
-      expect(OPTIMISM_MAINNET_REGISTRY[0]?.capabilities).toMatchObject({ batch: true, maxBatchSize: 10 });
-      expect(OPTIMISM_MAINNET_REGISTRY.find(({ id }) => id === "optimism-drpc")?.capabilities)
-        .toMatchObject({ batch: true, maxBatchSize: 3, maxLogBlockRange: 100 });
-      expect(OPTIMISM_MAINNET_REGISTRY.find(({ id }) => id === "optimism-pocket")?.rps).toBe(33);
+        .toEqual(["optimism-sentio", "optimism-tenderly", "optimism-mainnet"]);
+      expect(OPTIMISM_MAINNET_REGISTRY[0]?.capabilities).toMatchObject({ archive: true, batch: true, maxBatchSize: 5, maxLogBlockRange: 1_000 });
+      expect(OPTIMISM_MAINNET_REGISTRY.find(({ id }) => id === "optimism-nodies")?.capabilities)
+        .toMatchObject({ archive: false, batch: true, maxBatchSize: 10 });
       for (const endpoint of OPTIMISM_MAINNET_REGISTRY) {
-        expect(endpoint.reviewedAt).toBe("2026-11-08");
+        expect(endpoint.reviewedAt).toBe("2026-12-08");
         expect(endpoint.capabilities).toMatchObject({ debug: false, trace: false, subscriptions: false, pinning: false });
       }
       expect(mock.calls).toEqual([]);

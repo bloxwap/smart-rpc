@@ -96,6 +96,23 @@ describe("HyperEVM probe observations", () => {
     expect(ranked).toMatchObject({ eligible: false, weight: 0 });
   });
 
+  test("skips the HyperCore precompile probe when an endpoint declares precompiles: false", async () => {
+    const { fetchImpl, requests } = node((request) => {
+      const target = (request.params[0] as { to?: string } | undefined)?.to;
+      if (request.method === "eth_call" && target === L1_BLOCK_NUMBER_PRECOMPILE) {
+        return Response.json({ jsonrpc: "2.0", id: 1, error: { code: -32003, message: "out of gas" } });
+      }
+      return undefined;
+    });
+    const observation = await probeEndpoint(URL_UNDER_TEST, { fetchImpl, now: NOW, probePrecompiles: false });
+    expect(requests.some((request) => request.method === "eth_call" &&
+      (request.params[0] as { to?: string }).to === L1_BLOCK_NUMBER_PRECOMPILE)).toBe(false);
+    expect(observation.ok).toBe(true);
+    expect(observation.methods[PRECOMPILE_PROBE]).toBeUndefined();
+    const [ranked] = rankRegistry([{ url: URL_UNDER_TEST }], [{ ...observation, lag: 0 }], NOW.getTime());
+    expect(ranked).toMatchObject({ eligible: true, rank: 1, stats: { precompileOk: null } });
+  });
+
   test("rejects a zero precompile word", async () => {
     const { fetchImpl } = node((request) => {
       const target = (request.params[0] as { to?: string } | undefined)?.to;

@@ -35,6 +35,28 @@ const DRPC_FILTER_METHODS = [
  */
 export const BASE_MAINNET_REGISTRY: readonly BasePublicRpcEndpoint[] = [
   {
+    id: "base-sentio",
+    url: "https://base.rpc.sentio.xyz",
+    provider: "Sentio",
+    sourceUrls: [
+      "https://chainlist.org/chain/8453",
+      "https://docs.sentio.xyz/docs/supported-network",
+    ],
+    reviewedAt: "2026-12-08",
+    // Live-verified 2026-12-08: ~46-50ms reads, 8/8 concurrent burst stability, distinct
+    // historical archive state at block 1, 5-item batches, and 1,000-block log range.
+    capabilities: {
+      batch: true,
+      maxBatchSize: 5,
+      maxLogBlockRange: 1_000,
+      archive: true,
+      debug: false,
+      trace: false,
+      subscriptions: false,
+      pinning: false,
+    },
+  },
+  {
     id: "base-drpc",
     url: "https://base.drpc.org",
     provider: "dRPC",
@@ -43,7 +65,7 @@ export const BASE_MAINNET_REGISTRY: readonly BasePublicRpcEndpoint[] = [
       "https://drpc.org/docs/howitworks/ratelimiting",
       "https://chainlist.org/chain/8453",
     ],
-    reviewedAt: "2026-11-08",
+    reviewedAt: "2026-12-08",
     unsupportedMethods: DRPC_FILTER_METHODS,
     // Documented 3-item batch limit; keyless eth_getLogs spans over ~101 blocks fail (code 35).
     capabilities: {
@@ -58,11 +80,31 @@ export const BASE_MAINNET_REGISTRY: readonly BasePublicRpcEndpoint[] = [
     },
   },
   {
+    id: "base-tenderly",
+    url: "https://base.gateway.tenderly.co",
+    provider: "Tenderly",
+    sourceUrls: [
+      "https://docs.tenderly.co/node-rpc/rpc-reference",
+      "https://docs.tenderly.co/node-rpc/overview#public-endpoint-limits",
+      "https://chainlist.org/chain/8453",
+    ],
+    reviewedAt: "2026-12-08",
+    capabilities: {
+      batch: true,
+      maxBatchSize: 10,
+      archive: true,
+      debug: false,
+      trace: false,
+      subscriptions: false,
+      pinning: false,
+    },
+  },
+  {
     id: "base-mainnet",
     url: BASE_RPC_URL,
     provider: "Base",
     sourceUrls: ["https://docs.base.org/get-started/connect-to-base", "https://chainlist.org/chain/8453"],
-    reviewedAt: "2026-11-08",
+    reviewedAt: "2026-12-08",
     // Every eth_getLogs (including single-block queries) returned 429 -32011 "request limit
     // reached" across repeated runs, while other reads succeeded at 5 rps.
     unsupportedMethods: ["eth_getLogs"],
@@ -81,50 +123,12 @@ export const BASE_MAINNET_REGISTRY: readonly BasePublicRpcEndpoint[] = [
     url: "https://base-rpc.publicnode.com",
     provider: "PublicNode",
     sourceUrls: ["https://base.publicnode.com/", "https://chainlist.org/chain/8453"],
-    reviewedAt: "2026-11-08",
+    reviewedAt: "2026-12-08",
     // Deep historical state returns 403 "Archive requests require a personal token".
     capabilities: {
       batch: true,
       maxBatchSize: 10,
       archive: false,
-      debug: false,
-      trace: false,
-      subscriptions: false,
-      pinning: false,
-    },
-  },
-  {
-    id: "base-tenderly",
-    url: "https://base.gateway.tenderly.co",
-    provider: "Tenderly",
-    sourceUrls: [
-      "https://docs.tenderly.co/node-rpc/rpc-reference",
-      "https://docs.tenderly.co/node-rpc/overview#public-endpoint-limits",
-      "https://chainlist.org/chain/8453",
-    ],
-    reviewedAt: "2026-11-08",
-    capabilities: {
-      batch: true,
-      maxBatchSize: 10,
-      archive: true,
-      debug: false,
-      trace: false,
-      subscriptions: false,
-      pinning: false,
-    },
-  },
-  {
-    id: "base-pocket",
-    url: "https://base.api.pocket.network",
-    provider: "Pocket Network",
-    sourceUrls: ["https://docs.pocket.network/developers/supported-chains/", "https://chainlist.org/chain/8453"],
-    reviewedAt: "2026-11-08",
-    // Published: "2,000 requests per IP per minute" (about 33 per second).
-    rps: 33,
-    capabilities: {
-      batch: true,
-      maxBatchSize: 10,
-      archive: true,
       debug: false,
       trace: false,
       subscriptions: false,

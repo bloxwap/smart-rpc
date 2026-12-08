@@ -20,6 +20,46 @@ export interface MantlePublicRpcEndpoint extends EthereumEndpointConfig {
  */
 export const MANTLE_MAINNET_REGISTRY: readonly MantlePublicRpcEndpoint[] = [
   {
+    id: "mantle-sentio",
+    url: "https://mantle.rpc.sentio.xyz",
+    provider: "Sentio",
+    sourceUrls: [
+      "https://chainlist.org/chain/5000",
+      "https://docs.sentio.xyz/docs/supported-network",
+    ],
+    reviewedAt: "2026-12-08",
+    capabilities: {
+      archive: true,
+      blockTags: ["latest", "pending"],
+      debug: false,
+      trace: false,
+      subscriptions: false,
+      pinning: false,
+      batch: false,
+      maxLogBlockRange: 1_000,
+    },
+  },
+  {
+    id: "mantle-tenderly",
+    url: "https://mantle.gateway.tenderly.co",
+    provider: "Tenderly",
+    sourceUrls: [
+      "https://docs.tenderly.co/node-rpc/rpc-reference",
+      "https://docs.tenderly.co/node-rpc/overview#public-endpoint-limits",
+      "https://chainlist.org/chain/5000",
+    ],
+    reviewedAt: "2026-12-08",
+    capabilities: {
+      archive: false,
+      blockTags: ["latest", "pending"],
+      debug: false,
+      trace: false,
+      subscriptions: false,
+      pinning: false,
+      batch: false,
+    },
+  },
+  {
     id: "mantle-publicnode",
     url: "https://mantle-rpc.publicnode.com",
     provider: "PublicNode",
@@ -27,7 +67,7 @@ export const MANTLE_MAINNET_REGISTRY: readonly MantlePublicRpcEndpoint[] = [
       "https://chainlist.org/chain/5000",
       "https://mantle.publicnode.com/",
     ],
-    reviewedAt: "2026-11-08",
+    reviewedAt: "2026-12-08",
     capabilities: {
       archive: false,
       blockTags: ["latest", "pending"],
@@ -46,7 +86,7 @@ export const MANTLE_MAINNET_REGISTRY: readonly MantlePublicRpcEndpoint[] = [
       "https://docs.mantle.xyz/network/for-developers/quick-access",
       "https://docs.mantle.xyz/network/for-developers/resources-and-tooling/mantle-api",
     ],
-    reviewedAt: "2026-11-08",
+    reviewedAt: "2026-12-08",
     unsupportedMethods: ["eth_getBlockRange", "eth_sendTransaction"],
     capabilities: {
       archive: true,
@@ -56,46 +96,6 @@ export const MANTLE_MAINNET_REGISTRY: readonly MantlePublicRpcEndpoint[] = [
       subscriptions: false,
       pinning: false,
       batch: false,
-    },
-  },
-  {
-    id: "mantle-pocket",
-    url: "https://mantle.api.pocket.network",
-    provider: "Pocket Network",
-    sourceUrls: [
-      "https://chainlist.org/chain/5000",
-      "https://pocket.network/foundation-partnerships/",
-    ],
-    reviewedAt: "2026-11-08",
-    capabilities: {
-      archive: false,
-      blockTags: ["latest", "pending"],
-      debug: false,
-      trace: false,
-      subscriptions: false,
-      pinning: false,
-      batch: false,
-    },
-  },
-  {
-    id: "mantle-thirdweb",
-    url: "https://5000.rpc.thirdweb.com",
-    provider: "thirdweb",
-    sourceUrls: [
-      "https://chainlist.org/chain/5000",
-      "https://portal.thirdweb.com/infrastructure/rpc-edge/overview",
-    ],
-    reviewedAt: "2026-11-08",
-    capabilities: {
-      archive: false,
-      blockTags: ["latest", "pending"],
-      debug: false,
-      trace: false,
-      subscriptions: false,
-      pinning: false,
-      batch: false,
-      // Observed: "Maximum allowed number of requested blocks is 1000".
-      maxLogBlockRange: 1_000,
     },
   },
 ];

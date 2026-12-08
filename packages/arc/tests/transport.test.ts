@@ -121,7 +121,7 @@ describe("Arc", () => {
   test("requires configured archive and debug capabilities without downgrading state", async () => {
     const mock = mockRpc(() => "0x13b2");
     const pruned = ARC_MAINNET_REGISTRY.filter(({ capabilities }) => capabilities?.archive === false);
-    expect(pruned.map(({ id }) => id)).toEqual(["arc-blockdaemon", "arc-publicnode"]);
+    expect(pruned.map(({ id }) => id)).toEqual(["arc-publicnode", "arc-blockdaemon"]);
     const client = arc({ endpoints: pruned, fetchFn: mock.fetchFn, headLag: idle });
     try {
       for (const tag of ["0x1", "earliest"]) {
@@ -141,7 +141,7 @@ describe("Arc", () => {
         expect(await client.request({ method: "eth_getBalance", params: [address, tag] })).toBe(tag);
       }
       expect(ARC_MAINNET_REGISTRY.filter(({ capabilities }) => capabilities?.archive).map(({ id }) => id))
-        .toEqual(["arc-primary", "arc-drpc", "arc-quicknode"]);
+        .toEqual(["arc-drpc", "arc-primary", "arc-quicknode"]);
     } finally { client.close(); }
   });
 

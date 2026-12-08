@@ -122,7 +122,7 @@ describe("multi-chain createProviders() through @bloxwap/smart-rpc", () => {
   });
 
   test("re-exports newly added core constants, errors, types, and subpath helpers", () => {
-    expect(DEFAULT_CACHE_HOT_MIN_READS).toBe(1);
+    expect(DEFAULT_CACHE_HOT_MIN_READS).toBe(2);
     expect(DEFAULT_CACHE_MAX_REFRESHES_PER_TICK).toBe(64);
     expect(DEFAULT_IDENTITY_REFRESH_MS).toBe(300_000);
     expect(new EndpointCapabilityError("eth_getLogs")).toBeInstanceOf(Error);

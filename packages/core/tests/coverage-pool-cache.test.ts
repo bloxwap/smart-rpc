@@ -323,7 +323,7 @@ describe("the cache's head probe", () => {
       if (method === "eth_blockNumber" && nth === 1) throw new Error("probe down");
       return undefined;
     });
-    const { client, log } = ticking(a, { cache: { refreshInterval: 10 } });
+    const { client, log } = ticking(a, { cache: { refreshInterval: 10, hotMinReads: 1 } });
     await client.request({ method: "eth_call", params: [TX] });
     await vi.advanceTimersByTimeAsync(10);
     expect(a.count("eth_blockNumber")).toBe(1);
@@ -338,7 +338,7 @@ describe("the cache's head probe", () => {
     const policy = evmPolicy(1, true);
     policy.blockHashProbe = true;
     const a = node("a", { value: 100 }, () => undefined, { supports: (method) => method !== "eth_getBlockByNumber" });
-    const { client } = ticking(a, { cache: { refreshInterval: 10 } }, policy);
+    const { client } = ticking(a, { cache: { refreshInterval: 10, hotMinReads: 1 } }, policy);
     await client.request({ method: "eth_call", params: [TX] });
     expect(client.cacheStats().hotKeys).toBe(1);
     await vi.advanceTimersByTimeAsync(50);
@@ -353,7 +353,7 @@ describe("the cache's head probe", () => {
       (method, _params, nth) => (method === "eth_chainId" ? identity(nth) : undefined),
       { budget: { rps: 0.0001, burst } },
     );
-    const { client, log } = ticking(a, { verifyIdentity: true, identityRefreshMs: 4_000, cache: { refreshInterval: 4_000 } });
+    const { client, log } = ticking(a, { verifyIdentity: true, identityRefreshMs: 4_000, cache: { refreshInterval: 4_000, hotMinReads: 1 } });
     await client.request({ method: "eth_call", params: [TX] });
     expect(a.calls).toEqual(["eth_chainId", "eth_call"]);
     await vi.advanceTimersByTimeAsync(4_000);
@@ -458,7 +458,7 @@ describe("cache read routing without pin and selective heldHead", () => {
       policy: evmPolicy(1, true),
       verifyIdentity: false,
       headLag: false,
-      cache: { refreshInterval: false },
+      cache: { refreshInterval: false, hotMinReads: 1 },
     });
     await expect(client.request({ method: "eth_call", params: [TX] })).resolves.toBe("0x11");
     reply = "0x22";

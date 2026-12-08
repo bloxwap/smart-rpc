@@ -56,6 +56,8 @@ describe("Monad registry and identity", () => {
           expect(endpoint.providerBudget).toEqual({ rps: 2, burst: 3 });
           // rpc, rpc1 and monadinfra all rejected 1,000-block log ranges in live probes.
           expect(endpoint.capabilities?.maxLogBlockRange).toBe(100);
+        } else if (endpoint.provider === "Sentio") {
+          expect(endpoint.documentedLimits).toEqual({ requests: 300, windowMs: 10_000, batchSize: 5 });
         } else {
           expect(endpoint.documentedLimits).toEqual({ requests: 300, windowMs: 10_000, batchSize: 10 });
         }

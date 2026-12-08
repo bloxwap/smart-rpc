@@ -45,24 +45,22 @@ const verifiedBlockTags = ["latest", "pending", "safe", "finalized", "earliest"]
  */
 export const FLARE_MAINNET_REGISTRY: readonly FlarePublicRpcEndpoint[] = [
   {
-    id: "flare-public",
-    provider: "Flare",
-    url: FLARE_RPC_URL,
-    websocketUrl: FLARE_WS_URL,
-    sourceUrls: [
-      "https://dev.flare.network/network/overview",
-      "https://chainlist.org/chain/14",
-    ],
-    // State 128 blocks back already returns "missing trie node". The node's own error is
-    // "requested too many blocks ..., maximum is set to 30" for eth_getLogs.
-    capabilities: { archive: false, maxLogBlockRange: 30 },
-  },
-  {
     id: "flare-quicknode-public",
     provider: "QuickNode",
     url: FLARE_QUICKNODE_RPC_URL,
     websocketUrl: FLARE_QUICKNODE_WS_URL,
     sourceUrls: ["https://dev.flare.network/network/overview"],
+    capabilities: { archive: true },
+  },
+  {
+    id: "flare-tenderly-public",
+    provider: "Tenderly",
+    url: "https://flare.gateway.tenderly.co",
+    websocketUrl: "wss://flare.gateway.tenderly.co",
+    sourceUrls: [
+      "https://docs.tenderly.co/node-rpc/rpc-reference",
+      "https://docs.tenderly.co/node-rpc/overview#public-endpoint-limits",
+    ],
     capabilities: { archive: true },
   },
   {
@@ -82,19 +80,32 @@ export const FLARE_MAINNET_REGISTRY: readonly FlarePublicRpcEndpoint[] = [
     capabilities: { archive: false, maxLogBlockRange: 100 },
   },
   {
-    id: "flare-tenderly-public",
-    provider: "Tenderly",
-    url: "https://flare.gateway.tenderly.co",
-    websocketUrl: "wss://flare.gateway.tenderly.co",
+    id: "flare-ankr-public",
+    provider: "Ankr",
+    url: "https://rpc.ankr.com/flare",
+    websocketUrl: "wss://rpc.ankr.com/flare/ws",
     sourceUrls: [
-      "https://docs.tenderly.co/node-rpc/rpc-reference",
-      "https://docs.tenderly.co/node-rpc/overview#public-endpoint-limits",
+      "https://dev.flare.network/network/overview",
+      "https://chainlist.org/chain/14",
     ],
     capabilities: { archive: true },
   },
+  {
+    id: "flare-public",
+    provider: "Flare",
+    url: FLARE_RPC_URL,
+    websocketUrl: FLARE_WS_URL,
+    sourceUrls: [
+      "https://dev.flare.network/network/overview",
+      "https://chainlist.org/chain/14",
+    ],
+    // State 128 blocks back already returns "missing trie node". The node's own error is
+    // "requested too many blocks ..., maximum is set to 30" for eth_getLogs.
+    capabilities: { archive: false, maxLogBlockRange: 30 },
+  },
 ].map((entry): FlarePublicRpcEndpoint => ({
   ...entry,
-  reviewedAt: "2026-11-08",
+  reviewedAt: "2026-12-08",
   supportedMethods: entry.id === "flare-drpc-public" ? drpcSupportedMethods : supportedMethods,
   capabilities: {
     debug: false, trace: false, batch: false,

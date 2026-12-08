@@ -188,7 +188,7 @@ describe("pool rolling log cache", () => {
   test("refreshes a hot latest filter with only its missing tail", async () => {
     const head = { value: 100 };
     const node = logsNode("a", head, TABLE);
-    const client = opened([node.config]);
+    const client = opened([node.config], { cache: { hotMinReads: 1 } });
     await client.probe();
     await client.request({ method: "eth_getLogs", params: [filter(90)] });
     head.value = 103;
@@ -329,7 +329,7 @@ describe("pool rolling log cache", () => {
           return gate.promise;
         })()
       : baseCall(request, options);
-    const client = opened([node.config]);
+    const client = opened([node.config], { cache: { hotMinReads: 1 } });
     await client.probe();
     const controller = new AbortController();
     const pending = client.request({ method: "eth_getLogs", params: [filter(90)], signal: controller.signal });

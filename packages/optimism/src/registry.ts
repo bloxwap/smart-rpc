@@ -13,36 +13,29 @@ export interface OptimismPublicRpcEndpoint extends EthereumEndpointConfig {
   readonly reviewedAt: string;
 }
 
-const DRPC_FILTER_METHODS = [
-  "eth_newFilter",
-  "eth_newBlockFilter",
-  "eth_newPendingTransactionFilter",
-  "eth_getFilterChanges",
-  "eth_getFilterLogs",
-  "eth_uninstallFilter",
-] as const;
-
 /**
- * Unknown provider quotas are not inferred; Pocket's published per-IP allowance is the only budget.
- * Capabilities were re-verified live on 2026-11-08: `batch` where a 10-item JSON batch succeeded
- * (10 is the official endpoint's advertised ceiling and the largest size verified elsewhere; dRPC
- * documents 3), and `archive` where historical state answered. Tenderly's archive starts at Bedrock.
+ * Unknown provider quotas are not inferred.
+ * Capabilities were re-verified live on 2026-12-08: `batch` where JSON batches succeeded
+ * (5 on Sentio, 10 elsewhere), and `archive` where historical state answered. Tenderly's
+ * archive starts at Bedrock.
  */
 export const OPTIMISM_MAINNET_REGISTRY: readonly OptimismPublicRpcEndpoint[] = [
   {
-    id: "optimism-publicnode",
-    url: "https://optimism-rpc.publicnode.com",
-    provider: "PublicNode",
+    id: "optimism-sentio",
+    url: "https://optimism.rpc.sentio.xyz",
+    provider: "Sentio",
     sourceUrls: [
       "https://chainlist.org/chain/10",
-      "https://www.publicnode.com/",
+      "https://docs.sentio.xyz/docs/supported-network",
     ],
-    reviewedAt: "2026-11-08",
-    // Historical state returns 403 "Archive requests require a personal token".
+    reviewedAt: "2026-12-08",
+    // Live-verified 2026-12-08: distinct historical archive state at block 1, 5-item batches,
+    // 1,000-block log span, and 8/8 concurrent burst stability (~49-54ms).
     capabilities: {
-      archive: false,
+      archive: true,
       batch: true,
-      maxBatchSize: 10,
+      maxBatchSize: 5,
+      maxLogBlockRange: 1_000,
       debug: false,
       trace: false,
       subscriptions: false,
@@ -58,7 +51,7 @@ export const OPTIMISM_MAINNET_REGISTRY: readonly OptimismPublicRpcEndpoint[] = [
       "https://docs.tenderly.co/node-rpc/rpc-reference",
       "https://docs.tenderly.co/node-rpc/overview#public-endpoint-limits",
     ],
-    reviewedAt: "2026-11-08",
+    reviewedAt: "2026-12-08",
     capabilities: {
       archive: true,
       batch: true,
@@ -70,24 +63,40 @@ export const OPTIMISM_MAINNET_REGISTRY: readonly OptimismPublicRpcEndpoint[] = [
     },
   },
   {
-    id: "optimism-drpc",
-    url: "https://optimism.drpc.org",
-    provider: "dRPC",
+    id: "optimism-nodies",
+    url: "https://optimism-public.nodies.app",
+    provider: "Nodies",
     sourceUrls: [
       "https://chainlist.org/chain/10",
-      "https://drpc.org/chainlist/optimism-mainnet-rpc",
-      "https://drpc.org/docs/howitworks/ratelimiting",
+      "https://docs.nodies.app/",
     ],
-    reviewedAt: "2026-11-08",
-    // The 2026-11-08 benchmark saw only 429s here; re-probes at 1-5 rps were clean, matching dRPC's
-    // documented regional free-tier reductions. Kept; the pool's breaker handles such windows.
-    unsupportedMethods: DRPC_FILTER_METHODS,
-    // Documented 3-item batch limit; keyless eth_getLogs spans over ~101 blocks fail (code 35).
+    reviewedAt: "2026-12-08",
+    // Live-verified 2026-12-08: ~93ms across reads with 8/8 concurrent burst stability and
+    // 10-item batches; replaces slower Pocket (188ms) default.
     capabilities: {
-      archive: true,
+      archive: false,
       batch: true,
-      maxBatchSize: 3,
-      maxLogBlockRange: 100,
+      maxBatchSize: 10,
+      debug: false,
+      trace: false,
+      subscriptions: false,
+      pinning: false,
+    },
+  },
+  {
+    id: "optimism-publicnode",
+    url: "https://optimism-rpc.publicnode.com",
+    provider: "PublicNode",
+    sourceUrls: [
+      "https://chainlist.org/chain/10",
+      "https://www.publicnode.com/",
+    ],
+    reviewedAt: "2026-12-08",
+    // Historical state returns 403 "Archive requests require a personal token".
+    capabilities: {
+      archive: false,
+      batch: true,
+      maxBatchSize: 10,
       debug: false,
       trace: false,
       subscriptions: false,
@@ -99,29 +108,10 @@ export const OPTIMISM_MAINNET_REGISTRY: readonly OptimismPublicRpcEndpoint[] = [
     url: OPTIMISM_RPC_URL,
     provider: "Optimism",
     sourceUrls: ["https://docs.optimism.io/op-mainnet/network-information/connecting-to-op"],
-    reviewedAt: "2026-11-08",
+    reviewedAt: "2026-12-08",
     // An 11+ item batch returns 413 -32014 "To send batches over 10 items, consider using a dedicated API provider".
     capabilities: {
       archive: true,
-      batch: true,
-      maxBatchSize: 10,
-      debug: false,
-      trace: false,
-      subscriptions: false,
-      pinning: false,
-    },
-  },
-  {
-    id: "optimism-pocket",
-    url: "https://op.api.pocket.network",
-    provider: "Pocket Network",
-    sourceUrls: ["https://docs.pocket.network/developers/supported-chains/"],
-    reviewedAt: "2026-11-08",
-    // Published: "2,000 requests per IP per minute" (about 33 per second).
-    rps: 33,
-    // Historical state is inconsistent across its backends ("insufficient changesets").
-    capabilities: {
-      archive: false,
       batch: true,
       maxBatchSize: 10,
       debug: false,

@@ -78,7 +78,12 @@ describe("Gnosis execution transport", () => {
 
   test("routes default historical state only to live-verified archive endpoints", async () => {
     const archive = GNOSIS_MAINNET_REGISTRY.filter(({ capabilities }) => capabilities?.archive).map(({ url }) => url);
-    expect(archive).toEqual(["https://gnosis.drpc.org", "https://rpc.gnosis.gateway.fm", "https://rpc.gnosischain.com"]);
+    expect(archive).toEqual([
+      "https://gnosis.gateway.tenderly.co",
+      "https://gnosis-rpc.publicnode.com",
+      "https://gnosis.drpc.org",
+      "https://rpc.gnosischain.com",
+    ]);
     const wire = mock(({ method }) => identity(method));
     const pool = gnosis({ fetchFn: wire.fetchFn, headLag: idle, race: false });
     try {

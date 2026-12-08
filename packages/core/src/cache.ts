@@ -31,7 +31,7 @@ export const DEFAULT_CACHE_REFRESH_INTERVAL_MS = 1_000;
 export const DEFAULT_CACHE_HOT_KEYS = 64;
 
 /** Reads of a key before it enters the hot set for background refresh. */
-export const DEFAULT_CACHE_HOT_MIN_READS = 1;
+export const DEFAULT_CACHE_HOT_MIN_READS = 2;
 
 /** A key not read for this long is no longer refreshed. */
 export const DEFAULT_CACHE_HOT_IDLE_MS = 30_000;
@@ -62,7 +62,7 @@ export interface CacheOptions {
   refreshInterval?: number | false | undefined;
   /** Keys kept hot, least recently read first out. Default: 64. */
   hotKeys?: number | undefined;
-  /** Reads of a key required before it enters the hot set for background refresh. Default: 1. */
+  /** Reads of a key required before it enters the hot set for background refresh. Default: 2. */
   hotMinReads?: number | undefined;
   /** A key not read for this many milliseconds stops being refreshed. Default: 30000. */
   hotIdleMs?: number | undefined;

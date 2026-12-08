@@ -39,7 +39,7 @@ export const ETHEREUM_MAINNET_REGISTRY: readonly EthereumPublicRpcEndpoint[] = [
       "https://drpc.org/docs/ethereum-api",
       "https://drpc.org/docs/howitworks/ratelimiting",
     ],
-    reviewedAt: "2026-11-08",
+    reviewedAt: "2026-12-08",
     // The published free-tier CU allowance applies to keyed free accounts; keyless public
     // endpoints use separate, unpublished per-network limits, so no budget is asserted.
     unsupportedMethods: DRPC_FILTER_METHODS,
@@ -48,27 +48,17 @@ export const ETHEREUM_MAINNET_REGISTRY: readonly EthereumPublicRpcEndpoint[] = [
     capabilities: { archive: true, batch: true, maxBatchSize: 3, maxLogBlockRange: 100 },
   },
   {
-    id: "ethereum-publicnode",
-    url: "https://ethereum-rpc.publicnode.com",
-    provider: "PublicNode",
-    sourceUrls: ["https://ethereum.publicnode.com/"],
-    reviewedAt: "2026-11-08",
-    // No numeric keyless limit is published. Historical state (even ~1,000 blocks back)
-    // returns HTTP 403 "Archive requests require a personal token".
-    capabilities: { archive: false },
-  },
-  {
-    id: "ethereum-nownodes",
-    url: "https://public-eth.nownodes.io",
-    provider: "NOWNodes",
-    sourceUrls: ["https://nownodes.io/public-endpoints"],
-    reviewedAt: "2026-11-08",
-    // Published public-endpoint limit: "Rate limit: 5 RPS".
-    rps: 5,
-    burst: 5,
-    // eth_getLogs timed out (>10 s) even for a single-block query in repeated runs.
-    unsupportedMethods: ["eth_getLogs"],
-    capabilities: { archive: false },
+    id: "ethereum-sentio",
+    url: "https://mainnet.rpc.sentio.xyz",
+    provider: "Sentio",
+    sourceUrls: [
+      "https://chainlist.org/chain/1",
+      "https://docs.sentio.xyz/docs/supported-network",
+    ],
+    reviewedAt: "2026-12-08",
+    // Live-verified 2026-12-08: distinct historical archive state at block 1, 5-item JSON-RPC
+    // batches (10-item batches return 429), and eth_getLogs capped at 1,000 blocks.
+    capabilities: { archive: true, batch: true, maxBatchSize: 5, maxLogBlockRange: 1_000 },
   },
   {
     id: "ethereum-tenderly",
@@ -78,22 +68,35 @@ export const ETHEREUM_MAINNET_REGISTRY: readonly EthereumPublicRpcEndpoint[] = [
       "https://docs.tenderly.co/node-rpc/rpc-reference",
       "https://docs.tenderly.co/node-rpc/overview#public-endpoint-limits",
     ],
-    reviewedAt: "2026-11-08",
+    reviewedAt: "2026-12-08",
     // Keyless limits are a 1 GB/day per-IP egress cap, not a request rate.
     // Over 3,000 log results returns -32602, indistinguishable from invalid caller params.
     // Route log queries to the other providers instead of making that terminal error.
     unsupportedMethods: ["eth_getLogs"],
-    capabilities: { archive: true },
+    capabilities: { archive: true, batch: true, maxBatchSize: 10 },
   },
   {
-    id: "ethereum-pocket",
-    url: "https://eth.api.pocket.network",
-    provider: "Pocket Network",
-    sourceUrls: ["https://docs.pocket.network/developers/supported-chains/"],
-    reviewedAt: "2026-11-08",
-    // Published: "2,000 requests per IP per minute" (about 33 per second).
-    rps: 33,
-    capabilities: { archive: true },
+    id: "ethereum-nodies",
+    url: "https://ethereum-public.nodies.app",
+    provider: "Nodies",
+    sourceUrls: [
+      "https://docs.nodies.app/",
+      "https://chainlist.org/chain/1",
+    ],
+    reviewedAt: "2026-12-08",
+    // Live-verified 2026-12-08: distinct historical archive state at block 1 and 10-item batches.
+    // Replaces slower NOWNodes (220ms) and Pocket (195ms) defaults.
+    capabilities: { archive: true, batch: true, maxBatchSize: 10 },
+  },
+  {
+    id: "ethereum-publicnode",
+    url: "https://ethereum-rpc.publicnode.com",
+    provider: "PublicNode",
+    sourceUrls: ["https://ethereum.publicnode.com/"],
+    reviewedAt: "2026-12-08",
+    // No numeric keyless limit is published. Historical state (even ~1,000 blocks back)
+    // returns HTTP 403 "Archive requests require a personal token".
+    capabilities: { archive: false, batch: true, maxBatchSize: 10 },
   },
 ];
 

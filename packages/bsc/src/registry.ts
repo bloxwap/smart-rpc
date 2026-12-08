@@ -39,15 +39,34 @@ const networkDocs = "https://docs.bnbchain.org/bnb-smart-chain/developers/json_r
  * but not consistently on its other chains' supplier sets, so it stays disabled there.
  */
 export const BSC_MAINNET_REGISTRY: readonly BscPublicRpcEndpoint[] = [
+  {
+    id: "bsc-sentio",
+    url: "https://bsc.rpc.sentio.xyz",
+    provider: "Sentio",
+    sourceUrls: [chainList, "https://docs.sentio.xyz/docs/supported-network"],
+    reviewedAt: "2026-12-08",
+    unsupportedMethods: [...BSC_EXTENSION_METHODS],
+    capabilities: {
+      archive: true,
+      pinning: false,
+      blockTags: ["latest", "pending"] as const,
+      debug: false,
+      trace: false,
+      subscriptions: false,
+      batch: false,
+      maxLogBlockRange: 1_000,
+    },
+  },
   ...[
-    ["bnb-dataseed", BSC_RPC_URL],
     ["bnb-public-dataseed", "https://bsc-dataseed-public.bnbchain.org"],
+    ["bnb-dataseed", BSC_RPC_URL],
+    ["bnb-ninicoin-dataseed", "https://bsc-dataseed1.ninicoin.io"],
   ].map(([id, url]) => ({
     id: id!,
     url: url!,
     provider: "BNB Chain public dataseeds",
     sourceUrls: [networkDocs, chainList],
-    reviewedAt: "2026-11-08",
+    reviewedAt: "2026-12-08",
     rps: 5,
     burst: 10,
     providerGroup: "bnb-public-dataseeds",
@@ -68,45 +87,8 @@ export const BSC_MAINNET_REGISTRY: readonly BscPublicRpcEndpoint[] = [
     url: "https://bsc-rpc.publicnode.com",
     provider: "PublicNode",
     sourceUrls: [networkDocs, chainList, "https://bsc.publicnode.com/"],
-    reviewedAt: "2026-11-08",
+    reviewedAt: "2026-12-08",
     unsupportedMethods: [...BSC_EXTENSION_METHODS],
-    capabilities: {
-      archive: false,
-      pinning: false,
-      blockTags: ["latest", "pending"] as const,
-      debug: false,
-      trace: false,
-      subscriptions: false,
-      batch: false,
-    },
-  },
-  {
-    id: "bsc-thirdweb",
-    url: "https://56.rpc.thirdweb.com",
-    provider: "thirdweb",
-    sourceUrls: [networkDocs, chainList, "https://portal.thirdweb.com/infrastructure/rpc-edge/overview"],
-    reviewedAt: "2026-11-08",
-    unsupportedMethods: [...BSC_EXTENSION_METHODS],
-    capabilities: {
-      archive: true,
-      pinning: false,
-      blockTags: ["latest", "pending"] as const,
-      debug: false,
-      trace: false,
-      subscriptions: false,
-      batch: false,
-    },
-  },
-  {
-    id: "bsc-pocket",
-    url: "https://bsc.api.pocket.network",
-    provider: "Pocket Network",
-    sourceUrls: [networkDocs, chainList, "https://api.pocket.network/"],
-    reviewedAt: "2026-11-08",
-    // eth_getLogs without an address returned -32602 "missing required field 'address'"
-    // on 9/9 calls (1-50 blocks) across three 2026-11-08 runs. That code is terminal, so
-    // it would reach the caller instead of failing over; thirdweb and PublicNode serve logs.
-    unsupportedMethods: ["eth_getLogs", ...BSC_EXTENSION_METHODS],
     capabilities: {
       archive: false,
       pinning: false,

@@ -104,7 +104,7 @@ describe("Flare execution transport", () => {
     const byId = Object.fromEntries(FLARE_MAINNET_REGISTRY.map((entry) => [entry.id, entry.capabilities]));
     expect(FLARE_MAINNET_REGISTRY.every(({ capabilities }) => capabilities?.blockTags?.includes("finalized"))).toBe(true);
     expect(Object.entries(byId).filter(([, caps]) => caps?.archive).map(([id]) => id))
-      .toEqual(["flare-quicknode-public", "flare-tenderly-public"]);
+      .toEqual(["flare-quicknode-public", "flare-tenderly-public", "flare-ankr-public"]);
     expect(byId["flare-public"]?.maxLogBlockRange).toBe(30);
     expect(byId["flare-drpc-public"]?.maxLogBlockRange).toBe(100);
   });

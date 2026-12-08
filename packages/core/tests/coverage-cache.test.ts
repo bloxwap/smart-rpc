@@ -87,7 +87,7 @@ function sourced(
   fake: ReturnType<typeof fakeSource>,
   policy: CachePolicy = evmCachePolicy(),
 ): ReadCache {
-  return new ReadCache(resolveCache(options), policy, fake.source);
+  return new ReadCache(resolveCache({ hotMinReads: 1, ...options }), policy, fake.source);
 }
 
 /** Let queued microtasks (a head-change round and the reads it starts) settle. */
@@ -613,5 +613,54 @@ describe("head-change rounds", () => {
       result: [log(95, 0), log(101, 0)],
       stale: 0,
     });
+  });
+
+  test("re-reading an older hot key promotes it in LRU order and normalizes primitive params", () => {
+    expect(evmCachePlan("eth_getBlockByNumber", ["latest", false])?.params).toEqual(["latest", false]);
+    const fake = fakeSource();
+    const cache = sourced({ refreshInterval: false, hotKeys: 2 }, fake);
+    const first = missed(cache, "eth_getBalance", [ADDRESS, "latest"]);
+    first.fill("0x1", 100);
+    const second = missed(cache, "eth_getBalance", [OTHER, "latest"]);
+    second.fill("0x2", 100);
+    // Re-read the older hot key so it moves to the newest position before enrolling a third key.
+    expect(cache.lookup("eth_getBalance", [ADDRESS, "latest"], true)).toEqual({ hit: true, result: "0x1", stale: 0 });
+    const third = missed(cache, "eth_getBalance", ["0x00000000000000000000000000000000000000bb", "latest"]);
+    third.fill("0x3", 100);
+    expect(cache.stats().hotKeys).toBe(2);
+  });
+
+  test("touch re-arms an overdue timer, inactive rounds stop early, and fixed-end or unready logs skip refresh", async () => {
+    vi.useFakeTimers();
+    let wall = 1_000;
+    vi.spyOn(Date, "now").mockImplementation(() => wall);
+    const fake = fakeSource();
+    const cache = sourced({ refreshInterval: 500, maxStaleBlocks: 0 }, fake);
+    try {
+      // Enroll a hot fixed-end log query so #timer is armed and #hot has a non-latest log plan.
+      const fixedLog = missed(cache, "eth_getLogs", [{ address: ADDRESS, fromBlock: "0x5a", toBlock: "0x60" }]);
+      fixedLog.fetch?.complete([log(95, 0)]);
+      // Advance Date.now past the due time without running timers, then touch() to re-arm.
+      wall = 2_000;
+      cache.touch();
+
+      // Inactive source skips #round early.
+      fake.state.active = false;
+      cache.headChanged();
+      await settle();
+      expect(fake.reads).toEqual([]);
+
+      // Active source skips fixed-end log queries (log.to !== "latest") and unready latest log queries.
+      fake.state.active = true;
+      const latestLog = missed(cache, "eth_getLogs", [{ address: OTHER, fromBlock: "0x5a", toBlock: "latest" }]);
+      latestLog.fetch?.complete([log(95, 0)]);
+      fake.state.head = 101;
+      fake.state.ready = false;
+      cache.headChanged();
+      await settle();
+      expect(fake.reads).toEqual([]);
+    } finally {
+      cache.close();
+    }
   });
 });

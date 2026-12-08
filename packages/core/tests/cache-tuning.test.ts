@@ -106,10 +106,10 @@ afterEach(() => {
 
 describe("cache tuning configuration", () => {
   test("exports defaults and resolves timedMaxAgeMs from maxAgeMs unless overridden", () => {
-    expect(DEFAULT_CACHE_HOT_MIN_READS).toBe(1);
+    expect(DEFAULT_CACHE_HOT_MIN_READS).toBe(2);
     expect(DEFAULT_CACHE_MAX_REFRESHES_PER_TICK).toBe(64);
     expect(resolveCache(true)).toMatchObject({
-      hotMinReads: 1,
+      hotMinReads: 2,
       maxRefreshesPerTick: 64,
       timedMaxAgeMs: 2_000,
     });
@@ -211,7 +211,7 @@ describe("maxRefreshesPerTick", () => {
       if (method === "eth_getLogs") return { result: [log(fake.state.head ?? 101, 0)], block: undefined };
       return { result: params, block: fake.state.head };
     });
-    const cache = sourced({ refreshInterval: false, maxRefreshesPerTick: 2, maxStaleBlocks: 0 }, fake);
+    const cache = sourced({ refreshInterval: false, maxRefreshesPerTick: 2, maxStaleBlocks: 0, hotMinReads: 1 }, fake);
 
     // 3 latest keys + 1 rolling log key = 4 hot keys.
     for (const data of ["0x01", "0x02", "0x03"]) {
@@ -309,7 +309,7 @@ describe("timedMaxAgeMs", () => {
     vi.setSystemTime(0);
     const fake = fakeSource(() => ({ result: "0xbb", block: undefined }));
     const cache = sourced(
-      { refreshInterval: 1_000, timedMaxAgeMs: 5_000, maxAgeMs: 5_000 },
+      { refreshInterval: 1_000, timedMaxAgeMs: 5_000, maxAgeMs: 5_000, hotMinReads: 1 },
       fake,
       evmCachePolicy({ isTimedCall: () => true }),
     );
@@ -332,7 +332,7 @@ describe("timedMaxAgeMs", () => {
     const policy = evmCachePolicy({
       isTimedCall: (call) => (call as { data?: string }).data === "0x99",
     });
-    const evicted = sourced({ refreshInterval: 1_000, timedMaxAgeMs: 10_000, maxEntries: 1 }, evictedFake, policy);
+    const evicted = sourced({ refreshInterval: 1_000, timedMaxAgeMs: 10_000, maxEntries: 1, hotMinReads: 1 }, evictedFake, policy);
     missed(evicted, "eth_call", [tx("0x99")]).fill("0xaa", undefined);
     // Evict the timed entry with another key while keeping the timed key hot.
     missed(evicted, "eth_call", [tx("0x01")]).fill("0x11", 100);
@@ -349,7 +349,7 @@ describe("cold-start tick and redundant probe suppression", () => {
     const fake = fakeSource();
     fake.state.head = undefined;
     fake.source.now = () => Date.now();
-    const cache = sourced({ refreshInterval: 100 }, fake);
+    const cache = sourced({ refreshInterval: 100, hotMinReads: 1 }, fake);
 
     const miss = missed(cache, "eth_call", [TX]);
     expect(vi.getTimerCount()).toBe(0);
@@ -382,7 +382,7 @@ describe("cold-start tick and redundant probe suppression", () => {
     const fake = fakeSource();
     fake.state.head = undefined;
     fake.source.now = () => Date.now();
-    const cache = sourced({ refreshInterval: 100 }, fake);
+    const cache = sourced({ refreshInterval: 100, hotMinReads: 1 }, fake);
 
     const filter = { address: ADDRESS, fromBlock: "0x60", toBlock: "0x64" };
     const miss = missed(cache, "eth_getLogs", [filter]);
@@ -401,7 +401,7 @@ describe("cold-start tick and redundant probe suppression", () => {
       fake.state.head === undefined
         ? undefined
         : { block: fake.state.head, ageMs: Math.max(0, Date.now() - fake.state.headAt) };
-    const cache = sourced({ refreshInterval: 1_000 }, fake);
+    const cache = sourced({ refreshInterval: 1_000, hotMinReads: 1 }, fake);
 
     missed(cache, "eth_call", [TX]).fill("0x1", 100);
 

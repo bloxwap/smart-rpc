@@ -39,9 +39,9 @@ describe("Arbitrum One", () => {
       expect(ARBITRUM_MAINNET_ENDPOINTS).toEqual(ARBITRUM_MAINNET_REGISTRY.map(({ url }) => url));
       expect(ARBITRUM_MAINNET_ENDPOINTS.length).toBeGreaterThanOrEqual(1);
       expect(ARBITRUM_MAINNET_ENDPOINTS.length).toBeLessThanOrEqual(5);
-      expect(ARBITRUM_MAINNET_ENDPOINTS[0]).toBe(ARBITRUM_RPC_URL);
+      expect(ARBITRUM_MAINNET_ENDPOINTS).toContain(ARBITRUM_RPC_URL);
       expect(rpc.endpoints.map(({ url }) => url)).toEqual(ARBITRUM_MAINNET_ENDPOINTS);
-      expect(ARBITRUM_MAINNET_REGISTRY[0]?.capabilities).toMatchObject({ subscriptions: false, archive: false, batch: true, maxBatchSize: 10 });
+      expect(ARBITRUM_MAINNET_REGISTRY[0]?.capabilities).toMatchObject({ subscriptions: false, archive: true, batch: true, maxBatchSize: 5, maxLogBlockRange: 1_000 });
       expect(mock.calls).toEqual([]);
     } finally { rpc.close(); }
   });
@@ -49,11 +49,11 @@ describe("Arbitrum One", () => {
   test("registry records re-verified archive, batch and log-range capabilities", () => {
     const byId = new Map(ARBITRUM_MAINNET_REGISTRY.map((endpoint) => [endpoint.id, endpoint]));
     expect(ARBITRUM_MAINNET_REGISTRY.filter(({ capabilities }) => capabilities.archive).map(({ id }) => id))
-      .toEqual(["arbitrum-pocket", "arbitrum-tenderly"]);
+      .toEqual(["arbitrum-sentio", "arbitrum-tenderly"]);
+    expect(byId.get("arbitrum-sentio")?.capabilities).toMatchObject({ archive: true, batch: true, maxBatchSize: 5, maxLogBlockRange: 1_000 });
     expect(byId.get("arbitrum-drpc")?.capabilities).toMatchObject({ batch: true, maxBatchSize: 3, maxLogBlockRange: 100 });
-    expect(byId.get("arbitrum-pocket")).toMatchObject({ rps: 33 });
     for (const endpoint of ARBITRUM_MAINNET_REGISTRY) {
-      expect(endpoint.reviewedAt).toBe("2026-11-08");
+      expect(endpoint.reviewedAt).toBe("2026-12-08");
       expect(endpoint.capabilities).toMatchObject({ batch: true, debug: false, trace: false, subscriptions: false, pinning: false });
       expect(endpoint.capabilities.blockTags).toEqual(["latest", "pending"]);
     }
@@ -66,7 +66,7 @@ describe("Arbitrum One", () => {
       await rpc.request({ method: "eth_getBalance", params: ["0x0000000000000000000000000000000000000001", "0x1600000"] });
       const reads = mock.calls.filter(({ method }) => method === "eth_getBalance").map(({ url }) => new URL(url).host);
       expect(reads).toHaveLength(1);
-      expect(["arb-one.api.pocket.network", "arbitrum.gateway.tenderly.co"]).toContain(reads[0]);
+      expect(["arbitrum-one.rpc.sentio.xyz", "arbitrum.gateway.tenderly.co"]).toContain(reads[0]);
     } finally { rpc.close(); }
   });
 
@@ -185,7 +185,8 @@ describe("Arbitrum One", () => {
     { method: "eth_getBlockByNumber", params: ["finalized", false] },
   ])("does not send unverified $method capabilities to the public default", async (request) => {
     const mock = mockRpc(({ method }) => method === "eth_chainId" ? "0xa4b1" : "0x100");
-    const rpc = arbitrum({ ...quiet, endpoints: [ARBITRUM_MAINNET_REGISTRY[0]!], fetchFn: mock.fetchFn });
+    const official = ARBITRUM_MAINNET_REGISTRY.find(({ id }) => id === "arbitrum-public")!;
+    const rpc = arbitrum({ ...quiet, endpoints: [official], fetchFn: mock.fetchFn });
     try {
       await expect(rpc.request(request)).rejects.toThrow();
       expect(mock.calls.filter(({ method }) => method === request.method)).toEqual([]);

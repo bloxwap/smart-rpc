@@ -54,6 +54,10 @@ describe("HyperEVM capabilities", () => {
 
   test("records probe-verified public log ranges, batching, archive state, extensions, and WebSocket URLs", () => {
     const byId = new Map([...HYPEREVM_MAINNET_REGISTRY, ...HYPEREVM_TESTNET_REGISTRY].map((endpoint) => [endpoint.id, endpoint]));
+    expect(byId.get("sentio-mainnet")?.capabilities).toMatchObject({
+      archive: true, precompiles: false, pinning: false, batch: true, maxBatchSize: 5, maxLogBlockRange: 1_000,
+    });
+    expect(byId.get("sentio-mainnet")?.unsupportedMethods).toEqual(HYPEREVM_SAFE_METHODS);
     expect(byId.get("hyperliquid-mainnet")?.capabilities).toMatchObject({ archive: false, batch: false, maxLogBlockRange: 50 });
     expect(byId.get("drpc-mainnet")?.capabilities).toMatchObject({ archive: true, pinning: false, batch: true, maxBatchSize: 3, maxLogBlockRange: 100 });
     expect(byId.get("drpc-mainnet")?.unsupportedMethods).toEqual(expect.arrayContaining([...HYPEREVM_SAFE_METHODS]));
@@ -79,6 +83,22 @@ describe("HyperEVM capabilities", () => {
       ]),
     );
     expect(HYPEREVM_TESTNET_WEBSOCKET_ENDPOINTS).toEqual(["wss://hyperliquid-testnet.drpc.org"]);
+  });
+
+  test("routes HyperCore precompile eth_call away from endpoints with precompiles: false", async () => {
+    const sentio = HYPEREVM_MAINNET_REGISTRY.find(({ id }) => id === "sentio-mainnet")!;
+    const drpc = HYPEREVM_MAINNET_REGISTRY.find(({ id }) => id === "drpc-mainnet")!;
+    const mock = mockRpc(({ method }) => method === "eth_chainId" ? "0x3e7" : `0x${"0".repeat(62)}01`);
+    const client = hyperevm({ ...base, endpoints: [sentio, drpc], fetchFn: mock.fetchFn });
+    try {
+      await client.request({
+        method: "eth_call",
+        params: [{ to: "0x0000000000000000000000000000000000000809", data: "0x" }, "latest"],
+      });
+      const calls = mock.calls.filter((call) => call.method === "eth_call");
+      expect(calls).toHaveLength(1);
+      expect(new URL(calls[0]!.url).href).toBe(new URL(drpc.url).href);
+    } finally { client.close?.(); }
   });
 
   test.each([

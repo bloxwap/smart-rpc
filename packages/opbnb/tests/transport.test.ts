@@ -60,8 +60,8 @@ describe("opBNB execution transport", () => {
       expect(endpoint.provider).toBeTruthy();
       expect(endpoint.sourceUrls.length).toBeGreaterThan(0);
     }
-    // Historical state only where verified live; dRPC's public eth_getLogs path fails.
-    expect(OPBNB_MAINNET_REGISTRY.filter(({ capabilities }) => capabilities?.archive).map(({ id }) => id)).toEqual(["opbnb-thirdweb"]);
+    // Historical state stays disabled on public defaults; thirdweb and dRPC are excluded.
+    expect(OPBNB_MAINNET_REGISTRY.filter(({ capabilities }) => capabilities?.archive).map(({ id }) => id)).toEqual([]);
     expect(OPBNB_MAINNET_REGISTRY.some(({ id }) => id === "opbnb-drpc")).toBe(false);
   });
 

@@ -737,51 +737,32 @@ function buildPool(
         return true;
       });
     }
+    // When racing is enabled, verify the top-2 cold endpoints in parallel instead of serially.
+    // Request 0 already verifies the rival in pickRivals(), so overlapping both checks costs zero
+    // extra identity calls while cutting cold-start latency to min(primary, backup) and escaping a
+    // stalled primary immediately.
+    const secondary = checkChain(backup, operation);
     return untilAborted(
       new Promise<boolean>((resolve) => {
         let settled = false;
-        const done = (value: boolean): void => {
-          settled = true;
-          clearTimeout(timer);
-          parent?.removeEventListener("abort", stop);
-          resolve(value);
-        };
-        const stop = (): void => {
-          settled = true;
-          clearTimeout(timer);
-        };
-        parent?.addEventListener("abort", stop, { once: true });
-        const timer = setTimeout(() => {
-          /* v8 ignore next -- @preserve settling clears the cold-verify timer first */
-          if (settled) return;
-          if (
-            (/* v8 ignore next -- @preserve send always receives a registered signal */ operation?.remaining ?? 2) <= 1 ||
-            !budgets.has(backup.id, policy.identityMethod) ||
-            (backup.providerGroup !== undefined && !spare(backup.id, policy.identityMethod))
-          ) {
-            return;
-          }
-          void checkChain(backup, operation).then((reason) => {
-            if (settled) return;
-            if (!reason) {
-              done(false);
-              return;
-            }
-            exclude.add(backup.id);
-            errors.push(reason);
-          });
-        }, boundedTimer(Math.min(100, Math.floor(timeout / 4))));
-        unrefTimer(timer);
-        void primary.then((reason) => {
+        let pending = 2;
+        const handle = (id: string, reason: Error | undefined): void => {
           if (settled) return;
           if (!reason) {
-            done(false);
+            settled = true;
+            resolve(false);
             return;
           }
-          exclude.add(endpoint.id);
+          exclude.add(id);
           errors.push(reason);
-          done(true);
-        });
+          pending -= 1;
+          if (pending === 0) {
+            settled = true;
+            resolve(true);
+          }
+        };
+        void primary.then((reason) => handle(endpoint.id, reason));
+        void secondary.then((reason) => handle(backup.id, reason));
       }),
       parent,
     );
@@ -794,7 +775,7 @@ function buildPool(
     priority: RpcPriority,
     operation: Operation | undefined,
   ): BuiltEndpoint | undefined => {
-    if ((/* v8 ignore next -- @preserve send always receives a registered signal */ operation?.remaining ?? 2) <= 1) return undefined;
+    if ((/* v8 ignore next -- @preserve send always receives a registered signal */ operation?.remaining ?? 3) <= 2) return undefined;
     const skip = new Set(exclude);
     skip.add(primaryId);
     const candidate = pickFromBoard(method, skip, "best", priority);
@@ -874,6 +855,7 @@ function buildPool(
     parent: AbortSignal | undefined,
     hedged: boolean,
     sampleLatency: boolean,
+    trackInflight = sampleLatency,
   ): Inflight => {
     const operation = parent ? operations.get(parent) : undefined;
     operation?.check();
@@ -890,7 +872,7 @@ function buildPool(
     const target = byId.get(endpoint.id);
     /* v8 ignore next -- @preserve every ranked endpoint is in byId */
     if (!target) throw new Error(`Unknown RPC endpoint: ${endpoint.id}`);
-    const end = board.begin(endpoint.id, timeout + INFLIGHT_GRACE_MS);
+    const end = trackInflight ? board.begin(endpoint.id, timeout + INFLIGHT_GRACE_MS) : noProgress;
     emit({ type: "request", endpoint: endpoint.url, method });
     const started = now();
     let stopWatching = noProgress;
@@ -1069,11 +1051,12 @@ function buildPool(
     errors: Error[],
     race: boolean,
     priority: RpcPriority,
+    background = false,
   ): Promise<unknown> => {
     const operation = parent ? operations.get(parent) : /* v8 ignore next -- @preserve send always receives a registered signal */ undefined;
     // Reserve the foreground request before speculative identity checks can spend
     // the last provider token shared by its URLs.
-    const lead = start(endpoint, method, params, parent, false, true);
+    const lead = start(endpoint, method, params, parent, false, true, !background);
     const rivals = race && (/* v8 ignore next -- @preserve send always receives a registered signal */ operation?.remaining ?? 1) > 0 ? pickRivals(method, exclude, priority, parent) : [];
     const started = [lead];
     const raced = [endpoint.url];
@@ -1251,6 +1234,7 @@ function buildPool(
           errors,
           attempt === 0 && racing,
           priority,
+          background,
         );
         if (stateful?.create.includes(method) && typeof result === "string") {
           const handle = `0x${(++handleSequence).toString(16)}`;

@@ -90,15 +90,15 @@ describe("Base transport", () => {
   test("registry records re-verified capabilities, documented budgets and method exclusions", () => {
     const byId = new Map(BASE_MAINNET_REGISTRY.map((endpoint) => [endpoint.id, endpoint]));
     expect(byId.get("base-mainnet")?.unsupportedMethods).toEqual(["eth_getLogs"]);
+    expect(byId.get("base-sentio")?.capabilities).toMatchObject({ archive: true, batch: true, maxBatchSize: 5, maxLogBlockRange: 1_000 });
     expect(byId.get("base-drpc")?.capabilities).toMatchObject({ batch: true, maxBatchSize: 3, maxLogBlockRange: 100 });
-    expect(byId.get("base-pocket")?.rps).toBe(33);
     expect(BASE_MAINNET_REGISTRY.filter(({ capabilities }) => capabilities?.archive).map(({ id }) => id))
-      .toEqual(["base-drpc", "base-mainnet", "base-tenderly", "base-pocket"]);
+      .toEqual(["base-sentio", "base-drpc", "base-tenderly", "base-mainnet"]);
     for (const endpoint of BASE_MAINNET_REGISTRY) {
-      expect(endpoint.reviewedAt).toBe("2026-11-08");
+      expect(endpoint.reviewedAt).toBe("2026-12-08");
       expect(endpoint.capabilities).toMatchObject({ batch: true, debug: false, trace: false, subscriptions: false, pinning: false });
       expect(endpoint.capabilities?.maxBatchSize).toBeLessThanOrEqual(10);
-      if (endpoint.provider !== "Pocket Network") expect(endpoint.rps).toBeUndefined();
+      expect(endpoint.rps).toBeUndefined();
     }
   });
 

@@ -324,8 +324,25 @@ describe("race", () => {
     const roomy = build(4);
     await expect(roomy.client.request(read)).resolves.toBe("0xa");
     await hops(20);
-    expect(roomy.b.methods()).toEqual(["eth_chainId"]);
+    // Parallel cold verification verifies `b` alongside `a` and races the first read within the 4-request budget.
+    expect(roomy.b.methods()).toEqual(["eth_chainId", "eth_getBalance"]);
     roomy.client.close();
+
+    // When a verified lead dispatches while a cold rival still needs verification, pickRivals requires > 1 remaining.
+    const lead = node("lead", identity);
+    const cold = node("cold", identity);
+    const third = pool([lead.config, cold.config], {
+      verifyIdentity: true,
+      race: true,
+      routing: "best",
+      operationBudget: { maxRequests: 3 },
+      now: () => 0,
+    });
+    await third.warmup({ maxEndpoints: 1 });
+    await expect(third.request(read)).resolves.toBe("0xa");
+    await hops(20);
+    expect(cold.methods()).toEqual(["eth_chainId"]);
+    third.close();
   });
 
   test("starts only as many racers as the operation budget allows", async () => {

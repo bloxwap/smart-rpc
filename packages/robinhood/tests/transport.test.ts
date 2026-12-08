@@ -50,18 +50,19 @@ describe("Robinhood mainnet", () => {
     } finally { pool.close(); }
   });
 
-  test("registry records re-verified providers, capabilities and the published Pocket allowance", () => {
+  test("registry records re-verified providers and capabilities", () => {
     expect(ROBINHOOD_MAINNET_ENDPOINTS).not.toContain("https://4663.rpc.thirdweb.com");
     expect(ROBINHOOD_MAINNET_ENDPOINTS).toContain("https://rpc-robinhood.globalstake.io");
     expect(ROBINHOOD_MAINNET_REGISTRY.filter(({ capabilities }) => capabilities.archive).map(({ provider }) => provider))
-      .toEqual(["POKT Network"]);
+      .toEqual(["Sentio"]);
     for (const endpoint of ROBINHOOD_MAINNET_REGISTRY) {
-      expect(endpoint.reviewedAt).toBe("2026-11-08");
+      expect(endpoint.reviewedAt).toBe("2026-12-08");
       expect(endpoint.capabilities).toMatchObject({ batch: true, pinning: false, debug: false, trace: false, subscriptions: false });
       expect(endpoint.capabilities.blockTags).toEqual(["latest", "pending"]);
-      if (endpoint.provider === "POKT Network") expect(endpoint).toMatchObject({ rps: 33 });
-      else expect("rps" in endpoint).toBe(false);
+      expect("rps" in endpoint).toBe(false);
     }
+    expect(ROBINHOOD_MAINNET_REGISTRY.find(({ provider }) => provider === "Sentio")?.capabilities)
+      .toMatchObject({ archive: true, maxBatchSize: 5, maxLogBlockRange: 1_000 });
     expect(ROBINHOOD_MAINNET_REGISTRY.find(({ provider }) => provider === "dRPC")?.capabilities)
       .toMatchObject({ maxBatchSize: 3, maxLogBlockRange: 100 });
   });

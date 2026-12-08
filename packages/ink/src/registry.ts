@@ -29,28 +29,15 @@ const sources = [
  */
 export const INK_MAINNET_REGISTRY = [
   {
-    url: INK_SECONDARY_RPC_URL,
-    provider: "QuickNode",
-    sourceUrls: [...sources, "https://chainlist.org/chain/57073"],
-    reviewedAt: "2026-11-08",
-    websocketUrls: ["wss://rpc-qnd.inkonchain.com"],
-    capabilities: {
-      archive: true,
-      debug: false,
-      trace: false,
-      subscriptions: false,
-      pinning: false,
-      batch: true,
-      maxBatchSize: 10,
-      blockTags: ["latest", "pending"],
-    },
-  },
-  {
-    url: "https://rpc-ten.inkonchain.com",
+    url: "https://ink.gateway.tenderly.co",
     provider: "Tenderly",
-    sourceUrls: [...sources, "https://docs.tenderly.co/node-rpc/overview#public-endpoint-limits"],
-    reviewedAt: "2026-11-08",
-    websocketUrls: ["wss://rpc-ten.inkonchain.com"],
+    sourceUrls: [
+      "https://docs.tenderly.co/node-rpc/rpc-reference",
+      "https://docs.tenderly.co/node-rpc/overview#public-endpoint-limits",
+      "https://chainlist.org/chain/57073",
+    ],
+    reviewedAt: "2026-12-08",
+    websocketUrls: ["wss://ink.gateway.tenderly.co"],
     capabilities: {
       archive: true,
       debug: false,
@@ -66,8 +53,42 @@ export const INK_MAINNET_REGISTRY = [
     url: "https://ink-rpc.publicnode.com",
     provider: "PublicNode",
     sourceUrls: ["https://ink.publicnode.com/", "https://chainlist.org/chain/57073"],
-    reviewedAt: "2026-11-08",
+    reviewedAt: "2026-12-08",
     websocketUrls: ["wss://ink-rpc.publicnode.com"],
+    capabilities: {
+      archive: true,
+      debug: false,
+      trace: false,
+      subscriptions: false,
+      pinning: false,
+      batch: true,
+      maxBatchSize: 10,
+      blockTags: ["latest", "pending"],
+    },
+  },
+  {
+    url: "https://rpc-ten.inkonchain.com",
+    provider: "Tenderly",
+    sourceUrls: [...sources, "https://docs.tenderly.co/node-rpc/overview#public-endpoint-limits"],
+    reviewedAt: "2026-12-08",
+    websocketUrls: ["wss://rpc-ten.inkonchain.com"],
+    capabilities: {
+      archive: true,
+      debug: false,
+      trace: false,
+      subscriptions: false,
+      pinning: false,
+      batch: true,
+      maxBatchSize: 10,
+      blockTags: ["latest", "pending"],
+    },
+  },
+  {
+    url: INK_SECONDARY_RPC_URL,
+    provider: "QuickNode",
+    sourceUrls: [...sources, "https://chainlist.org/chain/57073"],
+    reviewedAt: "2026-12-08",
+    websocketUrls: ["wss://rpc-qnd.inkonchain.com"],
     capabilities: {
       archive: true,
       debug: false,
@@ -83,30 +104,9 @@ export const INK_MAINNET_REGISTRY = [
     url: INK_RPC_URL,
     provider: "Gelato",
     sourceUrls: [...sources, "https://chainlist.org/chain/57073"],
-    reviewedAt: "2026-11-08",
+    reviewedAt: "2026-12-08",
     // The RPC guide and network table document different Gelato WS hostnames.
     websocketUrls: ["wss://ws-gel.inkonchain.com", "wss://rpc-gel.inkonchain.com"],
-    capabilities: {
-      archive: true,
-      debug: false,
-      trace: false,
-      subscriptions: false,
-      pinning: false,
-      batch: true,
-      maxBatchSize: 10,
-      blockTags: ["latest", "pending"],
-    },
-  },
-  {
-    // Replaced ink.drpc.org on 2026-11-08: its keyless reads ran ~350 ms p50 and returned
-    // HTTP 500 "Temporary internal error" on ~17% of plain reads and ~40% of eth_getLogs.
-    url: "https://ink.api.pocket.network",
-    provider: "Pocket Network",
-    sourceUrls: ["https://docs.pocket.network/developers/supported-chains/", "https://chainlist.org/chain/57073"],
-    reviewedAt: "2026-11-08",
-    // Published: "2,000 requests per IP per minute" (about 33 per second).
-    rps: 33,
-    websocketUrls: [],
     capabilities: {
       archive: true,
       debug: false,

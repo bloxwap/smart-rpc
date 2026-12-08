@@ -49,7 +49,7 @@ describe("Plasma transport", () => {
       expect(PLASMA_MAINNET.nativeCurrency).toEqual({ name: "Plasma", symbol: "XPL", decimals: 18 });
       expect(PLASMA_MAINNET.blockTime).toBe(1_000);
       expect(PLASMA_MAINNET_REGISTRY[0].capabilities).toMatchObject({ archive: true, pinning: false, batch: false, subscriptions: false });
-      expect(PLASMA_MAINNET_REGISTRY.map(({ provider }) => provider)).toEqual(["Plasma", "Tenderly", "thirdweb"]);
+      expect(PLASMA_MAINNET_REGISTRY.map(({ provider }) => provider)).toEqual(["Sentio", "Plasma", "Tenderly"]);
       expect(PLASMA_MAINNET_ENDPOINTS.some((url) => {
         const host = new URL(url).hostname;
         return host === "tatum.io" || host.endsWith(".tatum.io");
@@ -92,8 +92,11 @@ describe("Plasma transport", () => {
 
   test("routes historical/finalized state only to configured capable providers without degrading the tag", async () => {
     const mock = mockRpc(({ method }) => method === "eth_chainId" ? identity : "0x0");
-    const thirdweb = PLASMA_MAINNET_REGISTRY.find(({ provider }) => provider === "thirdweb")!;
-    const client = plasma({ ...offline, endpoints: [thirdweb, {
+    const nonArchive = {
+      ...PLASMA_MAINNET_REGISTRY[0],
+      capabilities: { ...PLASMA_MAINNET_REGISTRY[0].capabilities, archive: false },
+    };
+    const client = plasma({ ...offline, endpoints: [nonArchive, {
       url: "https://archive.example/rpc",
       capabilities: { archive: true, blockTags: ["latest", "pending", "safe", "finalized"], pinning: true },
     }], routing: "best", fetchFn: mock.fetchFn });

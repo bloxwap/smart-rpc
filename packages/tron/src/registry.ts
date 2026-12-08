@@ -104,12 +104,34 @@ export interface TronPublicRpcEndpoint extends TronEndpointConfig {
  */
 export const TRON_MAINNET_REGISTRY: readonly TronPublicRpcEndpoint[] = [
   {
+    id: "tron-drpc",
+    url: "https://tron.drpc.org",
+    jsonRpcUrl: "https://tron.drpc.org",
+    provider: "dRPC",
+    sourceUrls: ["https://drpc.org/chainlist/tron-mainnet-rpc"],
+    reviewedAt: "2026-12-08",
+    rps: 4,
+    burst: 8,
+    capabilities: { httpApi: false, jsonRpc: true, batch: true, maxBatchSize: 3 },
+  },
+  {
+    id: "tron-sentio",
+    url: "https://tron.rpc.sentio.xyz",
+    jsonRpcUrl: "https://tron.rpc.sentio.xyz",
+    provider: "Sentio",
+    sourceUrls: ["https://docs.sentio.xyz/docs/supported-network"],
+    reviewedAt: "2026-12-08",
+    rps: 4,
+    burst: 8,
+    capabilities: { httpApi: false, jsonRpc: true, batch: true, maxBatchSize: 5 },
+  },
+  {
     id: "tron-publicnode",
     url: "https://tron-rpc.publicnode.com",
     jsonRpcUrl: "https://tron-rpc.publicnode.com/jsonrpc",
     provider: "PublicNode",
     sourceUrls: ["https://tron.publicnode.com/"],
-    reviewedAt: "2026-12-03",
+    reviewedAt: "2026-12-08",
     rps: 4,
     burst: 8,
     capabilities: { httpApi: true, jsonRpc: true, batch: true, maxBatchSize: 10 },
@@ -120,7 +142,7 @@ export const TRON_MAINNET_REGISTRY: readonly TronPublicRpcEndpoint[] = [
     jsonRpcUrl: "https://api.trongrid.io/jsonrpc",
     provider: "TronGrid",
     sourceUrls: ["https://developers.tron.network/docs/networks", "https://www.trongrid.io/"],
-    reviewedAt: "2026-12-03",
+    reviewedAt: "2026-12-08",
     // Keyless TronGrid enforces a 300 credits/s burst cap with 5s suspension; keep conservative local allowance.
     rps: 1,
     burst: 2,
@@ -132,21 +154,10 @@ export const TRON_MAINNET_REGISTRY: readonly TronPublicRpcEndpoint[] = [
     jsonRpcUrl: "https://tron.api.pocket.network/jsonrpc",
     provider: "Pocket Network",
     sourceUrls: ["https://docs.pocket.network/developers/supported-chains/"],
-    reviewedAt: "2026-12-03",
+    reviewedAt: "2026-12-08",
     // Published public portal limit: 2,000 requests per IP per minute (~33 rps).
     rps: 33,
     capabilities: { httpApi: true, jsonRpc: true, batch: true, maxBatchSize: 10 },
-  },
-  {
-    id: "tron-drpc",
-    url: "https://tron.drpc.org",
-    jsonRpcUrl: "https://tron.drpc.org",
-    provider: "dRPC",
-    sourceUrls: ["https://drpc.org/chainlist/tron-mainnet-rpc"],
-    reviewedAt: "2026-12-03",
-    rps: 4,
-    burst: 8,
-    capabilities: { httpApi: false, jsonRpc: true, batch: true, maxBatchSize: 3 },
   },
 ];
 

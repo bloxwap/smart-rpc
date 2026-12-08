@@ -91,12 +91,12 @@ describe("ordered cold routing", () => {
   });
 });
 
-describe("hedged cold-start verification", () => {
+describe("parallel cold-start verification", () => {
   afterEach(() => {
     vi.useRealTimers();
   });
 
-  test("escapes a stalled cold primary via hedged backup verification without waiting full timeout", async () => {
+  test("escapes a stalled cold primary immediately via parallel backup verification", async () => {
     vi.useFakeTimers();
     const primaryChain = deferred<string>();
     const calls: string[] = [];
@@ -124,10 +124,6 @@ describe("hedged cold-start verification", () => {
     );
 
     const pending = client.request({ method: "eth_getBalance", params: ["0x1", "latest"] });
-    await vi.advanceTimersByTimeAsync(99);
-    expect(calls).toEqual(["stalled:eth_chainId"]);
-
-    await vi.advanceTimersByTimeAsync(1);
     await expect(pending).resolves.toBe("0xfast");
     expect(calls).toEqual(["stalled:eth_chainId", "fast:eth_chainId", "fast:eth_getBalance"]);
 
@@ -137,12 +133,12 @@ describe("hedged cold-start verification", () => {
     client.close();
   });
 
-  test("keeps waiting on primary if hedged backup fails, handles primary failure, caller abort, and budget limits", async () => {
+  test("keeps waiting on primary if parallel backup fails, handles primary failure, caller abort, and budget limits", async () => {
     vi.useFakeTimers();
     const primaryGate = deferred<string>();
     const backupGate = deferred<string>();
 
-    // 1) Backup fails while primary stalls, then primary fails too -> fails over cleanly.
+    // 1) Backup fails while primary stalls, then primary fails too -> fails over cleanly to c.
     const c1 = pool(
       [
         { id: "a", url: "https://a.example", call: ({ method }) => (method === "eth_chainId" ? primaryGate.promise : Promise.resolve("0xa")) },
@@ -152,14 +148,14 @@ describe("hedged cold-start verification", () => {
       { coldStart: "ordered", verifyIdentity: true, race: true, timeout: 2_000 },
     );
     const p1 = c1.request({ method: "eth_getBalance", params: ["0x1", "latest"] });
-    await vi.advanceTimersByTimeAsync(100);
+    await vi.advanceTimersByTimeAsync(0);
     backupGate.reject(new Error("b identity down"));
     await vi.advanceTimersByTimeAsync(0);
     primaryGate.reject(new Error("a identity down"));
     await expect(p1).resolves.toBe("0xc");
     c1.close();
 
-    // 2) Caller aborts during cold-start hedge wait -> clears timer cleanly.
+    // 2) Caller aborts while both cold identity checks are pending.
     const stalled = deferred<string>();
     const backupLate = deferred<string>();
     const c2 = pool(
@@ -171,14 +167,14 @@ describe("hedged cold-start verification", () => {
     );
     const ac = new AbortController();
     const p2 = c2.request({ method: "eth_getBalance", params: ["0x1", "latest"], signal: ac.signal });
-    await vi.advanceTimersByTimeAsync(100);
+    await vi.advanceTimersByTimeAsync(0);
     ac.abort();
     await expect(p2).rejects.toMatchObject({ name: "AbortError" });
     backupLate.resolve("0x1");
     await vi.advanceTimersByTimeAsync(0);
     c2.close();
 
-    // 3) Tight operationBudget (maxRequests: 1) skips cold backup; spent shared provider bucket skips hedge when timer fires.
+    // 3) Tight operationBudget (maxRequests: 1) skips cold backup.
     const c3 = pool(
       [
         { id: "a", url: "https://a.example", call: async ({ method }) => (method === "eth_chainId" ? "0x1" : "0xa") },
@@ -189,15 +185,30 @@ describe("hedged cold-start verification", () => {
     await expect(c3.request({ method: "eth_getBalance", params: ["0x1", "latest"] })).rejects.toThrow();
     c3.close();
 
-    // 4) Budget drained by a sibling call before hedge timer fires -> hedge skips without overspending.
-    const slowA = deferred<string>();
+    // 4) Primary fails while backup succeeds -> resolves on backup cleanly.
+    const slowB = deferred<string>();
     const c4 = pool(
+      [
+        { id: "a", url: "https://a.example", call: async ({ method }) => { if (method === "eth_chainId") throw new Error("a down"); return "0xa"; } },
+        { id: "b", url: "https://b.example", call: ({ method }) => (method === "eth_chainId" ? slowB.promise : Promise.resolve("0xb")) },
+      ],
+      { coldStart: "ordered", verifyIdentity: true, race: true, timeout: 2_000 },
+    );
+    const p4 = c4.request({ method: "eth_getBalance", params: ["0x1", "latest"] });
+    await vi.advanceTimersByTimeAsync(0);
+    slowB.resolve("0x1");
+    await expect(p4).resolves.toBe("0xb");
+    c4.close();
+
+    // 5) Shared provider bucket without spare token skips cold backup.
+    const c5 = pool(
       [
         {
           id: "a",
           url: "https://a.example",
-          budget: { rps: 0.001, burst: 3 },
-          call: ({ method }) => (method === "eth_chainId" ? slowA.promise : Promise.resolve("0xa")),
+          providerGroup: "shared",
+          providerBudget: { rps: 0.001, burst: 2 },
+          call: async ({ method }) => (method === "eth_chainId" ? "0x1" : "0xa"),
         },
         {
           id: "b",
@@ -209,13 +220,7 @@ describe("hedged cold-start verification", () => {
       ],
       { coldStart: "ordered", verifyIdentity: true, race: true, timeout: 2_000, now: () => Date.now() },
     );
-    const p4 = c4.request({ method: "eth_getBalance", params: ["0x1", "latest"] });
-    // Exhaust b's shared provider bucket via probe() before the 100ms hedge fires.
-    const probeDone = c4.probe();
-    await vi.advanceTimersByTimeAsync(100);
-    slowA.resolve("0x1");
-    await expect(p4).resolves.toBe("0xa");
-    await probeDone;
-    c4.close();
+    await expect(c5.request({ method: "eth_getBalance", params: ["0x1", "latest"] })).resolves.toBe("0xa");
+    c5.close();
   });
 });

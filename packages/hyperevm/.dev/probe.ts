@@ -23,6 +23,12 @@ export interface ProbeOptions {
    */
   logsRangeBlocks?: number | undefined;
   /**
+   * Whether to probe the HyperCore L1 block-number precompile (`0x...0809`). Default: `true`.
+   * Pass `false` for endpoints that declare `capabilities.precompiles: false`: the router
+   * routes precompile calls to capable peers, so probing them here would demote a working node.
+   */
+  probePrecompiles?: boolean | undefined;
+  /**
    * Prime the TCP+TLS connection with an untimed `eth_chainId` request before running timed
    * probes so cold-handshake latency does not bias `methods.eth_chainId.ms`. Default: `true`.
    */
@@ -62,11 +68,13 @@ export async function probeEndpoint(url: string, options: ProbeOptions = {}): Pr
   const ordinary = await callMethod("eth_call", [{ to: ZERO_ADDRESS, data: "0x" }, "latest"]);
   methods.eth_call = { ms: ordinary.ms, ok: chainIdOk && ordinary.ok };
 
-  const precompile = await callMethod(
-    "eth_call",
-    [{ to: L1_BLOCK_NUMBER_PRECOMPILE, data: "0x" }, "latest"],
-  );
-  methods[PRECOMPILE_PROBE] = { ms: precompile.ms, ok: chainIdOk && precompile.ok && isNonZeroWord(precompile.result) };
+  if (options.probePrecompiles !== false) {
+    const precompile = await callMethod(
+      "eth_call",
+      [{ to: L1_BLOCK_NUMBER_PRECOMPILE, data: "0x" }, "latest"],
+    );
+    methods[PRECOMPILE_PROBE] = { ms: precompile.ms, ok: chainIdOk && precompile.ok && isNonZeroWord(precompile.result) };
+  }
 
   if (head !== null) {
     const toBlock = `0x${head.toString(16)}`;

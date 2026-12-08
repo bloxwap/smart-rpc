@@ -32,6 +32,27 @@ export interface PlasmaRpcEndpoint extends EthereumEndpointConfig {
  */
 export const PLASMA_MAINNET_REGISTRY = [
   {
+    url: "https://plasma-mainnet.rpc.sentio.xyz",
+    provider: "Sentio",
+    sourceUrls: [
+      "https://docs.sentio.xyz/docs/supported-network",
+      "https://chainlist.org/chain/9745",
+    ],
+    reviewedAt: "2026-12-08",
+    // Live-verified 2026-12-08: ~50-56ms reads, 8/8 concurrent burst stability, historical state
+    // at block 1, and 1,000-block log span. Replaces 429-prone 9745.rpc.thirdweb.com.
+    capabilities: {
+      archive: true,
+      pinning: false,
+      batch: false,
+      subscriptions: false,
+      debug: false,
+      trace: false,
+      maxLogBlockRange: 1_000,
+      blockTags: ["latest", "pending"],
+    },
+  },
+  {
     url: PLASMA_RPC_URL,
     provider: "Plasma",
     sourceUrls: [
@@ -39,7 +60,7 @@ export const PLASMA_MAINNET_REGISTRY = [
       "https://www.plasma.org/docs/plasma-chain/tools/rpc-providers",
       "https://chainlist.org/chain/9745",
     ],
-    reviewedAt: "2026-11-08",
+    reviewedAt: "2026-12-08",
     capabilities: {
       archive: true,
       pinning: false,
@@ -57,27 +78,9 @@ export const PLASMA_MAINNET_REGISTRY = [
       "https://docs.tenderly.co/node-rpc/rpc-reference",
       "https://www.plasma.org/docs/plasma-chain/tools/rpc-providers",
     ],
-    reviewedAt: "2026-11-08",
+    reviewedAt: "2026-12-08",
     capabilities: {
       archive: true,
-      pinning: false,
-      batch: false,
-      subscriptions: false,
-      debug: false,
-      trace: false,
-      blockTags: ["latest", "pending"],
-    },
-  },
-  {
-    url: "https://9745.rpc.thirdweb.com",
-    provider: "thirdweb",
-    sourceUrls: [
-      "https://chainlist.org/chain/9745",
-      "https://www.plasma.org/docs/plasma-chain/tools/rpc-providers",
-    ],
-    reviewedAt: "2026-11-08",
-    capabilities: {
-      archive: false,
       pinning: false,
       batch: false,
       subscriptions: false,

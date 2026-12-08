@@ -322,7 +322,7 @@ describe("score edges", () => {
 
   test("a negative in-flight count inflates nothing", () => {
     expect(inflation(-3)).toBe(1);
-    expect(inflation(2)).toBe(1 + 2 + defaultScoreConfig.queueWeight * 4);
+    expect(inflation(2)).toBe(1 + 0.5 + defaultScoreConfig.queueWeight * 4);
   });
 
   test("a lag penalty under 1 and a weight of 0 or less fall back to 1", () => {

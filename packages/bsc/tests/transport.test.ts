@@ -96,20 +96,20 @@ describe("BNB Smart Chain defaults", () => {
   test("routes logs to registry peers that serve them, never to the dataseeds", async () => {
     const logs = [{ address: "0x0000000000000000000000000000000000000001", topics: [], data: "0x" }];
     const mock = mockRpc(({ method }) => method === "eth_chainId" ? "0x38" : logs);
-    const thirdweb = "https://56.rpc.thirdweb.com";
-    const pool = client({ endpoints: [...officialDataseeds, thirdweb], fetchFn: mock.fetchFn, routing: "best", race: false });
+    const sentio = "https://bsc.rpc.sentio.xyz";
+    const pool = client({ endpoints: [...officialDataseeds, sentio], fetchFn: mock.fetchFn, routing: "best", race: false });
     await expect(pool.request({ method: "eth_getLogs", params: [{ fromBlock: "0x1", toBlock: "0x2" }] })).resolves.toEqual(logs);
     const logCalls = mock.calls.filter(({ method }) => method === "eth_getLogs");
     expect(logCalls.length).toBeGreaterThan(0);
-    expect(logCalls.every(({ url }) => url === thirdweb)).toBe(true);
+    expect(logCalls.every(({ url }) => url === sentio)).toBe(true);
   });
 
   test("enables historical state only on live-verified archive defaults", () => {
-    expect(BSC_MAINNET_REGISTRY.filter(({ capabilities }) => capabilities?.archive).map(({ id }) => id)).toEqual(["bsc-thirdweb"]);
+    expect(BSC_MAINNET_REGISTRY.filter(({ capabilities }) => capabilities?.archive).map(({ id }) => id)).toEqual(["bsc-sentio"]);
     expect(BSC_MAINNET_REGISTRY.every(({ capabilities }) => capabilities?.batch === false && capabilities.pinning === false)).toBe(true);
-    // Pocket's BSC suppliers reject address-less log filters with a terminal -32602.
+    // BNB dataseeds reject eth_getLogs; Sentio and PublicNode serve logs.
     expect(BSC_MAINNET_REGISTRY.filter(({ unsupportedMethods }) => !unsupportedMethods?.includes("eth_getLogs")).map(({ id }) => id))
-      .toEqual(["bsc-publicnode", "bsc-thirdweb"]);
+      .toEqual(["bsc-sentio", "bsc-publicnode"]);
   });
 
   test.each(["eth_getLogs", ...BSC_EXTENSION_METHODS, "debug_traceTransaction", "trace_block"])("rejects unsupported public %s without an upstream call or endpoint penalty", async (method) => {

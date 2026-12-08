@@ -219,7 +219,7 @@ describe("Solana HTTP responses", () => {
       endpoints: ["https://rpc.example"],
       verifyIdentity: false,
       race: false,
-      cache: { refreshInterval: false, immutableParams: false },
+      cache: { refreshInterval: false, immutableParams: false, hotMinReads: 1 },
       headLag: { probeInterval: false },
       fetchFn: async (_input, init) => {
         const body = JSON.parse(String(init?.body)) as { id: number; method: string; params?: unknown };

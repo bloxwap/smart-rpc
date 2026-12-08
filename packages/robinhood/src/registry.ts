@@ -30,93 +30,21 @@ export interface RobinhoodRpcEndpoint extends EthereumEndpointConfig {
  */
 export const ROBINHOOD_MAINNET_REGISTRY = [
   {
-    url: "https://robinhood.drpc.org",
-    provider: "dRPC",
+    url: "https://robinhood.rpc.sentio.xyz",
+    provider: "Sentio",
     sourceUrls: [
-      "https://drpc.org/chainlist/robinhood-mainnet-rpc",
-      "https://docs.robinhood.com/chain/connecting/",
-      "https://drpc.org/docs/howitworks/ratelimiting",
-    ],
-    reviewedAt: "2026-11-08",
-    unsupportedMethods: [
-      "eth_newFilter",
-      "eth_newBlockFilter",
-      "eth_newPendingTransactionFilter",
-      "eth_getFilterChanges",
-      "eth_getFilterLogs",
-      "eth_uninstallFilter",
-    ],
-    // Historical state alternated between answers and "Unknown state", so archive stays off.
-    // Documented 3-item batch limit; keyless eth_getLogs spans over ~101 blocks fail (code 35).
-    capabilities: {
-      archive: false,
-      pinning: false,
-      batch: true,
-      maxBatchSize: 3,
-      maxLogBlockRange: 100,
-      debug: false,
-      trace: false,
-      subscriptions: false,
-      blockTags: ["latest", "pending"],
-    },
-  },
-  {
-    url: "https://robinhood-rpc.publicnode.com",
-    provider: "PublicNode",
-    sourceUrls: [
+      "https://docs.sentio.xyz/docs/supported-network",
       "https://chainlist.org/chain/4663",
-      "https://www.publicnode.com/",
     ],
-    reviewedAt: "2026-11-08",
-    // State or logs older than roughly 60-100 blocks return 403 "Archive requests require a personal token".
-    capabilities: {
-      archive: false,
-      pinning: false,
-      batch: true,
-      maxBatchSize: 10,
-      debug: false,
-      trace: false,
-      subscriptions: false,
-      blockTags: ["latest", "pending"],
-    },
-  },
-  {
-    url: "https://robinhood.api.pocket.network",
-    provider: "POKT Network",
-    sourceUrls: [
-      "https://chainlist.org/chain/4663",
-      "https://www.pokt.network/",
-      "https://docs.pocket.network/developers/supported-chains/",
-    ],
-    reviewedAt: "2026-11-08",
-    // The api.pocket.network gateway publishes "2,000 requests per IP per minute" (about 33 per second).
-    // That docs page states the gateway-wide limit but does not itself list Robinhood (Chainlist does).
-    rps: 33,
+    reviewedAt: "2026-12-08",
+    // Live-verified 2026-12-08: ~52-56ms reads with 8/8 concurrent burst stability, 5-item batches,
+    // 1,000-block log range, and historical state at block 1. Replaces slow Pocket (180-712ms).
     capabilities: {
       archive: true,
       pinning: false,
       batch: true,
-      maxBatchSize: 10,
-      debug: false,
-      trace: false,
-      subscriptions: false,
-      blockTags: ["latest", "pending"],
-    },
-  },
-  {
-    url: ROBINHOOD_RPC_URL,
-    provider: "Robinhood Chain",
-    sourceUrls: [
-      "https://docs.robinhood.com/chain/connecting/",
-      "https://chainlist.org/chain/4663",
-    ],
-    reviewedAt: "2026-11-08",
-    // Full node: historical state returns "historical state ... is not available".
-    capabilities: {
-      archive: false,
-      pinning: false,
-      batch: true,
-      maxBatchSize: 10,
+      maxBatchSize: 5,
+      maxLogBlockRange: 1_000,
       debug: false,
       trace: false,
       subscriptions: false,
@@ -133,12 +61,83 @@ export const ROBINHOOD_MAINNET_REGISTRY = [
       "https://chainlist.org/chain/4663",
       "https://docs.robinhood.com/chain/connecting/",
     ],
-    reviewedAt: "2026-11-08",
+    reviewedAt: "2026-12-08",
     capabilities: {
       archive: false,
       pinning: false,
       batch: true,
       maxBatchSize: 10,
+      debug: false,
+      trace: false,
+      subscriptions: false,
+      blockTags: ["latest", "pending"],
+    },
+  },
+  {
+    url: "https://robinhood-rpc.publicnode.com",
+    provider: "PublicNode",
+    sourceUrls: [
+      "https://chainlist.org/chain/4663",
+      "https://www.publicnode.com/",
+    ],
+    reviewedAt: "2026-12-08",
+    // State or logs older than roughly 60-100 blocks return 403 "Archive requests require a personal token".
+    capabilities: {
+      archive: false,
+      pinning: false,
+      batch: true,
+      maxBatchSize: 10,
+      debug: false,
+      trace: false,
+      subscriptions: false,
+      blockTags: ["latest", "pending"],
+    },
+  },
+  {
+    url: ROBINHOOD_RPC_URL,
+    provider: "Robinhood Chain",
+    sourceUrls: [
+      "https://docs.robinhood.com/chain/connecting/",
+      "https://chainlist.org/chain/4663",
+    ],
+    reviewedAt: "2026-12-08",
+    // Full node: historical state returns "historical state ... is not available".
+    capabilities: {
+      archive: false,
+      pinning: false,
+      batch: true,
+      maxBatchSize: 10,
+      debug: false,
+      trace: false,
+      subscriptions: false,
+      blockTags: ["latest", "pending"],
+    },
+  },
+  {
+    url: "https://robinhood.drpc.org",
+    provider: "dRPC",
+    sourceUrls: [
+      "https://drpc.org/chainlist/robinhood-mainnet-rpc",
+      "https://docs.robinhood.com/chain/connecting/",
+      "https://drpc.org/docs/howitworks/ratelimiting",
+    ],
+    reviewedAt: "2026-12-08",
+    unsupportedMethods: [
+      "eth_newFilter",
+      "eth_newBlockFilter",
+      "eth_newPendingTransactionFilter",
+      "eth_getFilterChanges",
+      "eth_getFilterLogs",
+      "eth_uninstallFilter",
+    ],
+    // Historical state alternated between answers and "Unknown state", so archive stays off.
+    // Documented 3-item batch limit; keyless eth_getLogs spans over ~101 blocks fail (code 35).
+    capabilities: {
+      archive: false,
+      pinning: false,
+      batch: true,
+      maxBatchSize: 3,
+      maxLogBlockRange: 100,
       debug: false,
       trace: false,
       subscriptions: false,

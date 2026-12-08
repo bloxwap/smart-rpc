@@ -45,7 +45,7 @@ async function flushMicrotasks(turns = 8): Promise<void> {
 describe("exports", () => {
   test("exports new constants and cache tuning defaults from package index", () => {
     expect(DEFAULT_IDENTITY_REFRESH_MS).toBe(300_000);
-    expect(DEFAULT_CACHE_HOT_MIN_READS).toBe(1);
+    expect(DEFAULT_CACHE_HOT_MIN_READS).toBe(2);
     expect(DEFAULT_CACHE_MAX_REFRESHES_PER_TICK).toBe(64);
   });
 });
@@ -137,7 +137,7 @@ describe("Win #3: guard cache.headChanged() on strictly advancing best head", ()
       {
         now: () => clock,
         routing: "best",
-        cache: { refreshInterval: false, maxAgeMs: 60_000, maxStaleBlocks: 0 },
+        cache: { refreshInterval: false, maxAgeMs: 60_000, maxStaleBlocks: 0, hotMinReads: 1 },
         headLag: { probeInterval: false, maxAhead: 10 },
         onEvent: (event) => events.push(event),
       },
@@ -191,7 +191,7 @@ describe("Win #3: guard cache.headChanged() on strictly advancing best head", ()
         verifyIdentity: true,
         identityRefreshMs: 1_000,
         now: () => clock,
-        cache: { refreshInterval: false, maxAgeMs: 60_000, maxStaleBlocks: 0 },
+        cache: { refreshInterval: false, maxAgeMs: 60_000, maxStaleBlocks: 0, hotMinReads: 1 },
       },
     );
 
@@ -590,7 +590,7 @@ describe("Win #7: WebSocket-to-Pool head/reorg bridge (observeHead)", () => {
     };
     const client = pool(
       [ep],
-      { now: () => clock, cache: { refreshInterval: false, maxAgeMs: 60_000, maxStaleBlocks: 1 } },
+      { now: () => clock, cache: { refreshInterval: false, maxAgeMs: 60_000, maxStaleBlocks: 1, hotMinReads: 1 } },
       evmPolicy(1, true),
     );
 
@@ -667,7 +667,7 @@ describe("Win #7: WebSocket-to-Pool head/reorg bridge (observeHead)", () => {
           return method === "eth_chainId" ? chain : "0x10";
         },
       }],
-      { verifyIdentity: true, identityRefreshMs: 1_000, cache: { refreshInterval: 1_000 }, now: () => Date.now() },
+      { verifyIdentity: true, identityRefreshMs: 1_000, cache: { refreshInterval: 1_000, hotMinReads: 1 }, now: () => Date.now() },
     );
     await client.request(CALL);
     chain = "0x2";

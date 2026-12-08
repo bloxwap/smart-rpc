@@ -143,7 +143,7 @@ test.each([false, true])("background cache reads reserve foreground tokens with 
       if (method === "eth_blockNumber") return `0x${head.toString(16)}`;
       reads++; return "b";
     } },
-  ], { cache: { refreshInterval: false, maxStaleBlocks: 0 }, now: () => Date.now(), routing: "best" });
+  ], { cache: { refreshInterval: false, maxStaleBlocks: 0, hotMinReads: 1 }, now: () => Date.now(), routing: "best" });
   try {
     await client.request({ method: "eth_getBalance", params: ["0x1", "latest"] });
     head++;

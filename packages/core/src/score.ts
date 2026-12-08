@@ -3,7 +3,7 @@
  *
  * The service estimate blends a latency EWMA with a tail EWMA that moves up
  * quickly and down slowly. In-flight work inflates that estimate by
- * `1 + n + queueWeight * n^2` (default `queueWeight` 0.25).
+ * `1 + 0.25 * n + queueWeight * n^2` (default `queueWeight` 0.25).
  *
  * Constants match `@bloxwap/smart-hyperevm` `transport/_score.ts` at 092b8f9.
  * @module
@@ -191,12 +191,13 @@ export function serviceMs(stat: MethodStat, config: ScoreConfig = defaultScoreCo
 
 /**
  * In-flight inflation. `inflight` 0 yields 1.
- * Each extra in-flight call adds its own service time, plus `queueWeight * inflight^2`.
- * Default `queueWeight` is 0.25, so the penalty is `1 + n + 0.25 n^2`.
+ * Light concurrency stays gentle so parallel keep-alive requests remain on fast load-balanced endpoints,
+ * while deeper queues grow quadratically via `queueWeight * inflight^2` to shed saturated nodes.
+ * Default `queueWeight` is 0.25, so the penalty is `1 + 0.25 n + 0.25 n^2`.
  */
 export function inflation(inflight: number, queueWeight: number = defaultScoreConfig.queueWeight): number {
   const queue = inflight < 0 ? 0 : inflight;
-  return 1 + queue + queueWeight * queue * queue;
+  return 1 + 0.25 * queue + queueWeight * queue * queue;
 }
 
 export interface EndpointScoreInput {

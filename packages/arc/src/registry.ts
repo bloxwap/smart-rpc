@@ -40,6 +40,14 @@ const blockTags = ["latest", "pending", "safe", "finalized", "earliest"] as cons
  */
 export const ARC_MAINNET_REGISTRY: readonly ArcPublicRpcEndpoint[] = [
   {
+    id: "arc-drpc", provider: "dRPC", url: "https://rpc.drpc.mainnet.arc.io",
+    sourceUrls: [ARC_RPC_SOURCE, chainlistSource, drpcRateLimitSource],
+    unsupportedMethods: [...filterMethods],
+    // The free tier answered 101-block eth_getLogs ranges and rejected 128-block ranges
+    // with code 35. The gate avoids a wasted request; failover would cover it anyway.
+    capabilities: { archive: true, maxLogBlockRange: 100 },
+  },
+  {
     // Returns the same error codes and messages as the QuickNode URL, so treat the
     // two as one backend when reasoning about provider independence.
     id: "arc-primary", provider: "Arc", url: ARC_RPC_URL,
@@ -47,20 +55,6 @@ export const ARC_MAINNET_REGISTRY: readonly ArcPublicRpcEndpoint[] = [
     // -32601 "method not supported" for filters and eth_getProof (terminal for callers).
     unsupportedMethods: [...filterMethods, "eth_getProof"],
     capabilities: { archive: true },
-  },
-  {
-    id: "arc-blockdaemon", provider: "Blockdaemon", url: "https://rpc.blockdaemon.mainnet.arc.io",
-    webSocketUrl: "wss://rpc.blockdaemon.mainnet.arc.io/websocket",
-    // State older than roughly 1M blocks is pruned.
-    capabilities: { archive: false },
-  },
-  {
-    id: "arc-drpc", provider: "dRPC", url: "https://rpc.drpc.mainnet.arc.io",
-    sourceUrls: [ARC_RPC_SOURCE, chainlistSource, drpcRateLimitSource],
-    unsupportedMethods: [...filterMethods],
-    // The free tier answered 101-block eth_getLogs ranges and rejected 128-block ranges
-    // with code 35. The gate avoids a wasted request; failover would cover it anyway.
-    capabilities: { archive: true, maxLogBlockRange: 100 },
   },
   {
     id: "arc-quicknode", provider: "QuickNode", url: "https://rpc.quicknode.mainnet.arc.io",
@@ -76,10 +70,16 @@ export const ARC_MAINNET_REGISTRY: readonly ArcPublicRpcEndpoint[] = [
     unsupportedMethods: ["eth_getLogs"],
     capabilities: { archive: false },
   },
+  {
+    id: "arc-blockdaemon", provider: "Blockdaemon", url: "https://rpc.blockdaemon.mainnet.arc.io",
+    webSocketUrl: "wss://rpc.blockdaemon.mainnet.arc.io/websocket",
+    // State older than roughly 1M blocks is pruned.
+    capabilities: { archive: false },
+  },
 ].map((endpoint) => ({
   ...endpoint,
   sourceUrls: ("sourceUrls" in endpoint ? endpoint.sourceUrls : undefined) ?? [ARC_RPC_SOURCE, chainlistSource],
-  reviewedAt: "2026-11-08",
+  reviewedAt: "2026-12-08",
   capabilities: {
     blockTags,
     debug: false, trace: false, subscriptions: false, pinning: false, batch: false,

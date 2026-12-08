@@ -172,7 +172,7 @@ describe("Retry-After", () => {
           },
         },
       ],
-      { routing: "best" },
+      { routing: "best", now: () => 10_000 },
     );
     await expect(client.request({ method: "eth_call", params: [{ to: "0x1" }] })).resolves.toBe("ok");
     const row = client.snapshot("eth_call").find((entry) => entry.id === "limited");

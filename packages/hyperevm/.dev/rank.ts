@@ -99,6 +99,7 @@ async function liveObservations(options: Options): Promise<ProbeObservation[]> {
       timeoutMs: options.timeoutMs,
       beforeRequest: endpointPacer(endpoint.rps),
       logsRangeBlocks: Math.min(LOGS_RANGE_BLOCKS, endpoint.capabilities.maxLogBlockRange ?? LOGS_RANGE_BLOCKS),
+      probePrecompiles: endpoint.capabilities.precompiles !== false,
     }),
   );
   return assignLags(probed);

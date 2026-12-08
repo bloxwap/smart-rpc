@@ -28,11 +28,11 @@ describe("score constants", () => {
     });
   });
 
-  test("in-flight penalty is 1 + n + 0.25 n^2", () => {
+  test("in-flight penalty is 1 + 0.25 n + 0.25 n^2", () => {
     expect(inflation(0)).toBe(1);
-    expect(inflation(1)).toBeCloseTo(1 + 1 + 0.25);
-    expect(inflation(2)).toBeCloseTo(1 + 2 + 0.25 * 4);
-    expect(inflation(4)).toBeCloseTo(1 + 4 + 0.25 * 16);
+    expect(inflation(1)).toBeCloseTo(1 + 0.25 + 0.25);
+    expect(inflation(2)).toBeCloseTo(1 + 0.5 + 0.25 * 4);
+    expect(inflation(4)).toBeCloseTo(1 + 1 + 0.25 * 16);
     expect(inflation(4) - inflation(2)).toBeGreaterThan(inflation(2) - inflation(0));
   });
 });

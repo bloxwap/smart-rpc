@@ -47,7 +47,7 @@ export const HYPEREVM_RPC_URL = "https://rpc.hyperliquid.xyz/evm";
 /** Official HyperEVM testnet HTTP RPC. */
 export const HYPEREVM_TESTNET_RPC_URL = "https://rpc.hyperliquid-testnet.xyz/evm";
 
-const reviewedAt = "2026-12-03";
+const reviewedAt = "2026-12-08";
 
 /**
  * Budget for community endpoints that publish no numeric limit and answered 300 of 300
@@ -114,6 +114,30 @@ type MainnetEndpointSource = Omit<HyperEvmPublicEndpoint, keyof RegistryRanking>
  * probes cannot rewrite capabilities, provenance, or conservative budgets.
  */
 const mainnetSources: readonly MainnetEndpointSource[] = [
+  {
+    id: "sentio-mainnet",
+    url: "https://hyperevm.rpc.sentio.xyz",
+    provider: "Sentio",
+    sourceUrls: [
+      "https://chainlist.org/chain/999",
+      "https://docs.sentio.xyz/docs/supported-network",
+    ],
+    reviewedAt,
+    // Live-verified 2026-12-08: ~54ms reads, 8/8 burst stability, distinct historical WHYPE archive
+    // balances at blocks 1 and 1,000,000, 5-item JSON-RPC batches, and 1,000-block log span.
+    // Does not execute HyperCore read precompiles (0x...0800-0x...08ff) or HyperEVM extensions, so
+    // precompiles: false and unsupportedMethods route those calls directly to capable peers.
+    capabilities: {
+      ...publicCapabilities,
+      archive: true,
+      precompiles: false,
+      batch: true,
+      maxBatchSize: 5,
+      maxLogBlockRange: 1_000,
+    },
+    ...SOAKED_BUDGET,
+    unsupportedMethods: HYPEREVM_SAFE_METHODS,
+  },
   {
     id: "hyperliquid-mainnet",
     url: HYPEREVM_RPC_URL,

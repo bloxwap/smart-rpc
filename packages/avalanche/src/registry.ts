@@ -24,7 +24,7 @@ export interface AvalanchePublicRpcEndpoint extends EthereumEndpointConfig {
   readonly sourceUrls: readonly string[];
   readonly reviewedAt: string;
   /** Exact documented WebSocket URL, never inferred by swapping a scheme. */
-  readonly websocketUrl: string;
+  readonly websocketUrl?: string | undefined;
 }
 
 /**
@@ -36,41 +36,40 @@ export interface AvalanchePublicRpcEndpoint extends EthereumEndpointConfig {
  */
 export const AVALANCHE_MAINNET_REGISTRY: readonly AvalanchePublicRpcEndpoint[] = [
   {
-    id: "avalanche-public-c-chain",
-    url: AVALANCHE_RPC_URL,
-    websocketUrl: AVALANCHE_WS_URL,
-    provider: "Avalanche",
-    sourceUrls: ["https://build.avax.network/docs/rpcs/c-chain", "https://chainlist.org/chain/43114"],
-    reviewedAt: "2026-11-08",
-    supportedMethods: AVALANCHE_RPC_METHODS,
-    unsupportedMethods: ["eth_getChainConfig", "eth_resend", "eth_sendTransaction", "eth_sign", "eth_signTransaction", "eth_accounts", "eth_coinbase", "eth_etherbase"],
-    capabilities: {
-      archive: false, blockTags: ["latest", "pending"], pinning: false,
-      batch: false, debug: false, trace: false, subscriptions: false,
-    },
-  },
-  {
-    id: "avalanche-publicnode",
-    url: "https://avalanche-c-chain-rpc.publicnode.com",
-    websocketUrl: "wss://avalanche-c-chain-rpc.publicnode.com",
-    provider: "Allnodes / PublicNode",
-    sourceUrls: ["https://avalanche.publicnode.com/", "https://chainlist.org/chain/43114"],
-    reviewedAt: "2026-11-08",
-    supportedMethods: AVALANCHE_RPC_METHODS,
-    capabilities: {
-      archive: false, blockTags: ["latest", "pending"], pinning: false,
-      batch: false, debug: false, trace: false, subscriptions: false,
-    },
-  },
-  {
     id: "avalanche-drpc",
     url: "https://avalanche.drpc.org",
     websocketUrl: "wss://avalanche.drpc.org",
     provider: "dRPC",
     sourceUrls: ["https://drpc.org/chainlist/avalanche-mainnet-rpc", "https://chainlist.org/chain/43114"],
-    reviewedAt: "2026-11-08",
+    reviewedAt: "2026-12-08",
     supportedMethods: AVALANCHE_RPC_METHODS.filter((method) => !DRPC_UNSUPPORTED_METHODS.includes(method)),
     unsupportedMethods: DRPC_UNSUPPORTED_METHODS,
+    capabilities: {
+      archive: true, blockTags: ["latest", "pending"], pinning: false,
+      batch: false, maxLogBlockRange: 100, debug: false, trace: false, subscriptions: false,
+    },
+  },
+  {
+    id: "avalanche-sentio",
+    url: "https://avalanche.rpc.sentio.xyz",
+    provider: "Sentio",
+    sourceUrls: ["https://chainlist.org/chain/43114", "https://docs.sentio.xyz/docs/supported-network"],
+    reviewedAt: "2026-12-08",
+    supportedMethods: AVALANCHE_RPC_METHODS,
+    capabilities: {
+      archive: true, blockTags: ["latest", "pending"], pinning: false,
+      batch: false, maxLogBlockRange: 1_000, debug: false, trace: false, subscriptions: false,
+    },
+  },
+  {
+    id: "avalanche-public-c-chain",
+    url: AVALANCHE_RPC_URL,
+    websocketUrl: AVALANCHE_WS_URL,
+    provider: "Avalanche",
+    sourceUrls: ["https://build.avax.network/docs/rpcs/c-chain", "https://chainlist.org/chain/43114"],
+    reviewedAt: "2026-12-08",
+    supportedMethods: AVALANCHE_RPC_METHODS,
+    unsupportedMethods: ["eth_getChainConfig", "eth_resend", "eth_sendTransaction", "eth_sign", "eth_signTransaction", "eth_accounts", "eth_coinbase", "eth_etherbase"],
     capabilities: {
       archive: false, blockTags: ["latest", "pending"], pinning: false,
       batch: false, debug: false, trace: false, subscriptions: false,
@@ -82,10 +81,23 @@ export const AVALANCHE_MAINNET_REGISTRY: readonly AvalanchePublicRpcEndpoint[] =
     websocketUrl: "wss://avalanche.gateway.tenderly.co",
     provider: "Tenderly",
     sourceUrls: ["https://docs.tenderly.co/node-rpc/rpc-reference", "https://chainlist.org/chain/43114"],
-    reviewedAt: "2026-11-08",
+    reviewedAt: "2026-12-08",
     supportedMethods: AVALANCHE_RPC_METHODS,
     capabilities: {
       archive: true, blockTags: ["latest", "pending"], pinning: false,
+      batch: false, debug: false, trace: false, subscriptions: false,
+    },
+  },
+  {
+    id: "avalanche-publicnode",
+    url: "https://avalanche-c-chain-rpc.publicnode.com",
+    websocketUrl: "wss://avalanche-c-chain-rpc.publicnode.com",
+    provider: "Allnodes / PublicNode",
+    sourceUrls: ["https://avalanche.publicnode.com/", "https://chainlist.org/chain/43114"],
+    reviewedAt: "2026-12-08",
+    supportedMethods: AVALANCHE_RPC_METHODS,
+    capabilities: {
+      archive: false, blockTags: ["latest", "pending"], pinning: false,
       batch: false, debug: false, trace: false, subscriptions: false,
     },
   },

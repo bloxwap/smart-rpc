@@ -109,17 +109,21 @@ describe("Etherlink EVM transport", () => {
     const pool = etherlink({ endpoints: [ETHERLINK_RPC_URL], fetchFn: mock.fetchFn, headLag: idle, race: false, cache: false });
     try {
       for (const tag of ["finalized", "pending", "0x1"]) expect(await pool.request({ method: "eth_getBalance", params: [account, tag] })).toBe(tag);
-      expect(ETHERLINK_MAINNET_REGISTRY.map(({ id }) => id)).toEqual(["etherlink-mainnet", "etherlink-ankr-public", "etherlink-thirdweb-public"]);
+      expect(ETHERLINK_MAINNET_REGISTRY.map(({ id }) => id)).toEqual(["etherlink-sentio-public", "etherlink-ankr-public", "etherlink-mainnet"]);
       expect(ETHERLINK_MAINNET_REGISTRY.filter(({ capabilities }) => capabilities?.archive).map(({ id }) => id))
-        .toEqual(["etherlink-mainnet", "etherlink-ankr-public"]);
+        .toEqual(["etherlink-sentio-public", "etherlink-ankr-public", "etherlink-mainnet"]);
       expect(ETHERLINK_MAINNET_REGISTRY.every(({ capabilities }) => !capabilities?.blockTags?.includes("safe"))).toBe(true);
     } finally { pool.close(); }
   });
 
   test("routes archive requests only to a configured provider and preserves HTTP headers", async () => {
     const mock = mockRpc();
+    const nonArchive = {
+      ...ETHERLINK_MAINNET_REGISTRY[0]!,
+      capabilities: { ...ETHERLINK_MAINNET_REGISTRY[0]!.capabilities, archive: false },
+    };
     const pool = etherlink({
-      endpoints: [ETHERLINK_MAINNET_REGISTRY.find(({ id }) => id === "etherlink-thirdweb-public")!, { url: "https://archive.example", headers: { "x-api-key": "fixture-only" }, capabilities: { archive: true, blockTags: ["latest", "safe", "finalized"] } }],
+      endpoints: [nonArchive, { url: "https://archive.example", headers: { "x-api-key": "fixture-only" }, capabilities: { archive: true, blockTags: ["latest", "safe", "finalized"] } }],
       fetchFn: mock.fetchFn, headLag: idle, race: false,
     });
     try {

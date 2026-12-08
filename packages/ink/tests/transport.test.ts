@@ -50,14 +50,14 @@ describe("Ink mainnet", () => {
       expect(INK_NATIVE_CURRENCY).toEqual({ name: "Ether", symbol: "ETH", decimals: 18 });
       expect(mock.calls).toEqual([]);
       expect(INK_MAINNET_REGISTRY.find(({ url }) => url === INK_RPC_URL)?.websocketUrls).toContain("wss://ws-gel.inkonchain.com");
-      expect(INK_MAINNET_REGISTRY[0].websocketUrls).toEqual(["wss://rpc-qnd.inkonchain.com"]);
-      // Only Pocket publishes a keyless allowance (2,000 requests per IP per minute).
+      expect(INK_MAINNET_REGISTRY[0].websocketUrls).toEqual(["wss://ink.gateway.tenderly.co"]);
+      // No Ink default publishes a numeric keyless request quota.
       expect(client.snapshot().map(({ tokens }) => tokens)).toEqual(
-        INK_MAINNET_REGISTRY.map((endpoint) => ("rps" in endpoint ? Math.ceil(endpoint.rps * 2) : null)),
+        INK_MAINNET_REGISTRY.map(() => null),
       );
       expect(INK_MAINNET_ENDPOINTS).not.toContain("https://ink.drpc.org");
       for (const endpoint of INK_MAINNET_REGISTRY) {
-        expect(endpoint.reviewedAt).toBe("2026-11-08");
+        expect(endpoint.reviewedAt).toBe("2026-12-08");
         expect(endpoint.capabilities).toMatchObject({ archive: true, batch: true, maxBatchSize: 10, debug: false, trace: false, subscriptions: false, pinning: false });
         expect(endpoint.capabilities.blockTags).toEqual(["latest", "pending"]);
       }

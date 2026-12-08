@@ -12,6 +12,7 @@ const SOURCE_URLS = [
   "https://hyperliquid-rpc.publicnode.com",
   "https://rpc.purroofgroup.com",
   "https://hyperliquid.api.pocket.network",
+  "https://hyperevm.rpc.sentio.xyz",
 ] as const;
 
 const offline = (url: string): MainnetRegistryRow => ({ url, eligible: false, weight: 0, rank: null, stats: null });
@@ -47,10 +48,12 @@ describe("HyperEVM registry loading", () => {
       offline(SOURCE_URLS[4]),
       offline(SOURCE_URLS[5]),
       offline(SOURCE_URLS[6]),
+      offline(SOURCE_URLS[7]),
     ]));
     expect(registry.HYPEREVM_MAINNET_REGISTRY.map(({ url, rank, weight }) => ({ url, rank, weight }))).toEqual([
       { url: "https://hyperliquid-json-rpc.stakely.io", rank: 1, weight: 1 },
       { url: "https://rpc.hypurrscan.io", rank: 2, weight: 0.15 },
+      { url: "https://hyperevm.rpc.sentio.xyz", rank: null, weight: 0 },
       { url: "https://hyperliquid-rpc.publicnode.com", rank: null, weight: 0 },
       { url: "https://hyperliquid.api.pocket.network", rank: null, weight: 0 },
       { url: "https://hyperliquid.drpc.org", rank: null, weight: 0 },
@@ -84,8 +87,8 @@ describe("HyperEVM registry loading", () => {
   });
 
   test("refuses to load a ranking that swaps a source endpoint for an unknown URL", async () => {
-    await expect(loadWith(ranking([...SOURCE_URLS.slice(0, 6), "https://unknown.example/evm"].map(offline))))
-      .rejects.toThrow("HyperEVM ranking data is missing https://hyperliquid.api.pocket.network.");
+    await expect(loadWith(ranking([...SOURCE_URLS.slice(0, 7), "https://unknown.example/evm"].map(offline))))
+      .rejects.toThrow("HyperEVM ranking data is missing https://hyperevm.rpc.sentio.xyz.");
   });
 
   test("refuses to load a ranking document that fails validation", async () => {

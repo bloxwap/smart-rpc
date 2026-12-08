@@ -19,6 +19,7 @@ const clusters = [
     registry: MAINNET_REGISTRY,
     urls: [
       "https://api.mainnet.solana.com",
+      "https://solana.rpc.sentio.xyz",
       "https://solana-rpc.publicnode.com",
       "https://solana.api.pocket.network",
     ],

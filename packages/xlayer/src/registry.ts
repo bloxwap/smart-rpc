@@ -41,6 +41,55 @@ export interface XLayerPublicEndpoint extends EthereumEndpointConfig {
  * pinning stays off, so these flags only open explicit historical reads.
  */
 export const XLAYER_MAINNET_REGISTRY: readonly XLayerPublicEndpoint[] = [
+  {
+    url: "https://xlayer-mainnet.rpc.sentio.xyz",
+    provider: "Sentio",
+    sourceUrls: [
+      "https://chainlist.org/chain/196",
+      "https://docs.sentio.xyz/docs/supported-network",
+    ],
+    reviewedAt: "2026-12-08",
+    capabilities: {
+      archive: true,
+      blockTags: ["latest", "pending"] as const,
+      debug: false,
+      trace: false,
+      subscriptions: false,
+      pinning: false,
+      batch: false,
+      // Observed: "public eth_getLogs is limited to 1000 blocks".
+      maxLogBlockRange: 1_000,
+    },
+  },
+  {
+    url: "https://xlayer.drpc.org",
+    provider: "dRPC",
+    sourceUrls: [
+      "https://chainlist.org/chain/196",
+      "https://drpc.org/chainlist/xlayer-mainnet-rpc",
+      "https://drpc.org/docs/howitworks/ratelimiting",
+    ],
+    reviewedAt: "2026-12-08",
+    unsupportedMethods: [
+      "eth_newFilter",
+      "eth_newBlockFilter",
+      "eth_newPendingTransactionFilter",
+      "eth_getFilterChanges",
+      "eth_getFilterLogs",
+      "eth_uninstallFilter",
+    ],
+    capabilities: {
+      archive: true,
+      blockTags: ["latest", "pending"] as const,
+      debug: false,
+      trace: false,
+      subscriptions: false,
+      pinning: false,
+      batch: false,
+      // Observed free-plan ceiling: 101 blocks pass, 102 return "ranges over 10000 blocks".
+      maxLogBlockRange: 100,
+    },
+  },
   ...[
     XLAYER_RPC_URL,
     XLAYER_ALTERNATE_RPC_URL,
@@ -51,7 +100,7 @@ export const XLAYER_MAINNET_REGISTRY: readonly XLayerPublicEndpoint[] = [
       "https://web3.okx.com/onchainos/dev-docs/xlayer/developer/build-on-xlayer/network-information",
       "https://web3.okx.com/onchainos/dev-docs/xlayer/developer/rpc-endpoints/rpc-endpoints",
     ],
-    reviewedAt: "2026-11-08",
+    reviewedAt: "2026-12-08",
     // Local defaults leave room for probes and other users of the same public IP.
     rps: 2,
     burst: 3,
@@ -71,81 +120,6 @@ export const XLAYER_MAINNET_REGISTRY: readonly XLayerPublicEndpoint[] = [
       maxLogBlockRange: 100,
     },
   })),
-  {
-    url: "https://xlayer.drpc.org",
-    provider: "dRPC",
-    sourceUrls: [
-      "https://chainlist.org/chain/196",
-      "https://drpc.org/chainlist/xlayer-mainnet-rpc",
-      "https://drpc.org/docs/howitworks/ratelimiting",
-    ],
-    reviewedAt: "2026-11-08",
-    unsupportedMethods: [
-      "eth_newFilter",
-      "eth_newBlockFilter",
-      "eth_newPendingTransactionFilter",
-      "eth_getFilterChanges",
-      "eth_getFilterLogs",
-      "eth_uninstallFilter",
-    ],
-    rps: 2,
-    burst: 3,
-    capabilities: {
-      archive: true,
-      blockTags: ["latest", "pending"] as const,
-      debug: false,
-      trace: false,
-      subscriptions: false,
-      pinning: false,
-      batch: false,
-      // Observed free-plan ceiling: 101 blocks pass, 102 return "ranges over 10000 blocks".
-      maxLogBlockRange: 100,
-    },
-  },
-  {
-    url: "https://xlayer-mainnet.rpc.sentio.xyz",
-    provider: "Sentio",
-    sourceUrls: [
-      "https://chainlist.org/chain/196",
-      "https://docs.sentio.xyz/docs/supported-network",
-    ],
-    reviewedAt: "2026-11-08",
-    rps: 2,
-    burst: 3,
-    capabilities: {
-      archive: true,
-      blockTags: ["latest", "pending"] as const,
-      debug: false,
-      trace: false,
-      subscriptions: false,
-      pinning: false,
-      batch: false,
-      // Observed: "public eth_getLogs is limited to 1000 blocks".
-      maxLogBlockRange: 1_000,
-    },
-  },
-  {
-    url: "https://196.rpc.thirdweb.com",
-    provider: "thirdweb",
-    sourceUrls: [
-      "https://chainlist.org/chain/196",
-      "https://portal.thirdweb.com/infrastructure/rpc-edge/overview",
-    ],
-    reviewedAt: "2026-11-08",
-    rps: 2,
-    burst: 3,
-    capabilities: {
-      archive: false,
-      blockTags: ["latest", "pending"] as const,
-      debug: false,
-      trace: false,
-      subscriptions: false,
-      pinning: false,
-      batch: false,
-      // Observed: "block range greater than 100 max".
-      maxLogBlockRange: 100,
-    },
-  },
 ];
 
 export const XLAYER_MAINNET_ENDPOINTS: readonly string[] = XLAYER_MAINNET_REGISTRY.map(({ url }) => url);

@@ -35,7 +35,7 @@ describe("power of two choices", () => {
       return value;
     };
     expect(board.pick("eth_call", new Set(), "p2c", random)?.id).toBe("fast");
-    for (let inflight = 0; inflight < 5; inflight += 1) board.begin("fast", 10_000);
+    for (let inflight = 0; inflight < 6; inflight += 1) board.begin("fast", 10_000);
     draw = 0;
     expect(board.pick("eth_call", new Set(), "p2c", random)?.id).toBe("slow");
     expect(board.pick("eth_call", new Set(), "best", random)?.id).toBe("slow");
