@@ -9,7 +9,7 @@ description: Install Smart RPC, register chains, and send your first request.
 npm install @bloxwap/smart-rpc
 ```
 
-Node.js 22.12 or later is required. `viem` is included for EVM HTTP and WebSocket child transports; Solana uses `fetch` directly.
+Node.js 22.12 or later is required. All transports use `fetch` for HTTP. EVM transports load the included `viem` dependency on demand for WebSockets.
 
 ## Create a router
 

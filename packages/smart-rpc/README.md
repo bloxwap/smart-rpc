@@ -28,11 +28,11 @@ npm install @bloxwap/smart-rpc
 
 Node.js `>=22.12.0` is required. The package is ESM-only (`sideEffects: false`) and exports the core router at the root without importing any transport; each chain is imported from its own subpath (`@bloxwap/smart-rpc/<chain>`) so bundlers include only the chains your app uses.
 
-`viem` is installed as a dependency and powers `http()` and `webSocket()` child connections across all 20 EVM subpaths (Solana and Tron use `fetch` directly). You do not install a second smart-rpc package for a chain.
+HTTP requests use `fetch` on every chain. The EVM transports load the included `viem` dependency when a WebSocket connection is needed. You do not install a second smart-rpc package for a chain.
 
 ## Release status
 
-`0.7.0` is available on [npm](https://www.npmjs.com/package/@bloxwap/smart-rpc); expect breaking changes before `1.0`. See the [changelog](https://github.com/bloxwap/smart-rpc/blob/main/packages/smart-rpc/CHANGELOG.md) before upgrading.
+[Version 0.8.0 on npm](https://www.npmjs.com/package/@bloxwap/smart-rpc/v/0.8.0) lets warmup return after the first endpoint verifies its chain and speeds up EVM probes. Expect breaking changes before `1.0`. See the [changelog](https://github.com/bloxwap/smart-rpc/blob/main/packages/smart-rpc/CHANGELOG.md) before upgrading.
 
 ## Usage
 
