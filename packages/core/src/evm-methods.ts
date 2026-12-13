@@ -134,6 +134,15 @@ export function isIdempotentMethod(method: string, extra: readonly string[] = []
 const ERROR_TEXT_LIMIT = 8_000;
 const errorTextCache = /* @__PURE__ */ new WeakMap<Error, string>();
 const errorClassCache = /* @__PURE__ */ new WeakMap<Error, RpcErrorClass>();
+const notHeldCache = /* @__PURE__ */ new WeakMap<Error, boolean>();
+
+function isNotHeldText(error: Error, text: string): boolean {
+  const cached = notHeldCache.get(error);
+  if (cached !== undefined) return cached;
+  const matched = BLOCK_NOT_HELD_MESSAGE.test(text);
+  notHeldCache.set(error, matched);
+  return matched;
+}
 
 function errorText(error: Error): string {
   const cached = errorTextCache.get(error);
@@ -201,9 +210,10 @@ function computeErrorClass(error: Error): RpcErrorClass {
   if (isAbortError(error)) return "abort";
   const text = errorText(error);
   if (TERMINAL_MESSAGE.test(text) || REJECTED_TRANSACTION_MESSAGE.test(text)) return "terminal";
-  if (hasRateLimitWording(text)) return "rate-limit";
-  if (BLOCK_NOT_HELD_MESSAGE.test(text)) return "not-held";
-  if (PROVIDER_RESTRICTION_MESSAGE.test(text) || hasSpanLimitWording(text)) return "restriction";
+  const lower = text.toLowerCase();
+  if (hasRateLimitWording(lower)) return "rate-limit";
+  if (isNotHeldText(error, text)) return "not-held";
+  if (PROVIDER_RESTRICTION_MESSAGE.test(text) || hasSpanLimitWording(lower)) return "restriction";
   const code = errorCode(error);
   if (errorStatus(error) === 429 || (code !== undefined && RATE_LIMIT_CODES.has(code))) return "rate-limit";
   if (GENERIC_LIMIT_MESSAGE.test(text)) return "restriction";
@@ -236,7 +246,7 @@ export function isRangeLimitError(error: Error): boolean {
   return candidates.some((candidate) => {
     if (!(candidate instanceof Error)) return false;
     const text = errorText(candidate);
-    return hasSpanLimitWording(text) || (GENERIC_LIMIT_MESSAGE.test(text) && classifyRpcError(candidate) === "restriction");
+    return hasSpanLimitWording(text.toLowerCase()) || (GENERIC_LIMIT_MESSAGE.test(text) && classifyRpcError(candidate) === "restriction");
   });
 }
 
@@ -255,7 +265,7 @@ export function isAlreadyKnownError(error: Error): boolean {
  * The call fails over, but the endpoint is not sick.
  */
 export function isBlockNotHeldError(error: Error): boolean {
-  return !isAbortError(error) && BLOCK_NOT_HELD_MESSAGE.test(errorText(error));
+  return !isAbortError(error) && isNotHeldText(error, errorText(error));
 }
 
 /**
@@ -276,8 +286,7 @@ export function shouldFailover(error: Error): boolean {
  * `request(s) per second|sec|minute|min`, a number then `rps` or `req/s`, `request limit reached`,
  * `exceeds defined limit`, `throttl…`, and quota / capacity / compute-unit / credit wording.
  */
-function hasRateLimitWording(text: string): boolean {
-  const lower = text.toLowerCase();
+function hasRateLimitWording(lower: string): boolean {
   if (
     lower.includes("ratelimit") || lower.includes("rate-limit") || lower.includes("rate limit") ||
     lower.includes("too many requests") || lower.includes("request limit reached") ||
@@ -375,8 +384,7 @@ function hasExceededQuota(lower: string): boolean {
  * put an open-ended run (`[^.\n]*`, `\d+`, `\w*`) in front of a literal, so a long string of zeros after `max`
  * made the matcher try every split.
  */
-function hasSpanLimitWording(text: string): boolean {
-  const lower = text.toLowerCase();
+function hasSpanLimitWording(lower: string): boolean {
   if (
     lower.includes("retry with the range") || lower.includes("response size") || lower.includes("response is too big") ||
     lower.includes("response too big") || lower.includes("response too large") || lower.includes("size limit") ||
@@ -394,6 +402,7 @@ const LIMIT_BEFORE_RANGE = /max|exceed|too (?:large|wide|big|many)|limit/;
 const LIMIT_AFTER_RANGE = /too|exceed|limit|max/;
 
 function hasBlockRangeLimit(lower: string): boolean {
+  if (!lower.includes(BLOCK_RANGE)) return false;
   let from = 0;
   while (from <= lower.length) {
     let to = from;

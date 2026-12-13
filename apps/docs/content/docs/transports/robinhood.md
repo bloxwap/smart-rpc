@@ -1,8 +1,7 @@
 ---
 title: Robinhood Chain
+description: "Robinhood Chain mainnet transport (eip155:4663) defaults, sequencer feed exclusions, and provider configuration."
 ---
-
-# Robinhood Chain
 
 `@bloxwap/smart-rpc/robinhood` exports `robinhood()`. The private workspace implementation is `@smart-rpc/robinhood`; it delegates routing, scoring, budgets, retries, caching, and identity verification to the Ethereum adapter and shared core.
 

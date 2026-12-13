@@ -151,6 +151,7 @@ export function createWebSocketPool(options: WebSocketPoolOptions): WebSocketPoo
   let heartbeatTimer: ReturnType<typeof setTimeout> | undefined;
   let heartbeatProbeTimer: ReturnType<typeof setTimeout> | undefined;
   let heartbeatAbort: AbortController | undefined;
+  let lastActivityAt = 0;
 
   const emit = (event: WebSocketPoolEvent): void => {
     options.onEvent?.(event);
@@ -165,13 +166,18 @@ export function createWebSocketPool(options: WebSocketPoolOptions): WebSocketPoo
     heartbeatAbort = undefined;
   };
 
-  const armHeartbeat = (): void => {
-    stopHeartbeat();
-    if (closed || heartbeatInterval === false || !activeConnection || subscriptions.size === 0) return;
-    const conn = activeConnection;
+  const scheduleHeartbeat = (delayMs: number, intervalMs: number): void => {
+    const conn = activeConnection!;
     const endpoint = endpoints[activeIndex]!;
     heartbeatTimer = setTimeout(() => {
       heartbeatTimer = undefined;
+      /* v8 ignore next -- @preserve stopHeartbeat clears heartbeatTimer on close/disconnect/empty */
+      if (closed || conn !== activeConnection || subscriptions.size === 0) return;
+      const elapsed = Date.now() - lastActivityAt;
+      if (elapsed < intervalMs) {
+        scheduleHeartbeat(intervalMs - elapsed, intervalMs);
+        return;
+      }
       const controller = new AbortController();
       heartbeatAbort = controller;
       let settled = false;
@@ -205,8 +211,20 @@ export function createWebSocketPool(options: WebSocketPoolOptions): WebSocketPoo
           },
           (err: unknown) => failHeartbeat(err),
         );
-    }, heartbeatInterval);
+    }, delayMs);
     heartbeatTimer.unref?.();
+  };
+
+  const armHeartbeat = (): void => {
+    stopHeartbeat();
+    if (closed || heartbeatInterval === false || !activeConnection || subscriptions.size === 0) return;
+    lastActivityAt = Date.now();
+    scheduleHeartbeat(heartbeatInterval, heartbeatInterval);
+  };
+
+  const noteActivity = (): void => {
+    lastActivityAt = Date.now();
+    if (heartbeatAbort !== undefined) armHeartbeat();
   };
 
   const subscribeOn = (
@@ -218,7 +236,7 @@ export function createWebSocketPool(options: WebSocketPoolOptions): WebSocketPoo
       ...entry.options,
       onData: (data) => {
         if (closed || conn !== activeConnection || entry.unsubscribed) return;
-        armHeartbeat();
+        noteActivity();
         if (onHead && entry.options.params[0] === "newHeads") {
           const head = extractHead(data);
           if (head && (highestHead === undefined || head.number >= highestHead)) {

@@ -1,8 +1,7 @@
 ---
 title: Monad
+description: "Monad mainnet transport (eip155:143) defaults, native MON metadata, batch ceilings, and eth_getLogs block limits."
 ---
-
-# Monad
 
 `monad()` registers `eip155:143`, with native currency MON (18 decimals). It composes the shared Ethereum adapter and core pool; routing, identity quarantine, retries, coalescing, cancellation and breaker accounting stay in core.
 

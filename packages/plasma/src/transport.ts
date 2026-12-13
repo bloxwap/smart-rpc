@@ -1,5 +1,5 @@
 import type { HeadLagOptions, RpcPool } from "@smart-rpc/core";
-import { ethereum, type EthereumOptions } from "@smart-rpc/ethereum";
+import { evmTransport, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
 import { PLASMA_MAINNET_REGISTRY } from "./registry.js";
 
@@ -22,7 +22,7 @@ export interface PlasmaOptions extends Omit<EthereumOptions, "chainId" | "chainI
 
 /** Plasma EVM transport. Scoring, retries, budgets and quarantine remain in the shared pool. */
 export function plasma(options: PlasmaOptions = {}): RpcPool {
-  return ethereum({
+  return evmTransport({
     ...options,
     chainId: PLASMA_CHAIN_ID,
     chainIds: [PLASMA_MAINNET_CAIP],

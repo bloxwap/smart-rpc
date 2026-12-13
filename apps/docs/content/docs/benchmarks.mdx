@@ -57,6 +57,23 @@ node scripts/benchmark-hyperevm-startup.mjs --runs 5 --method eth_call
 
 This includes pool construction and live identity verification in the first-read latency. Every sample has a fresh HTTP connection pool; module import and process startup are excluded. The comparison uses the same eligible endpoints, budgets, and capabilities in both modes.
 
+## Connection startup
+
+```sh
+pnpm build
+pnpm bench --suite connect --check
+```
+
+These tests use local HTTP servers and fresh pools. Node can reuse sockets between samples. Each scenario isolates a different source of startup delay.
+
+| Scenario | What the test measures |
+| --- | --- |
+| `probe-serial` and `probe-batched` | Time to verify chain identity and record the head with 15 ms of delay per POST. The batch must deliver both RPC items in one POST. |
+| `warmup-all` and `warmup-first` | Time to return from warmup with providers responding in 15 and 90 ms. The remaining checks finish outside the timer. |
+| `cold-slow-read` | The lead verifies in 5 ms but takes 200 ms for the balance read. A second provider takes 30 ms for each step. The test counts how often the second provider wins. |
+
+Use `node scripts/bench.mjs --suite connect --json` for POST counts, RPC item counts and backup wins. See [Connections and startup](/docs/configuration/#connections-and-startup) for the tradeoffs.
+
 ## Live RPC and router benchmark
 
 `pnpm benchmark:rpcs` runs `scripts/benchmark-rpcs.mjs`. It probes each mainnet registry endpoint, then replays one caller workload on a selected direct endpoint and the default router. It imports the release build from `packages/smart-rpc/dist`, so build first. It is read-only, sends small paced volumes, and is not part of CI.
@@ -84,7 +101,7 @@ Each endpoint is checked for chain identity first (`eth_chainId`, or `getGenesis
 - the head method (`eth_blockNumber`, or `getSlot` at `processed` commitment), which gives head latency, success rate and the head itself;
 - a balance read with a different address or account in each round.
 
-Lag is time-aligned. An endpoint lags only behind heads that other endpoints had already reported by the time its own answer arrived (with 50ms of slack). A slow responder is therefore not marked behind for missing a block that did not exist when it answered. The pool uses the same idea for its own lag; see [Defaults](./reference#defaults).
+Lag is time-aligned. An endpoint lags only behind heads that other endpoints had already reported by the time its own answer arrived (with 50ms of slack). A slow responder is therefore not marked behind for missing a block that did not exist when it answered. The pool uses the same idea for its own lag; see [Defaults](/docs/reference/#defaults).
 
 After the rounds, each endpoint gets capability probes: a two-item JSON-RPC batch, an `eth_getLogs` over the last 50 blocks, and an `eth_getBalance` at block 1 as an archive hint (`getLatestBlockhash` on Solana). These probes report what one request returned. Registry capabilities rest on repeated probes, recorded in each registry's source comments, not on this single call.
 

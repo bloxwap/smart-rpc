@@ -169,6 +169,39 @@ export function isSafeTronMethod(
   return !UNSAFE_TRON_PATTERN.test(method) && extraSafe.length > 0 && extraSafe.includes(method);
 }
 
+/** Precompile a Set-backed `isSafeMethod` predicate for `tron()`. */
+export function compileSafeTronMethod(
+  extraNonSafe?: readonly string[],
+  extraSafe?: readonly string[],
+): (method: string) => boolean {
+  const nonSafeSet = extraNonSafe && extraNonSafe.length > 0
+    ? new Set(extraNonSafe.map(normalizeTronMethod))
+    : undefined;
+  let safeHttpSet: Set<string> | undefined;
+  let safeRpcSet: Set<string> | undefined;
+  if (extraSafe && extraSafe.length > 0) {
+    for (let i = 0; i < extraSafe.length; i += 1) {
+      const entry = extraSafe[i]!;
+      if (isTronHttpMethod(entry)) {
+        const normalized = stripLeadingSlashLower(entry);
+        if (!UNSAFE_TRON_PATTERN.test(normalized)) (safeHttpSet ??= new Set()).add(normalized);
+      } else if (!UNSAFE_TRON_PATTERN.test(entry)) {
+        (safeRpcSet ??= new Set()).add(entry);
+      }
+    }
+  }
+  return (method: string): boolean => {
+    const isHttp = isTronHttpMethod(method);
+    const normalized = isHttp ? stripLeadingSlashLower(method) : method;
+    if (nonSafeSet?.has(normalized)) return false;
+    if (isHttp) {
+      return SAFE_TRON_HTTP_METHODS.has(normalized) || safeHttpSet?.has(normalized) === true;
+    }
+    if (method === "eth_sendRawTransaction" || method === "eth_sendRawTransactionSync") return false;
+    return isIdempotentMethod(method) || safeRpcSet?.has(method) === true;
+  };
+}
+
 /** True when a Tron broadcast method may fail over on endpoint failure. */
 export function isTronRebroadcast(method: string): boolean {
   return REBROADCAST_TRON_METHODS.has(normalizeTronMethod(method));

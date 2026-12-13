@@ -62,7 +62,32 @@ export function createSmartRpc(options: { transports: readonly SmartRpcTransport
       return transport.request(request);
     },
     async requestBatch(requests): Promise<PromiseSettledResult<unknown>[]> {
-      const results: PromiseSettledResult<unknown>[] = new Array(requests.length);
+      const len = requests.length;
+      if (len === 0) return [];
+      const firstTransport = byChain.get(requests[0]!.chainId);
+      if (firstTransport?.requestBatch) {
+        let uniform = true;
+        for (let i = 1; i < len; i += 1) {
+          if (byChain.get(requests[i]!.chainId) !== firstTransport) {
+            uniform = false;
+            break;
+          }
+        }
+        if (uniform) {
+          try {
+            const outcomes = await firstTransport.requestBatch(requests);
+            if (outcomes.length >= len) return outcomes.length === len ? outcomes : outcomes.slice(0, len);
+            const padded: PromiseSettledResult<unknown>[] = new Array(len);
+            for (let i = 0; i < len; i += 1) {
+              padded[i] = outcomes[i] ?? { status: "rejected", reason: new Error("Transport omitted a batch result.") };
+            }
+            return padded;
+          } catch (reason: unknown) {
+            return Array.from({ length: len }, () => ({ status: "rejected" as const, reason }));
+          }
+        }
+      }
+      const results: PromiseSettledResult<unknown>[] = new Array(len);
       const groups = new Map<SmartRpcTransport, { request: RpcRequest; index: number }[]>();
       requests.forEach((request, index) => {
         const transport = byChain.get(request.chainId);

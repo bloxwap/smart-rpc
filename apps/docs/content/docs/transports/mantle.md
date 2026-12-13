@@ -1,8 +1,7 @@
 ---
 title: Mantle
+description: "Mantle mainnet transport (eip155:5000) defaults, MNT gas oracle metadata, method restrictions, and archive routing."
 ---
-
-# Mantle
 
 ```ts
 import { createSmartRpc } from "@bloxwap/smart-rpc";
@@ -42,7 +41,7 @@ const transport = mantle({
 });
 ```
 
-`requestBatch` preserves each item's outcome and shares one operation budget across its identity checks, attempts, and races. Head freshness remains configurable with `headLag`; finality is not inferred from an Ethereum epoch duration. Subscription callbacks use a dedicated `connectViem` session from the Ethereum subpath with `expectedChainId: 5000`, not ordinary pool requests. See the [Ethereum adapter](ethereum.md) for its lifecycle.
+`requestBatch` preserves each item's outcome and shares one operation budget across its identity checks, attempts, and races. Head freshness remains configurable with `headLag`; finality is not inferred from an Ethereum epoch duration. Subscription callbacks use a dedicated `connectViem` session from the Ethereum subpath with `expectedChainId: 5000`, not ordinary pool requests. See the [Ethereum adapter](/docs/transports/ethereum/) for its lifecycle.
 
 Blocks arrive every 2s (measured 2026-11-08), so the factory passes `blockTimeMs: 2000` and the default `headLag.maxLag` is 1 block, about one second of staleness. An endpoint further behind does not lead, race or hedge `latest`, `pending` or other head reads while a fresh endpoint can serve them; it still serves block-number, block-hash, `safe`/`finalized` and transaction reads, and remains a failover. Pass `blockTimeMs` or `headLag: { maxLag }` to change it.
 

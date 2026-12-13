@@ -1,5 +1,5 @@
 import type { RpcPool } from "@smart-rpc/core";
-import { ethereum, type EthereumEndpoint, type EthereumOptions } from "@smart-rpc/ethereum";
+import { evmTransport, type EthereumEndpoint, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
 import { ETHERLINK_MAINNET_REGISTRY, ETHERLINK_PUBLIC_LIMITS } from "./registry.js";
 
@@ -24,7 +24,7 @@ export interface EtherlinkOptions extends Omit<EthereumOptions, "chainId" | "cha
 
 /** Etherlink's EVM interface. All routing, budgets and retries remain in the shared core. */
 export function etherlink(options: EtherlinkOptions = {}): RpcPool {
-  return ethereum({
+  return evmTransport({
     ...options,
     chainId: ETHERLINK_CHAIN_ID,
     chainIds: [ETHERLINK_MAINNET_CAIP],

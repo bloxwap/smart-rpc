@@ -1,8 +1,7 @@
 ---
 title: HyperEVM public RPC research
+description: Inventory of HyperEVM mainnet and testnet public RPC candidates, HyperCore precompile probes, and rate limits.
 ---
-
-# HyperEVM public RPC research
 
 Reviewed 2026-11-06. Scope: HyperEVM mainnet (`999`, `0x3e7`) and testnet (`998`, `0x3e6`). This is a dated inventory, not a claim that every public endpoint on the internet has been found or that availability is permanent.
 

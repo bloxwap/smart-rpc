@@ -27,13 +27,19 @@ export interface RaceCall {
   release?: (() => void) | undefined;
 }
 
+/** A spare race slot can be filled once this endpoint proves its chain identity. */
+export interface LateRacer {
+  ready: Promise<Error | undefined>;
+  start: () => RaceCall | undefined;
+}
+
 /** Where racers come from. The pool backs this with its scoreboard, breaker, and chain gates. */
 export interface RacePool<T extends { readonly id: string }> {
   /** Best remaining endpoint by score, outside `skip`. */
   next: (skip: ReadonlySet<string>) => T | undefined;
   /** `"ready"` to race now, `"unverified"` when its chain check has not passed, else `"unavailable"`. */
   state: (endpoint: T) => "ready" | "unverified" | "unavailable";
-  /** Start the chain check of an unverified endpoint in the background, so a later race can use it. */
+  /** Start or join the chain check of an unverified endpoint in the background. */
   verify: (endpoint: T) => void;
 }
 
@@ -78,12 +84,15 @@ export function pickRacers<T extends { readonly id: string }>(
  * Settle with the first success among `calls`. A failure waits for the others unless `decisive` says the
  * failover loop would stop on it anyway. When every call fails, reject with the last error and hand the
  * earlier ones to `failed`. Finishing the race releases every pending loser; cancelling it cancels them.
+ * A late entrant only counts once it actually starts. A pending identity check can never delay failover.
  */
 export function raceCalls(
   calls: readonly RaceCall[],
   decisive: (error: Error) => boolean,
   failed: (errors: readonly Error[]) => void,
+  late?: readonly LateRacer[],
 ): RaceCall {
+  let active = calls;
   let settled = false;
   let cancelled = false;
   let pending = calls.length;
@@ -97,12 +106,12 @@ export function raceCalls(
       reject(new Error("smart-rpc race has no calls."));
       return;
     }
-    for (const call of calls) {
+    const track = (call: RaceCall): void => {
       call.promise.then(
         (result) => {
           if (settled) return;
           settled = true;
-          for (const other of calls) if (other !== call) settle(other);
+          for (const other of active) if (other !== call) settle(other);
           resolve(result);
         },
         (error: unknown) => {
@@ -114,18 +123,32 @@ export function raceCalls(
             return;
           }
           settled = true;
-          for (const other of calls) if (other !== call) settle(other);
+          for (const other of active) if (other !== call) settle(other);
           failed(errors);
           reject(wrapped);
         },
       );
+    };
+    for (const call of calls) track(call);
+    if (!late) return;
+    for (const candidate of late) {
+      void candidate.ready.then((error) => {
+        if (error || settled || cancelled) return;
+        const call = candidate.start();
+        if (!call) return;
+        active = [...active, call];
+        pending += 1;
+        track(call);
+      }).catch(() => {
+        // A speculative check or reservation failure must not interrupt a running read.
+      });
     }
   });
   return {
     promise,
     cancel(): void {
       cancelled = true;
-      for (const call of calls) call.cancel();
+      for (const call of active) call.cancel();
     },
     cancelled: (): boolean => cancelled,
   };

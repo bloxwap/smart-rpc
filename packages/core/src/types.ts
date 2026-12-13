@@ -22,6 +22,8 @@ export interface ObservedHead {
 export interface WarmupOptions {
   /** Maximum number of unverified endpoints to verify in parallel. Default: all endpoints. */
   maxEndpoints?: number | undefined;
+  /** Resolve on the first matching identity, or when all checks finish. Default: "all". */
+  waitFor?: "first" | "all" | undefined;
 }
 
 /** Preset controlling steady-state RPC spend vs tail latency. */
@@ -75,6 +77,8 @@ export interface PoolEndpointConfig {
   /** Bucket size for `rps`. Default: `max(1, ceil(rps * 2))`. */
   burst?: number | undefined;
   call: EndpointCall;
+  /** The HTTP client can batch a fixed public head probe with the initial identity check. */
+  batchProbe?: boolean | undefined;
   /** False when the endpoint cannot serve `method`. Default: every method. */
   supports?: ((method: string) => boolean) | undefined;
   /** Parameter-sensitive capability check, evaluated before routing. */
@@ -278,7 +282,7 @@ export interface PoolOptions {
   /** Send a second safe read when the first is slower than usual. Default: off. */
   hedge?: boolean | HedgeOptions | undefined;
   /**
-   * Send each safe read to the best verified endpoints at once. `true` races 2.
+   * Race safe reads across verified endpoints. A newly verified endpoint may join an open slot.
    * Only the first attempt races. Default: on, width 2.
    */
   race?: boolean | RaceOptions | undefined;

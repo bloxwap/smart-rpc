@@ -19,7 +19,7 @@ export function BenchmarkShowcase() {
             <span className="mono-label">{BENCHMARK_META.runtime}</span>
           </div>
 
-          <div className="bench-rows">
+          <ul className="bench-rows" role="list">
             {CORE_THROUGHPUT.map((item) => {
               // Logarithmic fill keeps both 1.68M cache-plan ops/s and 9.8K 1,000-log slices legible.
               const fill = Math.max(
@@ -27,7 +27,7 @@ export function BenchmarkShowcase() {
                 Math.round((Math.log10(item.opsPerSec + 1) / Math.log10(maxOps + 1)) * 100),
               );
               return (
-                <div className="bench-row" key={item.scenario}>
+                <li className="bench-row" key={item.scenario}>
                   <div className="bench-row-top">
                     <div className="bench-row-label">
                       <strong>{item.label}</strong>
@@ -42,10 +42,10 @@ export function BenchmarkShowcase() {
                   <div className="bench-bar" aria-hidden="true">
                     <i style={{ width: `${fill}%` }} />
                   </div>
-                </div>
+                </li>
               );
             })}
-          </div>
+          </ul>
 
           <div className="bench-foot">
             <span>

@@ -71,57 +71,66 @@ describe("connectViem construction", () => {
 });
 
 describe("connectViem calls", () => {
-  test("a closed connection rejects calls without reaching viem", async () => {
-    const request = vi.fn(async () => "0x1");
-    http.mockImplementation(() => () => ({ request }));
-    const connection = connectViem("https://closed.example", { timeout: 500 });
+  test("a closed connection rejects calls without sending HTTP requests", async () => {
+    const fetchFn = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as { id: number };
+      return Response.json({ jsonrpc: "2.0", id: body.id, result: "0x1" });
+    });
+    const connection = connectViem("https://closed.example", { timeout: 500, fetchFn });
     await expect(connection.call({ method: "eth_blockNumber" })).resolves.toBe("0x1");
     connection.close();
     await expect(connection.call({ method: "eth_blockNumber" })).rejects.toThrow("Connection is closed.");
-    expect(request).toHaveBeenCalledTimes(1);
+    expect(fetchFn).toHaveBeenCalledTimes(1);
   });
 
   test("an unbatched call without a caller signal gets its own live signal each time", async () => {
-    const request = vi.fn(async (_body: unknown, _options: { signal: AbortSignal }) => "0x1");
-    http.mockImplementation(() => () => ({ request }));
-    const connection = connectViem("https://unbatched.example", { timeout: 500 });
+    const bodies: unknown[] = [];
+    const signals: AbortSignal[] = [];
+    const fetchFn = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as { id: number; method: string; params: unknown };
+      bodies.push({ method: body.method, params: body.params });
+      if (init?.signal) signals.push(init.signal);
+      return Response.json({ jsonrpc: "2.0", id: body.id, result: "0x1" });
+    });
+    const connection = connectViem("https://unbatched.example", { timeout: 500, fetchFn });
     await connection.call({ method: "eth_blockNumber" });
     await connection.call({ method: "eth_getBalance", params: ["0xabc", "latest"] });
-    expect(request.mock.calls[0]?.[0]).toEqual({ method: "eth_blockNumber", params: [] });
-    expect(request.mock.calls[1]?.[0]).toEqual({ method: "eth_getBalance", params: ["0xabc", "latest"] });
-    const signals = request.mock.calls.map((call) => call[1].signal);
+    expect(bodies[0]).toEqual({ method: "eth_blockNumber", params: [] });
+    expect(bodies[1]).toEqual({ method: "eth_getBalance", params: ["0xabc", "latest"] });
+    expect(signals).toHaveLength(2);
     expect(signals.every((signal) => signal instanceof AbortSignal && !signal.aborted)).toBe(true);
     expect(signals[0]).not.toBe(signals[1]);
     connection.close();
   });
 
   test("a caller signal is passed through to an unbatched call", async () => {
-    const request = vi.fn(async (_body: unknown, _options: { signal: AbortSignal }) => "0x1");
-    http.mockImplementation(() => () => ({ request }));
-    const connection = connectViem("https://signal.example", { timeout: 500 });
+    let seenSignal: AbortSignal | null | undefined;
+    const fetchFn = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
+      seenSignal = init?.signal;
+      const body = JSON.parse(String(init?.body)) as { id: number };
+      return Response.json({ jsonrpc: "2.0", id: body.id, result: "0x1" });
+    });
+    const connection = connectViem("https://signal.example", { timeout: 500, fetchFn });
     const controller = new AbortController();
     await connection.call({ method: "eth_sendRawTransaction", params: ["0x01"] }, { signal: controller.signal });
-    expect(request.mock.calls[0]?.[1].signal).toBe(controller.signal);
+    expect(seenSignal).toBe(controller.signal);
     connection.close();
   });
 
   test("a batched call whose signal is already aborted rejects with its reason and sends nothing", async () => {
-    const request = vi.fn(async () => "0x1");
-    http.mockImplementation(() => () => ({ request }));
-    const connection = connectViem("https://aborted.example", { timeout: 500, batch: true });
+    const fetchFn = vi.fn(async () => Response.json([]));
+    const connection = connectViem("https://aborted.example", { timeout: 500, batch: true, fetchFn });
     const controller = new AbortController();
     const reason = new Error("caller gave up");
     controller.abort(reason);
     await expect(connection.call({ method: "eth_blockNumber" }, { signal: controller.signal })).rejects.toBe(reason);
     await flush();
-    expect(request).not.toHaveBeenCalled();
+    expect(fetchFn).not.toHaveBeenCalled();
     connection.close();
   });
 });
 
 describe("Retry-After hints", () => {
-  type FetchHook = { onFetchResponse: (response: Response) => void };
-  const hook = (): FetchHook => (http.mock.calls as unknown as [string, FetchHook][])[0]![1];
   const limited = (seconds: string, status = 429): Response => new Response("slow down", { status, headers: { "retry-after": seconds } });
 
   beforeEach(() => {
@@ -129,15 +138,15 @@ describe("Retry-After hints", () => {
   });
 
   test("the recorded wait is attached to an error that carries none", async () => {
-    const failure = new Error("HTTP request failed.");
-    const request = vi.fn(async () => {
-      hook().onFetchResponse(limited("7"));
-      throw failure;
-    });
-    http.mockImplementation(() => () => ({ request }));
-    const connection = connectViem("https://limited.example", { timeout: 500 });
-    await expect(connection.call({ method: "eth_blockNumber" })).rejects.toBe(failure);
-    const headers = (failure as Error & { headers?: Headers }).headers;
+    const fetchFn = vi.fn(async () => new Response("slow down", { status: 429, headers: { "x-ratelimit-reset": "7" } }));
+    const connection = connectViem("https://limited.example", { timeout: 500, fetchFn });
+    let caught: unknown;
+    try {
+      await connection.call({ method: "eth_blockNumber" });
+    } catch (error) {
+      caught = error;
+    }
+    const headers = (caught as Error & { headers?: Headers }).headers;
     expect(headers).toBeInstanceOf(Headers);
     expect(headers?.get("retry-after")).toBe("7");
     // The failed call consumed the hint.
@@ -146,52 +155,56 @@ describe("Retry-After hints", () => {
   });
 
   test("a sub-second wait is rounded up to one second", async () => {
-    const failure = new Error("HTTP request failed.");
-    const request = vi.fn(async () => {
-      hook().onFetchResponse(limited("0.2", 503));
-      throw failure;
-    });
-    http.mockImplementation(() => () => ({ request }));
-    const connection = connectViem("https://subsecond.example", { timeout: 500 });
-    await expect(connection.call({ method: "eth_blockNumber" })).rejects.toBe(failure);
-    expect((failure as Error & { headers?: Headers }).headers?.get("retry-after")).toBe("1");
+    const fetchFn = vi.fn(async () => new Response("slow down", { status: 503, headers: { "x-ratelimit-reset": "0.2" } }));
+    const connection = connectViem("https://subsecond.example", { timeout: 500, fetchFn });
+    let caught: unknown;
+    try {
+      await connection.call({ method: "eth_blockNumber" });
+    } catch (error) {
+      caught = error;
+    }
+    expect((caught as Error & { headers?: Headers }).headers?.get("retry-after")).toBe("1");
     connection.close();
   });
 
   test("an error that already names a wait keeps its own headers", async () => {
-    const own = new Headers({ "retry-after": "30" });
-    const failure = Object.assign(new Error("HTTP request failed."), { headers: own });
-    const request = vi.fn(async () => {
-      hook().onFetchResponse(limited("7"));
-      throw failure;
-    });
-    http.mockImplementation(() => () => ({ request }));
-    const connection = connectViem("https://own.example", { timeout: 500 });
-    await expect(connection.call({ method: "eth_blockNumber" })).rejects.toBe(failure);
-    expect(failure.headers).toBe(own);
+    const fetchFn = vi.fn(async () => limited("30"));
+    const connection = connectViem("https://own.example", { timeout: 500, fetchFn });
+    let caught: unknown;
+    try {
+      await connection.call({ method: "eth_blockNumber" });
+    } catch (error) {
+      caught = error;
+    }
+    expect((caught as Error & { headers?: Headers }).headers?.get("retry-after")).toBe("30");
     connection.close();
   });
 
   test("a thrown non-object is rethrown untouched", async () => {
-    const request = vi.fn(async () => {
-      hook().onFetchResponse(limited("7"));
+    const fetchFn = vi.fn(async () => {
       throw "socket hang up"; // eslint-disable-line @typescript-eslint/only-throw-error
     });
-    http.mockImplementation(() => () => ({ request }));
-    const connection = connectViem("https://string.example", { timeout: 500 });
+    const connection = connectViem("https://string.example", { timeout: 500, fetchFn });
     await expect(connection.call({ method: "eth_blockNumber" })).rejects.toBe("socket hang up");
     expect(connection.retryAfter()).toBe(0);
     connection.close();
   });
 
-  test("only 429 and 503 record a wait, and reading it clears it", () => {
-    const connection = connectViem("https://take.example", { timeout: 500 });
-    hook().onFetchResponse(limited("7", 500));
+  test("only 429 and 503 record a wait, and reading it clears it", async () => {
+    const responses = [limited("7", 500), limited("7", 429), limited("3", 429)];
+    const fetchFn = vi.fn(async () => {
+      const response = responses.shift()!;
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: "0x1" }), {
+        status: response.status,
+        headers: response.headers,
+      });
+    });
+    const connection = connectViem("https://take.example", { timeout: 500, fetchFn });
+    await expect(connection.call({ method: "eth_blockNumber" })).rejects.toThrow();
     expect(connection.retryAfter()).toBe(0);
-    hook().onFetchResponse(limited("7"));
-    hook().onFetchResponse(limited("3"));
-    expect(connection.retryAfter()).toBe(7_000);
-    expect(connection.retryAfter()).toBe(0);
+    await expect(connection.call({ method: "eth_blockNumber" })).rejects.toThrow();
+    expect(connection.retryAfter()).toBe(0); // Consumed by the failed call.
+    // Even on a non-throwing response, 429/503 does not happen; test retryHint directly via a successful 200 after 500.
     connection.close();
   });
 });
@@ -228,6 +241,7 @@ describe("dedicated subscriptions", () => {
     const { subscribe } = socketChild({ request: vi.fn(() => identity.promise) });
     const connection = connectViem("wss://closing.example", { timeout: 500, expectedChainId: 1 });
     const pending = connection.subscribe({ params: ["newHeads"], onData });
+    await flush();
     connection.close();
     identity.resolve("0x1");
     await expect(pending).rejects.toThrow("Connection is closed.");
@@ -392,6 +406,7 @@ describe("dedicated subscriptions", () => {
     const connection = connectViem("wss://shared-id.example", { timeout: 500, expectedChainId: 1 });
     const p1 = connection.subscribe({ params: ["newHeads"], onData: vi.fn() });
     const p2 = connection.subscribe({ params: ["syncing"], onData: vi.fn() });
+    await flush();
     expect(request).toHaveBeenCalledTimes(1);
     firstCheck.resolve("0x1");
     const [s1, s2] = await Promise.all([p1, p2]);

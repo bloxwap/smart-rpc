@@ -1,8 +1,7 @@
 ---
 title: Multi-chain transport contract
+description: Shared runtime guarantees for EVM adapters, covering identity checks, method safety, quotas, caching, and reorgs.
 ---
-
-# Multi-chain transport contract
 
 The [transport roadmap](https://github.com/bloxwap/smart-rpc/issues/21) coordinates twenty EVM adapters. Chain packages compose the canonical Ethereum adapter and the same core pool. Provider routing, scoring, retries, breakers, quotas and cancellation must stay in the core rather than being copied into a chain package.
 

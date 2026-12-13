@@ -1,5 +1,5 @@
 import type { RpcPool } from "@smart-rpc/core";
-import { ethereum, type EthereumOptions } from "@smart-rpc/ethereum";
+import { evmTransport, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
 import { OPBNB_MAINNET_REGISTRY } from "./registry.js";
 
@@ -17,7 +17,7 @@ export interface OpBnbOptions extends Omit<EthereumOptions, "chainId" | "chainId
 
 /** opBNB mainnet execution RPC; routing and resilience remain in the shared core. */
 export function opbnb(options: OpBnbOptions = {}): RpcPool {
-  return ethereum({
+  return evmTransport({
     ...options,
     chainId: OPBNB_CHAIN_ID,
     chainIds: [OPBNB_MAINNET_CAIP],

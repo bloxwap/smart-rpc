@@ -1,8 +1,7 @@
 ---
 title: Base
+description: "Base mainnet transport (eip155:8453) defaults, sequencer host exclusions, and verified provider capabilities."
 ---
-
-# Base
 
 Import `base` from `@bloxwap/smart-rpc/base` and register it with `createSmartRpc`.
 The private workspace package `@smart-rpc/base` composes the Ethereum adapter and

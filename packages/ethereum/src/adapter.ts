@@ -1,6 +1,6 @@
 import { createPoolScope } from "@smart-rpc/core/share";
 import type { RpcPool } from "@smart-rpc/core/types";
-import { createTransport, type EIP1193RequestFn, type Transport } from "viem";
+import type { EIP1193RequestFn, Transport } from "viem";
 
 import { ethereum, type EthereumOptions } from "./transport.js";
 
@@ -26,18 +26,25 @@ export function asViemTransport(options: EthereumOptions = {}): Transport<"smart
       retryCount,
       sharing: { scope, key, budgetKey },
     });
-    return createTransport({
-      key: "smartRpc",
-      name: "Smart RPC",
-      retryCount: 0,
-      retryDelay: options.retryDelay ?? 0,
-      timeout,
-      type: "smartRpc",
-      request: (async ({ method, params }, requestOptions) => pool.request({
+    const request = (({ method, params }, requestOptions) =>
+      pool.request({
         method,
         params,
         signal: requestOptions?.signal,
-      })) as EIP1193RequestFn,
-    }, pool);
+      })) as EIP1193RequestFn;
+    return {
+      config: {
+        key: "smartRpc",
+        methods: undefined,
+        name: "Smart RPC",
+        request,
+        retryCount: 0,
+        retryDelay: options.retryDelay ?? 0,
+        timeout,
+        type: "smartRpc",
+      },
+      request,
+      value: pool,
+    };
   };
 }

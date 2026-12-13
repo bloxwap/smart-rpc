@@ -1,8 +1,7 @@
 ---
 title: Celo
+description: "Celo mainnet (eip155:42220) and Celo Sepolia (eip155:11142220) transport defaults, Forno limits, and registry notes."
 ---
-
-# Celo
 
 ```ts
 import { celo } from "@bloxwap/smart-rpc/celo";

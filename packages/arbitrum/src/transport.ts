@@ -1,5 +1,5 @@
 import type { RpcPool } from "@smart-rpc/core";
-import { ethereum, type EthereumEndpoint, type EthereumOptions } from "@smart-rpc/ethereum";
+import { evmTransport, type EthereumEndpoint, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
 import { ARBITRUM_MAINNET_REGISTRY } from "./registry.js";
 
@@ -19,7 +19,7 @@ export interface ArbitrumOptions extends Omit<EthereumOptions, "chainId" | "chai
 export function arbitrum(options: ArbitrumOptions = {}): RpcPool {
   const endpoints = options.endpoints ?? ARBITRUM_MAINNET_REGISTRY;
   for (const endpoint of endpoints) validateEndpoint(endpoint);
-  return ethereum({
+  return evmTransport({
     ...options,
     chainId: ARBITRUM_CHAIN_ID,
     chainIds: [ARBITRUM_MAINNET_CAIP],

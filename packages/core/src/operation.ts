@@ -17,7 +17,8 @@ export class Operation {
   readonly signal: AbortSignal = this.controller.signal;
   readonly maxRequests: number;
   readonly #timer: ReturnType<typeof setTimeout>;
-  readonly #unlink: () => void;
+  readonly #unlink: (() => void) | undefined;
+  #listeners: Set<(reason: unknown) => void> | undefined;
   #requests = 0;
 
   constructor(options: OperationBudgetOptions | undefined, attemptTimeout: number, parent?: AbortSignal) {
@@ -29,16 +30,34 @@ export class Operation {
     if (!Number.isFinite(timeout) || timeout < 1 || timeout > MAX_TIMER_MS) {
       throw new Error(`operationBudget.timeout must be from 1 to ${MAX_TIMER_MS} milliseconds, got ${String(timeout)}.`);
     }
-    const abort = (): void => this.controller.abort(parent?.reason);
-    if (parent?.aborted) abort();
-    else parent?.addEventListener("abort", abort, { once: true });
-    this.#unlink = () => parent?.removeEventListener("abort", abort);
-    this.#timer = setTimeout(() => this.controller.abort(new TimeoutError(timeout)), timeout);
+    if (parent) {
+      const abort = (): void => this.#abort(parent.reason);
+      if (parent.aborted) {
+        abort();
+      } else {
+        parent.addEventListener("abort", abort, { once: true });
+        this.#unlink = () => parent.removeEventListener("abort", abort);
+      }
+    }
+    this.#timer = setTimeout(() => this.#abort(new TimeoutError(timeout)), timeout);
     this.#timer.unref?.();
   }
 
   get remaining(): number {
     return this.maxRequests - this.#requests;
+  }
+
+  /** Lightweight internal abort subscription avoiding WebIDL EventTarget listener churn. */
+  onAbort(listener: (reason: unknown) => void): () => void {
+    if (this.signal.aborted) {
+      listener(this.signal.reason);
+      return noop;
+    }
+    const listeners = (this.#listeners ??= new Set());
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
   }
 
   check(): void {
@@ -53,6 +72,21 @@ export class Operation {
 
   close(): void {
     clearTimeout(this.#timer);
-    this.#unlink();
+    this.#unlink?.();
+    this.#listeners?.clear();
+  }
+
+  #abort(reason: unknown): void {
+    clearTimeout(this.#timer);
+    this.#unlink?.();
+    this.controller.abort(reason);
+    const listeners = this.#listeners;
+    if (!listeners || listeners.size === 0) return;
+    const actual = this.signal.reason;
+    const snapshot = [...listeners];
+    listeners.clear();
+    for (let i = 0; i < snapshot.length; i += 1) snapshot[i]!(actual);
   }
 }
+
+const noop = (): void => undefined;

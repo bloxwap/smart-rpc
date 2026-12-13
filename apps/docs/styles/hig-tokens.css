@@ -1,11 +1,12 @@
-/* Self-contained Bloxwap HIG semantic tokens, color-gamut upgrades, and base control primitives.
- * Mirrors bloxwap.github.io/assets/hig/tokens.css + @bloxwap/hig/react/css + hig-adapter.css. */
+/* Self-contained Bloxwap HIG 0.12 semantic tokens, color-gamut upgrades, and base control primitives.
+ * Mirrors @bloxwap/hig@0.12.0 tokens/css + react/css offline. */
 
 :root {
   color-scheme: dark;
   --hig-background: #0a0a0a;
   --hig-surface: #171717;
   --hig-nested: #262626;
+  --hig-overlay: #111111;
   --hig-text: #fafafa;
   --hig-muted: #a1a1a1;
   --hig-faint: #858585;
@@ -29,8 +30,35 @@
   --hig-space-xxxl: 2rem;
   --hig-space-section: 3rem;
 
-  --hig-font-sans: var(--font-sans, "Bloxwap Sans", system-ui, sans-serif);
-  --hig-font-mono: var(--font-mono, "Bloxwap Mono", ui-monospace, monospace);
+  --hig-safe-area-chromeGutter: 0.5rem;
+  --hig-safe-area-sheetContentGutter: 1rem;
+  --hig-safe-area-toastOffset: 3.75rem;
+  --hig-safe-area-fullscreenMin: 1.25rem;
+  --hig-safe-area-axisChromeTop: 3.5rem;
+  --hig-safe-area-axisChromeBottom: 5.5rem;
+
+  --hig-font-sans: var(--font-bloxwap-sans, "Bloxwap Sans"), system-ui, sans-serif;
+  --hig-font-mono: var(--font-bloxwap-mono, "Bloxwap Mono"), ui-monospace, monospace;
+  --hig-type-caption-size: 0.75rem;
+  --hig-type-caption-line-height: 1.125rem;
+  --hig-type-caption-weight: 500;
+  --hig-type-caption: 500 0.75rem/1.125rem var(--hig-font-sans);
+  --hig-type-label-size: 0.875rem;
+  --hig-type-label-line-height: 1.25rem;
+  --hig-type-label-weight: 600;
+  --hig-type-label: 600 0.875rem/1.25rem var(--hig-font-sans);
+  --hig-type-body-size: 1rem;
+  --hig-type-body-line-height: 1.5rem;
+  --hig-type-body-weight: 400;
+  --hig-type-body: 400 1rem/1.5rem var(--hig-font-sans);
+  --hig-type-title-size: 1.5rem;
+  --hig-type-title-line-height: 1.875rem;
+  --hig-type-title-weight: 600;
+  --hig-type-title: 600 1.5rem/1.875rem var(--hig-font-sans);
+  --hig-type-display-size: 3rem;
+  --hig-type-display-line-height: 3.25rem;
+  --hig-type-display-weight: 600;
+  --hig-type-display: 600 3rem/3.25rem var(--hig-font-sans);
 
   --hig-radius-sm: 0.375rem;
   --hig-radius-md: 0.5rem;
@@ -46,6 +74,10 @@
   --hig-control: 48px;
   --hig-button: 44px;
   --hig-gap: 12px;
+  --hig-action-gap: var(--hig-space-sm);
+  --hig-action-offset: calc(var(--hig-action-gap) * 2);
+  --hig-fill: var(--hig-surface);
+  --hig-fill-raised: var(--hig-nested);
   --hig-density-comfortable-control: 3rem;
   --hig-density-comfortable-target: 3rem;
   --hig-density-comfortable-gap: 0.75rem;
@@ -89,6 +121,12 @@
   }
 }
 
+[data-hig-motion="reduced"] {
+  --hig-motion-duration-fast: 0ms;
+  --hig-motion-duration-base: 0ms;
+  --hig-motion-duration-slow: 0ms;
+}
+
 @supports (color: oklch(0.5 0 0)) {
   :root {
     --hig-background: oklch(0.145 0 0);
@@ -128,7 +166,7 @@
   --faint: var(--hig-faint);
   --border: var(--hig-nested);
   --border-strong: var(--hig-border);
-  --popover: var(--hig-surface);
+  --popover: var(--hig-nested);
   --popover-foreground: var(--hig-text);
   --accent: var(--hig-action);
   --accent-ink: var(--hig-focus);
@@ -136,31 +174,11 @@
   --up: var(--hig-positive);
   --down: var(--hig-negative);
   --wip: var(--hig-warning);
-  --radius: 0.625rem;
+  --radius: var(--hig-radius-lg);
   --code-string: var(--hig-action);
   --code-number: color-mix(in oklab, var(--hig-info) 60%, var(--hig-text));
   --code-type: var(--code-number);
-  --code-keyword: var(--hig-negative);
-}
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-card: var(--card);
-  --color-muted: var(--muted);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-border: var(--border);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
-}
-
-@theme {
-  --text-3xs: 0.625rem;
-  --text-3xs--line-height: 0.875rem;
-  --text-2xs: 0.6875rem;
-  --text-2xs--line-height: 1rem;
+  --code-keyword: color-mix(in oklab, var(--hig-negative) 70%, var(--hig-text));
 }
 
 /* HIG base button, badge, focus ring, and screen-reader utility. */
@@ -173,14 +191,14 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: var(--hig-space-sm);
   vertical-align: middle;
   min-height: max(44px, var(--hig-button));
   min-width: max(44px, var(--hig-button));
   max-width: 100%;
   padding: 8px 20px;
   border: 1px solid transparent;
-  border-radius: 9999px;
+  border-radius: var(--hig-radius-pill);
   font: 600 1rem / 1.5 var(--hig-font-sans);
   background: var(--hig-action);
   color: var(--hig-onAction);
@@ -205,12 +223,6 @@
   color: var(--hig-muted);
 }
 
-.hig-button[data-intent="ghost"]:hover:not(:disabled) {
-  background: var(--hig-nested);
-  color: var(--hig-text);
-  filter: none;
-}
-
 .hig-button > svg {
   display: inline-flex;
   align-items: center;
@@ -220,16 +232,38 @@
   height: 16px;
 }
 
-.hig-button:disabled {
-  opacity: 0.5;
+.hig-button:is(:disabled, [aria-disabled="true"]) {
   cursor: default;
 }
 
-.hig-button:hover:not(:disabled) {
-  filter: brightness(0.92);
+.hig-button:is(:disabled, [aria-disabled="true"]):not([aria-busy="true"]) {
+  background: var(--hig-fill);
+  color: var(--hig-muted);
+  box-shadow: none;
 }
 
-.hig-button:active:not(:disabled) {
+.hig-button[data-intent="ghost"]:is(:disabled, [aria-disabled="true"]):not([aria-busy="true"]) {
+  background: transparent;
+  color: var(--hig-faint);
+}
+
+.hig-button[aria-busy="true"] {
+  opacity: 0.7;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .hig-button:hover:not(:disabled, [aria-disabled="true"]) {
+    filter: brightness(0.92);
+  }
+
+  .hig-button[data-intent="ghost"]:hover:not(:disabled, [aria-disabled="true"]) {
+    background: var(--hig-nested);
+    color: var(--hig-text);
+    filter: none;
+  }
+}
+
+.hig-button:active:not(:disabled, [aria-disabled="true"]) {
   transform: scale(0.98);
 }
 
@@ -241,9 +275,13 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .hig-button:active:not(:disabled) {
+  .hig-button:active:not(:disabled, [aria-disabled="true"]) {
     transform: none;
   }
+}
+
+[data-hig-motion="reduced"] .hig-button:active:not(:disabled, [aria-disabled="true"]) {
+  transform: none;
 }
 
 .hig-badge {
@@ -252,28 +290,35 @@
   gap: 4px;
   width: fit-content;
   max-width: 100%;
-  padding: 2px 10px;
-  border-radius: 9999px;
+  min-width: 0;
+  padding: 4px 10px;
+  border-radius: var(--hig-radius-pill);
   background: var(--hig-nested);
   color: var(--hig-text);
   font: 600 var(--text-2xs) / 1.5 var(--hig-font-mono);
   letter-spacing: 0.06em;
   text-transform: uppercase;
+  overflow-wrap: anywhere;
 }
 
 .hig-badge[data-tone="positive"] {
   color: var(--hig-positive);
-  background: color-mix(in srgb, var(--hig-positive) 14%, transparent);
+  background: color-mix(in srgb, var(--hig-positive) 15%, transparent);
 }
 
 .hig-badge[data-tone="info"] {
   color: var(--hig-info);
-  background: color-mix(in srgb, var(--hig-info) 14%, transparent);
+  background: color-mix(in srgb, var(--hig-info) 15%, transparent);
+}
+
+.hig-badge[data-tone="warning"] {
+  color: var(--hig-warning);
+  background: color-mix(in srgb, var(--hig-warning) 15%, transparent);
 }
 
 .hig-badge[data-tone="negative"] {
   color: var(--hig-negative);
-  background: color-mix(in srgb, var(--hig-negative) 14%, transparent);
+  background: color-mix(in srgb, var(--hig-negative) 15%, transparent);
 }
 
 .hig-sr-only {

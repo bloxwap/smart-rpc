@@ -148,6 +148,73 @@ export async function runConnectSuite({ eth, sol, rootDir }) {
         p50Ms: quantile(stallTimes, 0.5),
         maxMs: round(Math.max(...stallTimes), 2),
       });
+
+      // Cold pools on the same loopback servers. Keep a count of physical POSTs and logical RPCs
+      // so a change that skips verification or duplicates the probe cannot look like a speedup.
+      for (const batch of [false, "auto"]) {
+        s0.resetStats();
+        const times = [];
+        for (let i = 0; i < 5; i++) {
+          const pool = eth.ethereum({
+            endpoints: [{ url: s0.url, capabilities: { batch: true, maxBatchSize: 2 } }],
+            headLag: { probeInterval: false }, batch,
+          });
+          try {
+            const start = performance.now();
+            await pool.probe();
+            times.push(performance.now() - start);
+            if (pool.snapshot()[0].head !== s0.state.head) throw new Error("Probe did not observe the expected head.");
+          } finally { pool.close(); }
+        }
+        results.push({
+          name: batch ? "connect:probe-batched" : "connect:probe-serial",
+          samples: times.length, p50Ms: quantile(times, 0.5), p95Ms: quantile(times, 0.95),
+          httpRequests: s0.stats.httpRequests, rpcItems: s0.stats.rpcItems,
+        });
+      }
+
+      // One identity arrives six times later than the other. Finish lingering checks outside the timer.
+      s1.setLatency(90);
+      for (const waitFor of ["all", "first"]) {
+        const times = [];
+        for (let i = 0; i < 5; i++) {
+          const pool = eth.ethereum({ endpoints: [s0.url, s1.url], onDemand: true });
+          try {
+            const start = performance.now();
+            await pool.warmup({ waitFor });
+            times.push(performance.now() - start);
+            await pool.warmup();
+          } finally { pool.close(); }
+        }
+        results.push({
+          name: `connect:warmup-${waitFor}`,
+          samples: times.length, p50Ms: quantile(times, 0.5), p95Ms: quantile(times, 0.95),
+        });
+      }
+
+      // A verifies first, then stalls on the actual read. B verifies later but can still win.
+      s1.setLatency(30);
+      const lateTimes = [];
+      let backupWins = 0;
+      for (let i = 0; i < 5; i++) {
+        s0.setLatency(5);
+        const pool = eth.ethereum({
+          endpoints: [s0.url, s1.url], headLag: { probeInterval: false }, cache: false,
+          onEvent(event) {
+            if (event.type === "request" && event.endpoint === s0.url) s0.setLatency(200);
+            if (event.type === "success" && event.endpoint === s1.url) backupWins++;
+          },
+        });
+        try {
+          const start = performance.now();
+          await pool.request(balanceReq);
+          lateTimes.push(performance.now() - start);
+        } finally { pool.close(); }
+      }
+      results.push({
+        name: "connect:cold-slow-read", samples: lateTimes.length, backupWins,
+        p50Ms: quantile(lateTimes, 0.5), p95Ms: quantile(lateTimes, 0.95),
+      });
     } finally {
       await Promise.all([s0.close(), s1.close(), s2.close()]);
     }
@@ -1327,6 +1394,13 @@ export function evaluateGates(report) {
     if (stalled) {
       check("connect:cold-stalled-primary.maxMs", stalled.maxMs, "< 250ms", stalled.maxMs < 250);
     }
+    const paired = find("connect", "connect:probe-batched");
+    if (paired) {
+      check("connect:probe-batched.httpRequests", paired.httpRequests, "1 per sample", paired.httpRequests === paired.samples);
+      check("connect:probe-batched.rpcItems", paired.rpcItems, "2 per sample", paired.rpcItems === paired.samples * 2);
+    }
+    const slowRead = find("connect", "connect:cold-slow-read");
+    if (slowRead) check("connect:cold-slow-read.backupWins", slowRead.backupWins, "majority", slowRead.backupWins > slowRead.samples / 2);
   }
 
   if (report.reconnect) {

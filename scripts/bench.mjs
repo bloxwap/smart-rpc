@@ -830,6 +830,26 @@ function printHuman(report) {
   }
 }
 
+async function loadCoreModule() {
+  const esbuildPath = join(ROOT, "packages/smart-rpc/node_modules/esbuild/lib/main.js");
+  const esbuild = await import(pathToFileURL(esbuildPath).href);
+  const coreBenchDist = join(ROOT, "packages/core/.dev-dist/core-bench.mjs");
+  await esbuild.build({
+    entryPoints: [join(ROOT, "packages/core/src/index.ts")],
+    bundle: true,
+    format: "esm",
+    platform: "node",
+    target: "es2022",
+    outfile: coreBenchDist,
+    logLevel: "error",
+  });
+  const [coreInternals, rootDist] = await Promise.all([
+    import(pathToFileURL(coreBenchDist).href),
+    import(pathToFileURL(join(ROOT, "packages/smart-rpc/dist/index.js")).href),
+  ]);
+  return { ...coreInternals, ...rootDist };
+}
+
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   if (options.help) {
@@ -837,12 +857,13 @@ async function main() {
     return;
   }
 
-  const coreDist = join(ROOT, "packages/core/dist/index.js");
-  const ethDist = join(ROOT, "packages/ethereum/dist/index.js");
-  const solDist = join(ROOT, "packages/solana/dist/index.js");
-  const core = await import(pathToFileURL(coreDist).href);
-  const eth = await import(pathToFileURL(ethDist).href);
-  const sol = await import(pathToFileURL(solDist).href);
+  const ethDist = join(ROOT, "packages/smart-rpc/dist/ethereum.js");
+  const solDist = join(ROOT, "packages/smart-rpc/dist/solana.js");
+  const [core, eth, sol] = await Promise.all([
+    loadCoreModule(),
+    import(pathToFileURL(ethDist).href),
+    import(pathToFileURL(solDist).href),
+  ]);
 
   const report = {
     timestamp: new Date().toISOString(),

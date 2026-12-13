@@ -132,9 +132,6 @@ export function normalizedFilterKey(
 /** Deeper params are not keyed: no RPC param nests this far, and a cycle reaches it. */
 const MAX_KEY_DEPTH = 64;
 
-const LOWER_HEX = /^0x[0-9a-f]*$/;
-const ANY_HEX = /^0x[0-9a-f]*$/i;
-
 /** Printable ASCII other than a quote or backslash: JSON quotes these strings unchanged. */
 function isPlainString(value: string): boolean {
   const len = value.length;
@@ -147,9 +144,26 @@ function isPlainString(value: string): boolean {
 }
 
 function writeString(value: string, lowerHex: boolean): string {
-  if (lowerHex && value.charCodeAt(0) === 48) {
-    if (LOWER_HEX.test(value)) return `"${value}"`;
-    if (ANY_HEX.test(value)) return `"${value.toLowerCase()}"`;
+  if (lowerHex) {
+    const len = value.length;
+    if (len >= 2 && value.charCodeAt(0) === 48) {
+      const prefix = value.charCodeAt(1);
+      if (prefix === 120 || prefix === 88) {
+        let upper = prefix === 88;
+        let hex = true;
+        for (let i = 2; i < len; i += 1) {
+          const code = value.charCodeAt(i);
+          if ((code >= 48 && code <= 57) || (code >= 97 && code <= 102)) continue;
+          if (code >= 65 && code <= 70) {
+            upper = true;
+          } else {
+            hex = false;
+            break;
+          }
+        }
+        if (hex) return upper ? `"${value.toLowerCase()}"` : `"${value}"`;
+      }
+    }
   }
   return isPlainString(value) ? `"${value}"` : JSON.stringify(value);
 }
@@ -235,6 +249,8 @@ interface Entry {
   cancel: AbortController;
   waiting: number;
   deadline: number;
+  waiters: Set<() => void> | undefined;
+  timer: ReturnType<typeof setTimeout> | undefined;
 }
 
 type Run = (signal: AbortSignal | undefined, progress: (waitMs?: number) => void) => Promise<unknown>;
@@ -260,21 +276,24 @@ export class Coalescer {
    */
   request(key: string, signal: AbortSignal | undefined, run: Run, onJoin: () => void): Promise<unknown> {
     if (signal?.aborted) return Promise.reject(abortReason(signal));
+    const now = this.#now();
     const existing = this.#entries.get(key);
-    if (existing && this.#now() < existing.deadline) {
+    if (existing && now < existing.deadline) {
       onJoin();
-      return this.#wait(key, existing, signal, () => this.request(key, signal, run, ignore));
+      return this.#wait(key, existing, signal, () => this.request(key, signal, run, ignore), now);
     }
-    return this.#wait(key, this.#start(key, run), signal, undefined);
+    return this.#wait(key, this.#start(key, run, now), signal, undefined, now);
   }
 
-  #start(key: string, run: Run): Entry {
+  #start(key: string, run: Run, now: number): Entry {
     const cancel = new AbortController();
     const entry: Entry = {
-      promise: Promise.resolve(),
+      promise: undefined as unknown as Promise<unknown>,
       cancel,
       waiting: 0,
-      deadline: this.#now() + this.#maxWaitMs,
+      deadline: now + this.#maxWaitMs,
+      waiters: undefined,
+      timer: undefined,
     };
     const progress = (waitMs = 0): void => {
       entry.deadline = Math.max(entry.deadline, this.#now() + waitMs + this.#maxWaitMs);
@@ -286,6 +305,8 @@ export class Coalescer {
       started = Promise.reject(error);
     }
     entry.promise = started.finally(() => {
+      this.#clearTimer(entry);
+      entry.waiters?.clear();
       if (this.#entries.get(key) === entry) this.#entries.delete(key);
     });
     entry.promise.catch(ignore);
@@ -293,11 +314,39 @@ export class Coalescer {
     return entry;
   }
 
+  #clearTimer(entry: Entry): void {
+    if (entry.timer === undefined) return;
+    clearTimeout(entry.timer);
+    entry.timer = undefined;
+  }
+
+  #armTimer(key: string, entry: Entry, now: number): void {
+    if (entry.timer !== undefined) return;
+    const timer = setTimeout(() => {
+      entry.timer = undefined;
+      const waiters = entry.waiters;
+      /* v8 ignore next -- @preserve settling clears entry.timer before waiters empty */
+      if (!waiters || waiters.size === 0) return;
+      const current = this.#now();
+      if (current < entry.deadline) {
+        this.#armTimer(key, entry, current);
+        return;
+      }
+      this.#entries.delete(key);
+      const snapshot = [...waiters];
+      waiters.clear();
+      for (let i = 0; i < snapshot.length; i += 1) snapshot[i]!();
+    }, Math.max(0, entry.deadline - now));
+    unrefTimer(timer);
+    entry.timer = timer;
+  }
+
   #wait(
     key: string,
     entry: Entry,
     signal: AbortSignal | undefined,
     retry: (() => Promise<unknown>) | undefined,
+    now: number,
   ): Promise<unknown> {
     // An abort inside the coalesce notification lands before this listener exists.
     // That caller is not a waiter, so the shared request can still be cancelled.
@@ -306,11 +355,14 @@ export class Coalescer {
     if (!signal && !retry) return entry.promise;
     return new Promise((resolve, reject) => {
       let done = false;
-      let timer: ReturnType<typeof setTimeout> | undefined;
+      let onTimeout: (() => void) | undefined;
       const settle = (then: () => void): void => {
         if (done) return;
         done = true;
-        if (timer !== undefined) clearTimeout(timer);
+        if (onTimeout && entry.waiters) {
+          entry.waiters.delete(onTimeout);
+          if (entry.waiters.size === 0) this.#clearTimer(entry);
+        }
         signal?.removeEventListener("abort", onAbort);
         then();
       };
@@ -320,25 +372,15 @@ export class Coalescer {
           reject(abortReason(signal));
         });
       signal?.addEventListener("abort", onAbort, { once: true });
-      const arm = (): void => {
-        if (!retry) return;
-        timer = setTimeout(
-          () => {
-            if (this.#now() < entry.deadline) {
-              arm();
-              return;
-            }
-            settle(() => {
-              if (this.#entries.get(key) === entry) this.#entries.delete(key);
-              this.#leave(key, entry);
-              retry().then(resolve, reject);
-            });
-          },
-          Math.max(0, entry.deadline - this.#now()),
-        );
-        unrefTimer(timer);
-      };
-      arm();
+      if (retry) {
+        onTimeout = (): void =>
+          settle(() => {
+            this.#leave(key, entry);
+            retry().then(resolve, reject);
+          });
+        (entry.waiters ??= new Set()).add(onTimeout);
+        this.#armTimer(key, entry, now);
+      }
       entry.promise.then(
         (result) => settle(() => resolve(result)),
         (error: unknown) => settle(() => reject(error)),

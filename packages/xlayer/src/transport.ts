@@ -1,5 +1,5 @@
 import type { RpcPool } from "@smart-rpc/core";
-import { ethereum, type EthereumEndpoint, type EthereumOptions } from "@smart-rpc/ethereum";
+import { evmTransport, type EthereumEndpoint, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
 import { XLAYER_MAINNET_REGISTRY } from "./registry.js";
 
@@ -14,7 +14,7 @@ export interface XLayerOptions extends Omit<EthereumOptions, "chainId" | "chainI
 
 /** X Layer mainnet. Shared Ethereum/core code owns identity checks, routing and retries. */
 export function xlayer(options: XLayerOptions = {}): RpcPool {
-  return ethereum({
+  return evmTransport({
     ...options,
     chainId: XLAYER_CHAIN_ID,
     chainIds: [XLAYER_MAINNET_CAIP],

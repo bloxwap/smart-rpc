@@ -8,10 +8,11 @@
     "node": ">=22.12.0"
   },
   "scripts": {
-    "build": "turbo run build --filter=!@bloxwap/smart-rpc-docs",
-    "typecheck": "turbo run typecheck --filter=!@bloxwap/smart-rpc-docs",
-    "test": "turbo run test && node --test scripts/check-rpcs.test.mjs scripts/release.test.cjs",
+    "build": "pnpm --filter @bloxwap/smart-rpc build",
+    "typecheck": "tsc -p tsconfig.typecheck.json --noEmit --incremental",
+    "test": "turbo run build --filter=@bloxwap/smart-rpc && vitest run && node --test scripts/check-rpcs.test.mjs scripts/release.test.cjs",
     "coverage": "vitest run --coverage",
+    "check": "pnpm run build && (pnpm run typecheck & p1=$!; vitest run & p2=$!; node --test scripts/check-rpcs.test.mjs scripts/release.test.cjs & p3=$!; s=0; wait $p1 || s=1; wait $p2 || s=1; wait $p3 || s=1; exit $s)",
     "docs:dev": "pnpm --filter @bloxwap/smart-rpc-docs dev",
     "docs:check": "pnpm --filter @bloxwap/smart-rpc-docs check",
     "docs:build": "pnpm --filter @bloxwap/smart-rpc-docs build",

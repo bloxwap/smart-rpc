@@ -1,8 +1,7 @@
 ---
 title: HyperEVM
+description: "HyperEVM mainnet (eip155:999) and testnet (eip155:998) transport defaults, cold-start ordering, and precompile flags."
 ---
-
-# HyperEVM
 
 `hyperevm()` composes the shared Ethereum adapter for HyperEVM mainnet (`eip155:999`) and testnet (`eip155:998`). Both use HYPE with 18 decimals. Pass `chainId: 999` or `chainId: 998` to select one network. Registration does not open a connection; `eth_chainId` is checked before an endpoint receives a user call.
 

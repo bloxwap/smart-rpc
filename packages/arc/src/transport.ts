@@ -1,5 +1,5 @@
 import type { RpcPool } from "@smart-rpc/core";
-import { ethereum, type EthereumOptions } from "@smart-rpc/ethereum";
+import { evmTransport, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
 import { ARC_MAINNET_REGISTRY } from "./registry.js";
 
@@ -20,7 +20,7 @@ export interface ArcOptions extends Omit<EthereumOptions, "chainId" | "chainIds"
 
 /** Arc mainnet; raw EVM quantities, errors, system logs and extension fields pass through. */
 export function arc(options: ArcOptions = {}): RpcPool {
-  return ethereum({
+  return evmTransport({
     ...options,
     chainId: ARC_CHAIN_ID,
     chainIds: [ARC_MAINNET_CAIP],

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import { BudgetExhaustedError, ChainMismatchError } from "../src/errors.js";
 import { createPoolScope } from "../src/share.js";
@@ -114,6 +114,7 @@ describe("validated pool inputs", () => {
 
 describe("clock, heads, and identity", () => {
   test("a NaN clock does not poison a burst of 1", async () => {
+    vi.useFakeTimers();
     let now = Number.NaN;
     let calls = 0;
     const client = pool([{
@@ -126,13 +127,20 @@ describe("clock, heads, and identity", () => {
         return "0x1";
       },
     }], { now: () => now });
-    await expect(client.request({ method: "eth_chainId" })).resolves.toBe("0x1");
-    expect(client.snapshot()[0]?.tokens).toBe(0);
-    await expect(client.request({ method: "eth_chainId" })).rejects.toBeInstanceOf(BudgetExhaustedError);
-    now = 1_000;
-    await expect(client.request({ method: "eth_chainId" })).resolves.toBe("0x1");
-    expect(calls).toBe(2);
-    client.close();
+    try {
+      await expect(client.request({ method: "eth_chainId" })).resolves.toBe("0x1");
+      expect(client.snapshot()[0]?.tokens).toBe(0);
+      const exhausted = client.request({ method: "eth_chainId" });
+      exhausted.catch(() => {});
+      await vi.runAllTimersAsync();
+      await expect(exhausted).rejects.toBeInstanceOf(BudgetExhaustedError);
+      now = 1_000;
+      await expect(client.request({ method: "eth_chainId" })).resolves.toBe("0x1");
+      expect(calls).toBe(2);
+    } finally {
+      client.close();
+      vi.useRealTimers();
+    }
   });
 
   test("a negative or fractional head is ignored", async () => {

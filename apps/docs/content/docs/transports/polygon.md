@@ -1,8 +1,7 @@
 ---
 title: Polygon PoS
+description: "Polygon PoS mainnet transport (eip155:137) defaults, native POL metadata, archive routing, and capability policies."
 ---
-
-# Polygon PoS
 
 `polygon()` registers `eip155:137` and verifies `eth_chainId` before user traffic. It composes the Ethereum adapter and shared core; scoring, circuit breaking, retries, cancellation and probes have no Polygon-specific fork. The native currency metadata is **POL**, with 18 decimals.
 

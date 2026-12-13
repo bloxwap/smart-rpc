@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import {
+  compileSafeTronMethod,
   isHeadSensitiveTronMethod,
   isSafeTronMethod,
   isTronAlreadyKnown,
@@ -43,6 +44,20 @@ describe("Tron method classification and parsing", () => {
     expect(isSafeTronMethod("wallet/broadcasttransaction", [], ["wallet/broadcasttransaction"])).toBe(false);
     expect(isSafeTronMethod("tron_customRead", [], ["tron_customRead"])).toBe(true);
     expect(isSafeTronMethod("tron_sendCustom", [], ["tron_sendCustom"])).toBe(false);
+
+    const compiled = compileSafeTronMethod(
+      ["/wallet/getnowblock"],
+      ["/wallet/customRead", "wallet/broadcasttransaction", "tron_customRead", "tron_sendCustom"],
+    );
+    expect(compiled("wallet/getnowblock")).toBe(false);
+    expect(compiled("/wallet/customread")).toBe(true);
+    expect(compiled("wallet/broadcasttransaction")).toBe(false);
+    expect(compiled("eth_sendRawTransaction")).toBe(false);
+    expect(compiled("eth_sendRawTransactionSync")).toBe(false);
+    expect(compiled("eth_getBalance")).toBe(true);
+    expect(compiled("tron_customRead")).toBe(true);
+    expect(compiled("tron_sendCustom")).toBe(false);
+    expect(compiled("unknown_method")).toBe(false);
 
     expect(isTronRebroadcast("wallet/broadcasttransaction")).toBe(true);
     expect(isTronRebroadcast("/wallet/broadcasthex")).toBe(true);

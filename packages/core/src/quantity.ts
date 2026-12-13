@@ -1,8 +1,22 @@
 /** Parse a hex quantity such as an `eth_blockNumber` result. */
 export function parseQuantity(value: unknown): number | null {
-  if (typeof value !== "string" || !/^0x[0-9a-f]+$/i.test(value)) return null;
-  const parsed = Number.parseInt(value, 16);
-  return nonNegativeHead(parsed);
+  if (typeof value !== "string") return null;
+  const len = value.length;
+  if (len < 3 || value.charCodeAt(0) !== 48) return null;
+  const prefix = value.charCodeAt(1);
+  if (prefix !== 120 && prefix !== 88) return null;
+  let acc = 0;
+  for (let i = 2; i < len; i += 1) {
+    const code = value.charCodeAt(i);
+    let digit: number;
+    if (code >= 48 && code <= 57) digit = code - 48;
+    else if (code >= 97 && code <= 102) digit = code - 87;
+    else if (code >= 65 && code <= 70) digit = code - 55;
+    else return null;
+    acc = acc * 16 + digit;
+    if (acc > Number.MAX_SAFE_INTEGER) return null;
+  }
+  return acc;
 }
 
 /** A block or slot the pool will store. Fractions, negatives, and values above 2^53-1 are not heads. */

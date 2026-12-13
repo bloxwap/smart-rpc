@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { isSafeSolanaMethod, parseSlot, solanaCachePolicy } from "../src/methods.js";
+import { compileSafeSolanaMethod, isSafeSolanaMethod, parseSlot, solanaCachePolicy } from "../src/methods.js";
 
 describe("Solana method classification", () => {
   test("an unknown method is safe only when the caller allows it, and a block or a send name wins", () => {
@@ -12,6 +12,14 @@ describe("Solana method classification", () => {
     expect(isSafeSolanaMethod("getSlot")).toBe(true);
     expect(isSafeSolanaMethod("getSlot", ["getSlot"])).toBe(false);
     expect(isSafeSolanaMethod("getSignatureStatuses", ["getSignatureStatuses"])).toBe(false);
+
+    const compiled = compileSafeSolanaMethod(["getSlot"], ["getCustomIndex", "sendTransaction"]);
+    expect(compiled("getSlot")).toBe(false);
+    expect(compiled("getBalance")).toBe(true);
+    expect(compiled("getCustomIndex")).toBe(true);
+    expect(compiled("sendTransaction")).toBe(false);
+    expect(compiled("unknownMethod")).toBe(false);
+    expect(compileSafeSolanaMethod(undefined, ["sendTransaction"])("getSlot")).toBe(true);
   });
 
   test("the cache policy skips uncacheable methods and pins cluster constants", () => {

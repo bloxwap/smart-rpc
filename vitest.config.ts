@@ -1,12 +1,59 @@
 import { defineConfig } from "vitest/config";
 
+const packagesDir = new URL("./packages/", import.meta.url).pathname;
+
+const alias = [
+  { find: /^@smart-rpc\/([^/]+)\/(.+)$/, replacement: `${packagesDir}$1/src/$2.ts` },
+  { find: /^@smart-rpc\/([^/]+)$/, replacement: `${packagesDir}$1/src/index.ts` },
+];
+
 /**
- * Workspace-wide run used for coverage. Each package keeps its own config for `pnpm test`;
- * this one merges them so shared core code is credited for the chain tests that exercise it.
+ * Only files that mutate module mocks (`vi.mock`/`vi.doMock`/`vi.resetModules`)
+ * or stub process globals (`vi.stubGlobal`) run with module isolation enabled.
+ */
+const ISOLATED_TESTS = [
+  "packages/ethereum/tests/viem.test.ts",
+  "packages/ethereum/tests/coverage-viem.test.ts",
+  "packages/ethereum/tests/coverage-perf.test.ts",
+  "packages/ethereum/tests/errors.test.ts",
+  "packages/hyperevm/tests/coverage-registry-load.test.ts",
+  "packages/core/tests/coverage-coalesce.test.ts",
+  "packages/core/tests/coverage-small-modules.test.ts",
+  "packages/core/tests/coverage-pool-config.test.ts",
+  "packages/core/tests/clock-consistency.test.ts",
+  "packages/core/tests/coverage-warmstart.test.ts",
+];
+
+/**
+ * Workspace-wide 2-project Vitest config used by both `pnpm test` and `pnpm coverage`.
+ * Collapsing 24 package projects into `shared` (non-isolated) + `isolated` eliminates
+ * redundant Vite graph transforms while keeping 100% V8 coverage across all packages.
  */
 export default defineConfig({
   test: {
-    projects: ["packages/*"],
+    projects: [
+      {
+        resolve: { alias },
+        test: {
+          name: "shared",
+          environment: "node",
+          include: ["packages/*/tests/**/*.test.ts"],
+          exclude: ISOLATED_TESTS,
+          isolate: false,
+          testTimeout: 10_000,
+        },
+      },
+      {
+        resolve: { alias },
+        test: {
+          name: "isolated",
+          environment: "node",
+          include: ISOLATED_TESTS,
+          isolate: true,
+          testTimeout: 10_000,
+        },
+      },
+    ],
     coverage: {
       provider: "v8",
       include: ["packages/*/src/**/*.ts"],

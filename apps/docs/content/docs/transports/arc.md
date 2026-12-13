@@ -1,8 +1,7 @@
 ---
 title: Arc
+description: "Arc mainnet transport (eip155:5042) with native 18-decimal USDC gas metadata and five keyless HTTPS defaults."
 ---
-
-# Arc
 
 Import `arc` from `@bloxwap/smart-rpc/arc`. The private workspace package is `@smart-rpc/arc`; routing, retries, caching, budgets and identity checks use the shared Ethereum adapter and core.
 

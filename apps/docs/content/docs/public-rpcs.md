@@ -1,8 +1,9 @@
 ---
 title: Public RPC registry
+description: Built-in keyless HTTPS defaults across 28 networks, covering archive flags, rate limits, and batch policies.
 ---
 
-Reviewed on 2026-11-07, re-audited on 2026-11-08, verified for release on 2026-11-17, and performance-refreshed across all chains on 2026-12-08. The built-in transports cover 28 networks with 118 keyless public HTTPS endpoints (including 7 eligible HyperEVM mainnet sources in its rolling ranking file). See the [performance audit](./performance-audit) for measurements and limitations. Each standard chain registry has at most five defaults; smaller lists are intentional where fewer fast, burst-stable services could be substantiated. The registry is a researched snapshot, not a claim that every public RPC has been found or will remain available.
+Reviewed on 2026-11-07, re-audited on 2026-11-08, verified for release on 2026-11-17, and performance-refreshed across all chains on 2026-12-08. The built-in transports cover 28 networks with 118 keyless public HTTPS endpoints (including 7 eligible HyperEVM mainnet sources in its rolling ranking file). See the [performance audit](/docs/performance-audit/) for measurements and limitations. Each standard chain registry has at most five defaults; smaller lists are intentional where fewer fast, burst-stable services could be substantiated. The registry is a researched snapshot, not a claim that every public RPC has been found or will remain available.
 
 ## How the defaults work
 
@@ -16,7 +17,7 @@ The defaults are general-purpose HTTP endpoints that do not need an account or A
 
 `rps` and `burst` are local token-bucket settings, not provider promises. Calls, identity checks, retries, and probes spend the same tokens within a pool. Multiple pools, applications, or machines sharing an IP do not share this budget. Where numeric public limits are undocumented, chain registries leave them unspecified rather than inventing them. Pocket Network's gateway publishes 2,000 requests per IP per minute; registries that set a Pocket budget use `rps: 33` (Ethereum, Arbitrum, Base, OP Mainnet, Ink and Robinhood). NOWNodes publishes 5 RPS (`rps: 5, burst: 5`).
 
-An HTTP 429 or other rate-limit answer does not eject an endpoint or change its score. The pool skips that endpoint for its `Retry-After` (or a cooldown that starts at 1s), halves its local rate, and lets the rate recover with successful use. An endpoint without a configured budget gets a temporary learned one. See [Defaults](./reference#defaults).
+An HTTP 429 or other rate-limit answer does not eject an endpoint or change its score. The pool skips that endpoint for its `Retry-After` (or a cooldown that starts at 1s), halves its local rate, and lets the rate recover with successful use. An endpoint without a configured budget gets a temporary learned one. See [Defaults](/docs/reference/#defaults).
 
 Batch policy: `batch: true` with a `maxBatchSize` is set only where the provider documents a limit, returns one in an error, or repeated live probes passed that size. That covers every endpoint on Ethereum, Base, Arbitrum, OP Mainnet, Ink, Robinhood and Monad (plus eligible batch-capable endpoints on HyperEVM and Tron). dRPC entries use 3, Sentio entries use 5 (10-item batches return HTTP 429 on Sentio), Monad Foundation's documented 100, and the others 10. Other registries keep `batch: false` until their providers are probed. These flags only cap batching; it applies only when the caller enables it on the transport.
 

@@ -1,4 +1,5 @@
 import { isPrecompileCall } from "@smart-rpc/core/pin";
+import { parseQuantity } from "@smart-rpc/core/quantity";
 
 /** Endpoint facts. Omitted values are unknown, never a promise of provider support. */
 export type EvmBlockTag = "latest" | "pending" | "safe" | "finalized" | "earliest";
@@ -79,10 +80,15 @@ export function supportsEvmRequest(
   if (capabilities.maxLogTopics !== undefined && Array.isArray(filter.topics) && filter.topics.length > capabilities.maxLogTopics) return false;
   if (filter.blockHash !== undefined) return true;
   if (!supportsSelector(capabilities, filter.fromBlock ?? "latest", false) || !supportsSelector(capabilities, filter.toBlock ?? "latest", false)) return false;
+  if (capabilities.maxLogBlockRange === undefined) return true;
+  const fromNum = parseQuantity(filter.fromBlock);
+  const toNum = parseQuantity(filter.toBlock);
+  if (fromNum !== null && toNum !== null) {
+    return toNum < fromNum || toNum - fromNum + 1 <= capabilities.maxLogBlockRange;
+  }
   const from = numericBlock(filter.fromBlock);
   const to = numericBlock(filter.toBlock);
-  return capabilities.maxLogBlockRange === undefined || from === undefined || to === undefined ||
-    to < from || to - from + 1n <= BigInt(capabilities.maxLogBlockRange);
+  return from === undefined || to === undefined || to < from || to - from + 1n <= BigInt(capabilities.maxLogBlockRange);
 }
 
 function supportsSelector(capabilities: EthereumEndpointCapabilities, selector: unknown, state: boolean): boolean {
@@ -94,11 +100,24 @@ function supportsSelector(capabilities: EthereumEndpointCapabilities, selector: 
     if (state && selector === "earliest" && capabilities.archive === false) return false;
     return capabilities.blockTags === undefined || capabilities.blockTags.includes(selector as EvmBlockTag);
   }
-  return !(state && capabilities.archive === false && numericBlock(selector) !== undefined);
+  return !(state && capabilities.archive === false && isHexQuantity(selector));
+}
+
+function isHexQuantity(value: unknown): value is string {
+  if (typeof value !== "string" || value.length < 3 || value.charCodeAt(0) !== 48 || value.charCodeAt(1) !== 120) {
+    return false;
+  }
+  for (let i = 2; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (!((code >= 48 && code <= 57) || (code >= 97 && code <= 102) || (code >= 65 && code <= 70))) {
+      return false;
+    }
+  }
+  return true;
 }
 
 export function numericBlock(value: unknown): bigint | undefined {
-  return typeof value === "string" && /^0x[\da-f]+$/i.test(value) ? BigInt(value) : undefined;
+  return isHexQuantity(value) ? BigInt(value) : undefined;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

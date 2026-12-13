@@ -1,8 +1,7 @@
 ---
 title: Plasma
+description: "Plasma mainnet transport (eip155:9745) defaults, native XPL gas metadata, and PlasmaBFT network configuration."
 ---
-
-# Plasma
 
 `@smart-rpc/plasma` is the private workspace implementation of the published
 `@bloxwap/smart-rpc/plasma` subpath. `plasma()` registers `eip155:9745` and delegates

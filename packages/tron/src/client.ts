@@ -58,6 +58,7 @@ export function tronCaller(options: TronCallerOptions): EndpointCall {
   const httpApiBase = normalizeHttpApiBase(options.url);
   const jsonRpcUrl = resolveJsonRpcUrl(options.url, options.jsonRpcUrl);
   const publicUrl = options.publicUrl;
+  const publicJsonRpcUrl = publicUrl && publicUrl !== options.url ? resolveJsonRpcUrl(publicUrl) : undefined;
   const baseHeaders: Record<string, string> = options.headers
     ? { "content-type": "application/json", accept: "application/json", ...options.headers }
     : { "content-type": "application/json", accept: "application/json" };
@@ -176,8 +177,7 @@ export function tronCaller(options: TronCallerOptions): EndpointCall {
     } catch (error) {
       if (publicUrl && publicUrl !== options.url) {
         redactError(error, options.url, publicUrl);
-        const publicJsonRpcUrl = resolveJsonRpcUrl(publicUrl);
-        if (publicJsonRpcUrl !== jsonRpcUrl) {
+        if (publicJsonRpcUrl !== undefined && publicJsonRpcUrl !== jsonRpcUrl) {
           redactError(error, jsonRpcUrl, publicJsonRpcUrl);
         }
       }

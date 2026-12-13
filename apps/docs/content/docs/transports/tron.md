@@ -1,8 +1,7 @@
 ---
 title: Tron
+description: "Tron transport (tron:0x2b6653dc) routing native FullNode HTTP APIs and EVM JSON-RPC endpoints through one pool."
 ---
-
-# Tron
 
 `tron()` routes both Tron's **native FullNode / SolidityNode HTTP API** (`/wallet/*`, `/walletsolidity/*`) for reads and transaction broadcasting **and** Tron's **EVM-compatible JSON-RPC** (`/jsonrpc`, `eth_*`) through one `@smart-rpc/core` pool.
 

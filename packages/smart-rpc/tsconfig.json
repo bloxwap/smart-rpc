@@ -13,6 +13,9 @@
       "@smart-rpc/ethereum": [
         "../ethereum/src/index.ts"
       ],
+      "@smart-rpc/ethereum/*": [
+        "../ethereum/src/*.ts"
+      ],
       "@smart-rpc/hyperevm": [
         "../hyperevm/src/index.ts"
       ],

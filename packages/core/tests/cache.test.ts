@@ -198,6 +198,7 @@ describe("fresh and immutable entries", () => {
   test("a pool checks the head once on a latest hit and skips it on an immutable hit", async () => {
     const endpoint = node("a", { value: 100 });
     const client = opened([endpoint.config], { isActive: () => false, now: () => 0 }, evmPolicy(1, false));
+    const newestHead = vi.spyOn(Scoreboard.prototype, "newestHead");
     const heads = vi.spyOn(Scoreboard.prototype, "heads");
     try {
       await client.probe();
@@ -205,14 +206,17 @@ describe("fresh and immutable entries", () => {
       const immutable = { method: "eth_chainId", params: [] };
       await client.request(latest);
       await client.request(immutable);
+      newestHead.mockClear();
       heads.mockClear();
       await client.request(latest);
-      expect(heads).toHaveBeenCalledTimes(1);
-      heads.mockClear();
-      await client.request(immutable);
+      expect(newestHead).toHaveBeenCalledTimes(1);
       expect(heads).not.toHaveBeenCalled();
+      newestHead.mockClear();
+      await client.request(immutable);
+      expect(newestHead).not.toHaveBeenCalled();
       expect(client.cacheStats().hits).toBe(2);
     } finally {
+      newestHead.mockRestore();
       heads.mockRestore();
       client.close();
     }

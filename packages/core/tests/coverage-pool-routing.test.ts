@@ -714,8 +714,8 @@ describe("cancellation at awkward moments", () => {
     ]);
     expect(results[0]).toMatchObject({ status: "rejected", reason: { name: "AbortError" } });
     expect(results[1]).toEqual({ status: "fulfilled", value: "0xb" });
-    // The upstream request for the aborted item was handed an already-aborted signal and is not scored.
-    expect(b.calls.find((call) => call.method === "eth_getBalance")?.abortedAtCall).toBe(true);
+    // The aborted item stops before dispatching upstream and leaves endpoint `b` unscored.
+    expect(b.calls.find((call) => call.method === "eth_getBalance")).toBeUndefined();
     expect(b.calls.find((call) => call.method === "eth_getCode")?.abortedAtCall).toBe(false);
     expect(log.of("success")).toMatchObject([{ endpoint: "b", method: "eth_getCode" }]);
     expect(log.of("error").filter((event) => event.type === "error" && event.endpoint === "b")).toEqual([]);

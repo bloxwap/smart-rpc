@@ -200,3 +200,16 @@ describe("raceCalls", () => {
     await expect(race.promise).rejects.toThrow("aborted b");
   });
 });
+
+test("a failed late reservation cannot fail a read or make it wait for an identity check", async () => {
+  const a = racer();
+  const late = vi.fn(() => { throw new Error("reservation failed"); });
+  const race = raceCalls([a.call], never, vi.fn(), [
+    { ready: Promise.resolve(undefined), start: late },
+    { ready: new Promise(() => undefined), start: late },
+  ]);
+  await Promise.resolve();
+  expect(late).toHaveBeenCalledTimes(1);
+  a.reject(new Error("lead failed"));
+  await expect(race.promise).rejects.toThrow("lead failed");
+});

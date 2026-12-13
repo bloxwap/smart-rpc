@@ -23,7 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          fetch-depth: 0
+          fetch-depth: 1
           persist-credentials: false
 
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
@@ -32,26 +32,51 @@ jobs:
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 22
+          node-version: "24"
 
       - name: Install
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --prefer-offline --filter=!@bloxwap/smart-rpc-docs
 
-      - name: Typecheck
-        run: pnpm typecheck
+      - name: Build and typecheck in parallel
+        run: |
+          set -euo pipefail
+          rc=0
+          pnpm --filter @bloxwap/smart-rpc build & p_build=$!
+          pnpm typecheck & p_typecheck=$!
+          wait "$p_build" || rc=1
+          wait "$p_typecheck" || rc=1
+          exit "$rc"
 
-      - name: Validate release plan
-        # The version branch has already consumed its changesets. Requiring a new
-        # one would block the release pull request that changesets/action prepares.
-        if: github.head_ref != 'changeset-release/main'
-        run: pnpm changeset status --since=origin/main
-
-      - name: Test
-        run: pnpm test
-
-      # Fails below 100% statements, branches, functions, or lines (vitest.config.ts thresholds).
-      - name: Coverage
-        run: pnpm coverage
-
-      - name: Build
-        run: pnpm build
+      # Runs after packages/smart-rpc/dist exists.
+      # Coverage runs the full Vitest suite once with 100% V8 thresholds (vitest.config.ts).
+      - name: Verify coverage, scripts, package dry-run, and release plan
+        env:
+          PR_HEAD_REF: ${{ github.head_ref }}
+        run: |
+          set -euo pipefail
+          rc=0
+          pnpm coverage & p_cov=$!
+          node --test scripts/check-rpcs.test.mjs scripts/release.test.cjs & p_scripts=$!
+          npm pack ./packages/smart-rpc --dry-run --ignore-scripts & p_pack=$!
+          p_cs=""
+          # The version branch has already consumed its changesets. Requiring a new
+          # one would block the release pull request that changesets/action prepares.
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ] && [ "$PR_HEAD_REF" != "changeset-release/main" ]; then
+            (
+              git fetch --no-tags --depth=2 origin "$GITHUB_REF" +refs/heads/main:refs/remotes/origin/main
+              if ! git merge-base origin/main HEAD >/dev/null 2>&1; then
+                git fetch --no-tags --depth=50 origin +refs/heads/main:refs/remotes/origin/main
+              fi
+              if ! git merge-base origin/main HEAD >/dev/null 2>&1; then
+                git fetch --no-tags --unshallow origin "$GITHUB_REF" +refs/heads/main:refs/remotes/origin/main
+              fi
+              pnpm changeset status --since=origin/main
+            ) & p_cs=$!
+          fi
+          wait "$p_cov" || rc=1
+          wait "$p_scripts" || rc=1
+          wait "$p_pack" || rc=1
+          if [ -n "$p_cs" ]; then
+            wait "$p_cs" || rc=1
+          fi
+          exit "$rc"

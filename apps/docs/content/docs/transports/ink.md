@@ -1,8 +1,7 @@
 ---
 title: Ink
+description: "Ink mainnet transport (eip155:57073) defaults, verified archive coverage, batch caps, and provider registry notes."
 ---
-
-# Ink
 
 `ink()` serves Ink mainnet (`eip155:57073`) with native ETH (18 decimals). It composes the Ethereum adapter and core pool, so routing, retries, cancellation, budgets, caches, and identity quarantine use the same implementation as other EVM transports.
 

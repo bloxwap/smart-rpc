@@ -3,6 +3,14 @@ name: Release
 on:
   push:
     branches: [main]
+    paths:
+      - "packages/**"
+      - ".changeset/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "scripts/release.cjs"
+      - ".github/workflows/release.yml"
 
 permissions: {}
 
@@ -25,31 +33,68 @@ jobs:
 
   prepare:
     runs-on: [self-hosted, macOS, ARM64]
-    timeout-minutes: 20
+    timeout-minutes: 15
     outputs:
-      publish: ${{ steps.package.outputs.publish }}
+      publish: ${{ steps.gate.outputs.publish }}
     permissions:
       contents: write # version commits
       pull-requests: write # changesets version pull request
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          fetch-depth: 1
           persist-credentials: false
 
+      # Pure-Node fast gate: non-release pushes exit cleanly in ~2-3s without pnpm install.
+      - name: Check changesets and unpublished package version
+        id: gate
+        uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
+        with:
+          script: |
+            const fs = require('node:fs');
+            const path = require('node:path');
+            const { readRelease, needsPublish } = require('./scripts/release.cjs');
+
+            const changesetFiles = fs.existsSync('.changeset')
+              ? fs.readdirSync('.changeset').filter(
+                  (file) => !file.startsWith('.') && file.endsWith('.md') && !/^README\.md$/i.test(file),
+                )
+              : [];
+            const hasChangesets = changesetFiles.length > 0;
+            let shouldPublish = false;
+
+            if (!hasChangesets) {
+              const release = readRelease();
+              shouldPublish = await needsPublish(release);
+              if (shouldPublish) {
+                const metaDir = path.join(process.env.RUNNER_TEMP, 'release-meta');
+                fs.mkdirSync(metaDir, { recursive: true });
+                fs.writeFileSync(path.join(metaDir, 'release-meta.json'), JSON.stringify(release));
+              }
+            }
+
+            core.setOutput('has_changesets', String(hasChangesets));
+            core.setOutput('publish', String(shouldPublish));
+            core.setOutput('run_install', String(hasChangesets || shouldPublish));
+
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+        if: steps.gate.outputs.run_install == 'true'
         with:
           version: 10.18.2
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.gate.outputs.run_install == 'true'
         with:
-          node-version: 22
+          node-version: "24"
 
       - name: Install
-        run: pnpm install --frozen-lockfile
+        if: steps.gate.outputs.run_install == 'true'
+        run: pnpm install --frozen-lockfile --prefer-offline --filter=!@bloxwap/smart-rpc-docs
 
       # changesets/action writes GitHub credentials to ~/.netrc. Restore the
       # runner's original file afterwards, including when the action fails.
       - name: Preserve runner netrc
+        if: steps.gate.outputs.has_changesets == 'true'
         id: netrc
         run: |
           backup=$(mktemp -d "$RUNNER_TEMP/release-netrc.XXXXXX")
@@ -57,6 +102,7 @@ jobs:
           echo "backup=$backup" >> "$GITHUB_OUTPUT"
 
       - name: Create release pull request
+        if: steps.gate.outputs.has_changesets == 'true'
         id: changesets
         uses: changesets/action@a45c4d594aa4e2c509dc14a9f2b3b67ba3780d0d # v1.9.0
         with:
@@ -78,39 +124,38 @@ jobs:
           fi
           rm -rf "$NETRC_BACKUP"
 
-      - name: Check for an unpublished version
-        if: steps.changesets.outputs.hasChangesets == 'false'
-        id: package
-        uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
-        with:
-          script: |
-            const { readRelease, needsPublish } = require('./scripts/release.cjs');
-            core.setOutput('publish', await needsPublish(readRelease()));
-
-      - name: Build published bundle
-        if: steps.package.outputs.publish == 'true'
-        run: pnpm --filter @bloxwap/smart-rpc build
-
-      - name: Pack published bundle
-        if: steps.package.outputs.publish == 'true'
+      - name: Build and pack published bundle
+        if: steps.gate.outputs.publish == 'true'
         run: |
+          set -euo pipefail
+          pnpm --filter @bloxwap/smart-rpc build
           mkdir -p "$RUNNER_TEMP/npm-release"
           pnpm --filter @bloxwap/smart-rpc pack --pack-destination "$RUNNER_TEMP/npm-release"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: steps.package.outputs.publish == 'true'
+        if: steps.gate.outputs.publish == 'true'
         with:
           name: npm-package
           path: ${{ runner.temp }}/npm-release/*.tgz
           if-no-files-found: error
-          retention-days: 7
+          compression-level: 0
+          retention-days: 1
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: steps.gate.outputs.publish == 'true'
+        with:
+          name: release-meta
+          path: ${{ runner.temp }}/release-meta/release-meta.json
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
 
   publish:
     needs: [prepare, security]
     if: needs.prepare.outputs.publish == 'true'
     # npm OIDC trusted publishing requires a GitHub-hosted runner.
     # https://docs.npmjs.com/trusted-publishers/
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     environment: npm-release
     timeout-minutes: 5
     permissions:
@@ -122,34 +167,65 @@ jobs:
           path: package
 
       # No registry-url or auth token: npm authenticates using OIDC.
+      # Node 24 bundles npm 11.x (>= 11.5.1 required for OIDC trusted publishing).
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 22
+          node-version: "24"
 
-      - name: Use npm 11.6.1
-        run: npm install --global npm@11.6.1
-
-      - name: Publish prepared tarball
+      - name: Publish prepared tarballs
         run: |
+          set -euo pipefail
+          shopt -s nullglob
           # The leading ./ stops npm reading "package/name.tgz" as a GitHub owner/repo shorthand.
           tarballs=(./package/*.tgz)
-          test "${#tarballs[@]}" -eq 1
-          npm publish "${tarballs[0]}" --access public --provenance --ignore-scripts
+          test "${#tarballs[@]}" -ge 1
+          max_jobs=4
+          pids=()
+          rc=0
+          for tarball in "${tarballs[@]}"; do
+            npm publish "$tarball" --access public --provenance --ignore-scripts &
+            pids+=("$!")
+            if [ "${#pids[@]}" -ge "$max_jobs" ]; then
+              wait "${pids[0]}" || rc=1
+              pids=("${pids[@]:1}")
+            fi
+          done
+          for pid in "${pids[@]}"; do
+            wait "$pid" || rc=1
+          done
+          exit "$rc"
 
   github-release:
-    needs: publish
-    runs-on: [self-hosted, macOS, ARM64]
+    needs: [prepare, publish]
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          persist-credentials: false
+          name: release-meta
+          path: release-meta
 
       - name: Tag and create GitHub release
         uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
         with:
           script: |
-            const { createGithubRelease } = require('./scripts/release.cjs');
-            await createGithubRelease({ github, context });
+            const { readFileSync } = require('node:fs');
+            const release = JSON.parse(readFileSync('release-meta/release-meta.json', 'utf8'));
+            const tag = `${release.name}@${release.version}`;
+            try {
+              await github.rest.repos.getReleaseByTag({ ...context.repo, tag });
+              return; // A rerun after publication must not duplicate the release.
+            } catch (error) {
+              if (error.status !== 404) throw error;
+            }
+            // GitHub creates the tag at this workflow's commit when it creates the release.
+            await github.rest.repos.createRelease({
+              ...context.repo,
+              tag_name: tag,
+              target_commitish: context.sha,
+              name: tag,
+              body: release.notes,
+              prerelease: release.version.includes('-'),
+            });

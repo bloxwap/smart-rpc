@@ -1,8 +1,7 @@
 ---
 title: X Layer
+description: "X Layer mainnet transport (eip155:196) defaults, OKB native gas metadata, shared provider budgets, and allowlists."
 ---
-
-# X Layer
 
 `@bloxwap/smart-rpc/xlayer` exports `xlayer()`, a mainnet transport for `eip155:196`. The private workspace package is `@smart-rpc/xlayer`; routing, identity quarantine, breakers, retries and request budgets come from Ethereum/core.
 

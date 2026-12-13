@@ -1,5 +1,5 @@
 import type { RpcPool } from "@smart-rpc/core";
-import { ethereum, type EthereumOptions } from "@smart-rpc/ethereum";
+import { evmTransport, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
 import { MONAD_MAINNET_REGISTRY } from "./registry.js";
 
@@ -20,7 +20,7 @@ export interface MonadOptions extends Omit<EthereumOptions, "chainId" | "chainId
 
 /** Monad mainnet, using the shared EVM wire adapter and all routing from core. */
 export function monad(options: MonadOptions = {}): RpcPool {
-  return ethereum({
+  return evmTransport({
     ...options,
     chainId: MONAD_CHAIN_ID,
     chainIds: [MONAD_MAINNET_CAIP],

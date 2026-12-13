@@ -40,7 +40,7 @@ export function ChainCatalog() {
             </button>
           ))}
         </div>
-        <p className="chain-count-note">
+        <p className="chain-count-note" role="status">
           Showing {visible.length} of {CHAINS.length} built-in transports
         </p>
       </div>

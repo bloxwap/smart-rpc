@@ -1,8 +1,7 @@
 ---
 title: Etherlink EVM
+description: "Etherlink EVM mainnet transport (eip155:42793) defaults, Michelson path exclusions, and XTZ native gas metadata."
 ---
-
-# Etherlink EVM
 
 ```ts
 import { createSmartRpc } from "@bloxwap/smart-rpc";

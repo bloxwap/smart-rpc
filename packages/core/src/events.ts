@@ -42,7 +42,7 @@ export type RpcEvent =
       method: string;
     }
   | {
-      /** A safe read went to these endpoints at once, best score first. Each also gets a `request`. */
+      /** Endpoints racing a safe read, lead first. A late entrant emits an updated list. */
       type: "race";
       endpoints: string[];
       method: string;

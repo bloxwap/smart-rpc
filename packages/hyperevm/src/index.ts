@@ -22,13 +22,12 @@ export {
   HYPEREVM_TESTNET_WEBSOCKET_ENDPOINTS,
 } from "./registry.js";
 
+export { requestLogs, type LogRangeOptions } from "@smart-rpc/ethereum/logs";
 export {
   createWebSocketPool,
-  requestLogs,
-  type LogRangeOptions,
   type WebSocketPool,
   type WebSocketPoolEndpoint,
   type WebSocketPoolEvent,
   type WebSocketPoolHead,
   type WebSocketPoolOptions,
-} from "@smart-rpc/ethereum";
+} from "@smart-rpc/ethereum/ws-pool";

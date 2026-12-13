@@ -30,7 +30,7 @@ export interface RoutingHighlight {
 
 export const BENCHMARK_META = {
   runtime: "Node.js 24 · darwin/arm64",
-  packageVersion: "0.6.1",
+  packageVersion: "0.7.0",
   command: "pnpm bench",
   footnote: "Offline esbuild ESM minified + gzip-9 bundles (viem externalized); shared core dist chunk 184.5 kB raw / 44.9 kB gzip.",
 } as const;

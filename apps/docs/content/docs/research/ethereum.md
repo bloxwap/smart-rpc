@@ -1,8 +1,7 @@
 ---
 title: Ethereum free RPC survey
+description: Survey of public keyless Ethereum mainnet RPC providers, documented limits, and live probe observations.
 ---
-
-# Ethereum free RPC survey
 
 Reviewed 2026-11-06 for Ethereum mainnet (`eip155:1`). This is a maintained survey of discoverable providers, not a claim that every privately operated RPC on the internet can be enumerated. Provider documentation establishes access terms; the separate probe results below establish only what this environment observed at one point in time. No account was created and no third-party API key was copied.
 

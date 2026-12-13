@@ -1,16 +1,18 @@
-<h1 align="center">Smart RPC</h1>
+<h1 align="center">Bloxwap Smart RPC</h1>
 
-<p align="center"><strong>Performance-optimized, multi-chain JSON-RPC routing for TypeScript. <a href="apps/docs/content/docs/index.mdx">Read the docs</a>.</strong></p>
+<p align="center"><strong>Performance-optimized, multi-chain JSON-RPC routing for TypeScript. <a href="https://bloxwap.github.io/smart-rpc/">Read the docs</a>.</strong></p>
 
 <p align="center">
-  <a href="https://www.npmjs.com/package/@bloxwap/smart-rpc"><img alt="npm version" src="https://img.shields.io/npm/v/@bloxwap/smart-rpc?color=blue&style=flat-square"></a>
-  <a href="https://www.npmjs.com/package/@bloxwap/smart-rpc"><img alt="npm downloads" src="https://img.shields.io/npm/dm/@bloxwap/smart-rpc.svg?style=flat-square"></a>
+  <a href="https://www.npmjs.com/package/@bloxwap/smart-rpc"><img alt="npm version" src="https://img.shields.io/npm/v/@bloxwap/smart-rpc?style=flat-square&amp;color=blue"></a>
+  <a href="https://www.npmjs.com/package/@bloxwap/smart-rpc"><img alt="npm downloads" src="https://img.shields.io/npm/dm/@bloxwap/smart-rpc?style=flat-square&amp;color=blue"></a>
+  <a href="https://github.com/bloxwap/smart-rpc/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/bloxwap/smart-rpc/ci.yml?branch=main&amp;label=CI&amp;style=flat-square"></a>
   <a href="https://bundlejs.com/?q=@bloxwap/smart-rpc&amp;config=%7B%22esbuild%22%3A%7B%22external%22%3A%5B%22viem%22%5D%7D%7D"><img alt="Bundle size" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdeno.bundlejs.com%2F%3Fq%3D%40bloxwap%2Fsmart-rpc%26config%3D%257B%2522esbuild%2522%253A%257B%2522external%2522%253A%255B%2522viem%2522%255D%257D%257D&amp;query=%24.size.compressedSize&amp;label=minzipped+size&amp;style=flat-square&amp;color=blue"></a>
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/npm/l/@bloxwap/smart-rpc?style=flat-square&amp;color=blue"></a>
 </p>
 
 ## Features
 
-- **Multi-chain routing.** Route requests by CAIP-2 chain ID through built-in EVM, Solana, and Tron transports.
+- **Multi-chain routing.** Route requests by CAIP-2 chain ID across 22 built-in EVM, Solana, and Tron transports.
 - **Adaptive endpoint selection.** Per-method latency scoring, safe-read racing, failover, bounded retries, circuit breakers, and chain-identity checks.
 - **Bounded caching.** Freshness-aware reads, in-flight coalescing, rolling log indexes, reorg invalidation, and optional warm-start score persistence.
 - **Provider-aware traffic control.** Endpoint and provider-group budgets, rate-limit cooldowns, head-lag awareness, and capability-aware routing.
@@ -24,11 +26,11 @@
 npm install @bloxwap/smart-rpc
 ```
 
-Node.js 22.12 or later is required. The package is ESM-only and includes every built-in transport; `viem` is installed as a dependency for EVM HTTP and WebSocket connections.
+Node.js `>=22.12.0` is required. The package is ESM-only (`sideEffects: false`) and includes all 22 built-in transports; `viem` is installed as a dependency for EVM HTTP and WebSocket connections across all 20 EVM subpaths.
 
 ## Release status
 
-`0.6.1` is available on [npm](https://www.npmjs.com/package/@bloxwap/smart-rpc); expect breaking changes before `1.0`. See the [changelog](packages/smart-rpc/CHANGELOG.md) before upgrading.
+`0.7.0` is available on [npm](https://www.npmjs.com/package/@bloxwap/smart-rpc); expect breaking changes before `1.0`. See the [changelog](packages/smart-rpc/CHANGELOG.md) before upgrading.
 
 ## Usage
 
@@ -37,9 +39,10 @@ import { createSmartRpc } from "@bloxwap/smart-rpc";
 import { ethereum } from "@bloxwap/smart-rpc/ethereum";
 import { hyperevm } from "@bloxwap/smart-rpc/hyperevm";
 import { solana } from "@bloxwap/smart-rpc/solana";
+import { tron } from "@bloxwap/smart-rpc/tron";
 
 const rpc = createSmartRpc({
-  transports: [ethereum(), hyperevm(), solana()],
+  transports: [ethereum(), hyperevm(), solana(), tron()],
 });
 
 const blockNumber = await rpc.request({
@@ -49,9 +52,9 @@ const blockNumber = await rpc.request({
 });
 ```
 
-A request reaches only the transport that registered its CAIP-2 chain ID. Import each factory from `@bloxwap/smart-rpc/<chain>` and pass it to `createSmartRpc()`; no separate chain package is required. See the [transport inventory](apps/docs/content/docs/transports.mdx) for subpaths and network IDs.
+A request reaches only the transport that registered its CAIP-2 chain ID. Import each factory from `@bloxwap/smart-rpc/<chain>` and pass it to `createSmartRpc()`; no separate chain package is required. See the [transport inventory](https://bloxwap.github.io/smart-rpc/docs/transports/) for subpaths and network IDs.
 
-Built-in factories use documented keyless public endpoints by default. Passing `endpoints` replaces the selected network's defaults; a dual-network `hyperevm()` uses `testnetEndpoints` for testnet. Endpoint budgets are local safeguards, not provider capacity or uptime guarantees. Review [Public RPCs](apps/docs/content/docs/public-rpcs.md) before production use.
+Built-in factories use documented keyless public endpoints by default. Passing `endpoints` replaces the selected network's defaults; a dual-network `hyperevm()` uses `testnetEndpoints` for testnet. Endpoint budgets are local safeguards, not provider capacity or uptime guarantees. Review [Public RPCs](https://bloxwap.github.io/smart-rpc/docs/public-rpcs/) before production use.
 
 ### Keyed providers
 
@@ -62,6 +65,7 @@ import { createProviders, createSmartRpc } from "@bloxwap/smart-rpc";
 import { ethereum } from "@bloxwap/smart-rpc/ethereum";
 import { hyperevm } from "@bloxwap/smart-rpc/hyperevm";
 import { solana } from "@bloxwap/smart-rpc/solana";
+import { tron } from "@bloxwap/smart-rpc/tron";
 
 const providers = createProviders({
   alchemy: process.env.ALCHEMY_API_KEY,
@@ -73,23 +77,28 @@ const providers = createProviders({
 });
 
 const rpc = createSmartRpc({
-  transports: [ethereum({ providers }), hyperevm({ providers }), solana({ providers })],
+  transports: [
+    ethereum({ providers }),
+    hyperevm({ providers }),
+    solana({ providers }),
+    tron({ providers }),
+  ],
 });
 ```
 
 Blank values are ignored. Each key accepts a string or an options object (`{ key, weight, weighting, rps, burst, providerBudget, crossChainBudget, headers, chains, scope }`). Set `includePublicDefaults: false` to route exclusively to keyed endpoints on chains they cover. See [keyed-provider details](packages/smart-rpc/README.md#keyed-providers) for supported networks and default budgets.
 
-Unknown Solana methods are single-shot. The EVM block tag `earliest` is sent unchanged rather than treated as block 0. Solana `getTransaction` is retained without an age limit only at `finalized`. HyperEVM block-hash and parent-hash probes drop cached state after an observed reorg. See the [migration guide](apps/docs/content/docs/migration.md) for all caller-visible behavior.
+Unknown Solana methods are single-shot. The EVM block tag `earliest` is sent unchanged rather than treated as block 0. Solana `getTransaction` is retained without an age limit only at `finalized`. HyperEVM block-hash and parent-hash probes drop cached state after an observed reorg. See the [migration guide](https://bloxwap.github.io/smart-rpc/docs/migration/) for all caller-visible behavior.
 
 ## Documentation
 
-The documentation source lives in [`apps/docs/content/docs`](apps/docs/content/docs). Start with the [quick start](apps/docs/content/docs/quick-start.mdx), [configuration guide](apps/docs/content/docs/configuration.mdx), and [library reference](apps/docs/content/docs/reference.md); transport notes, benchmarks, migration guidance, and research are included alongside them.
+Read the live [documentation site](https://bloxwap.github.io/smart-rpc/docs/), starting with the [quick start](https://bloxwap.github.io/smart-rpc/docs/quick-start/), [configuration guide](https://bloxwap.github.io/smart-rpc/docs/configuration/), [transport inventory](https://bloxwap.github.io/smart-rpc/docs/transports/), and [library reference](https://bloxwap.github.io/smart-rpc/docs/reference/). Transport notes, benchmarks, migration guidance, and research live alongside them, and package-level details are in the [package README](packages/smart-rpc/README.md).
 
-The Next.js and Fumadocs app lives in [`apps/docs`](apps/docs). Run `pnpm docs:dev` to serve it on port 3901, or `pnpm docs:build` for a static export.
+The documentation source lives in [`apps/docs/content/docs`](apps/docs/content/docs), and the Next.js and Fumadocs app lives in [`apps/docs`](apps/docs). Run `pnpm docs:dev` to serve it locally at `http://localhost:3901`, or `pnpm docs:build` for a static export.
 
 ## Development
 
-Node.js 22.12 or later and pnpm 10 are required. The published package lives in [`packages/smart-rpc`](packages/smart-rpc); private core and chain workspaces are compiled into its split ESM bundle.
+This repository is a pnpm workspace requiring Node.js `>=22.12.0` and pnpm 10. The published package lives in [`packages/smart-rpc`](packages/smart-rpc); private core and chain workspaces are compiled into its split ESM bundle.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -101,7 +110,7 @@ pnpm docs:check
 pnpm docs:build
 ```
 
-See the [development guide](apps/docs/content/docs/development.mdx) for repository layout, bundle details, and automation.
+Run `pnpm check:rpcs` to verify live public RPC registries against the documented endpoints. See the [development guide](https://bloxwap.github.io/smart-rpc/docs/development/) for repository layout, bundle details, and automation.
 
 ## Security
 

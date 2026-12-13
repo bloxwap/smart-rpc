@@ -1,8 +1,7 @@
 ---
 title: Solana
+description: "Solana JSON-RPC transport (solana:mainnet, devnet, testnet) with genesis verification, slot tracking, and token buckets."
 ---
-
-# Solana
 
 `solana()` routes Solana JSON-RPC reads and broadcasts through `@smart-rpc/core` using `fetch` directly (no `viem` dependency). It verifies `getGenesisHash` before routing application traffic, tracks live cluster slots with `getSlot`, and enforces method safety, capability exclusions, and conservative per-provider token buckets.
 

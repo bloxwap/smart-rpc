@@ -1,5 +1,5 @@
 import type { RpcPool } from "@smart-rpc/core";
-import { ethereum, type EthereumEndpoint, type EthereumOptions } from "@smart-rpc/ethereum";
+import { evmTransport, type EthereumEndpoint, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
 import { ROBINHOOD_CHAIN_ID, ROBINHOOD_MAINNET_CAIP, ROBINHOOD_MAINNET_REGISTRY, ROBINHOOD_RPC_URL } from "./registry.js";
 
@@ -10,7 +10,7 @@ export interface RobinhoodOptions extends Omit<EthereumOptions, "chainId" | "cha
 
 /** Robinhood mainnet, with shared EVM routing, identity quarantine, retries and budgets. */
 export function robinhood(options: RobinhoodOptions = {}): RpcPool {
-  return ethereum({
+  return evmTransport({
     ...options,
     chainId: ROBINHOOD_CHAIN_ID,
     chainIds: [ROBINHOOD_MAINNET_CAIP],

@@ -1,5 +1,5 @@
 import type { RpcPool } from "@smart-rpc/core";
-import { ethereum, type EthereumEndpoint, type EthereumOptions } from "@smart-rpc/ethereum";
+import { evmTransport, type EthereumEndpoint, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
 import { BASE_MAINNET_REGISTRY } from "./registry.js";
 
@@ -20,7 +20,7 @@ export interface BaseOptions extends Omit<EthereumOptions, "chainId" | "chainIds
 export function base(options: BaseOptions = {}): RpcPool {
   const endpoints = options.endpoints ?? BASE_MAINNET_REGISTRY;
   for (const endpoint of endpoints) assertGeneralRpc(endpoint);
-  return ethereum({
+  return evmTransport({
     ...options,
     chainId: BASE_CHAIN_ID,
     chainIds: [BASE_MAINNET_CAIP],

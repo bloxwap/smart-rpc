@@ -70,10 +70,10 @@ describe("all published EVM transports", () => {
     expect(Object.keys(manifest.dependencies)).toEqual(["viem"]);
   });
 
-  test.each(chains)("bundling %s excludes unrelated transport factories", async (name) => {
+  test.concurrent.each(chains)("bundling %s excludes unrelated transport factories", async (name) => {
     const result = await build({
       stdin: { contents: `export { ${name} } from "./dist/${name}.js";`, resolveDir: directory },
-      bundle: true, write: false, format: "esm", platform: "node", external: ["viem"], treeShaking: true,
+      bundle: true, write: false, format: "esm", platform: "node", external: ["viem"], treeShaking: true, logLevel: "error",
     });
     const output = result.outputFiles[0]!.text;
     expect(output).not.toMatch(/@smart-rpc\//);
@@ -83,10 +83,10 @@ describe("all published EVM transports", () => {
     expect(output).not.toMatch(/function solana\(/);
   });
 
-  test("bundling the core root loads no transport or viem", async () => {
+  test.concurrent("bundling the core root loads no transport or viem", async () => {
     const result = await build({
       stdin: { contents: 'export * from "./dist/index.js";', resolveDir: directory },
-      bundle: true, write: false, format: "esm", platform: "node", external: ["viem"], treeShaking: true,
+      bundle: true, write: false, format: "esm", platform: "node", external: ["viem"], treeShaking: true, logLevel: "error",
     });
     const output = result.outputFiles[0]!.text;
     expect(output).not.toMatch(/from ["']viem/);

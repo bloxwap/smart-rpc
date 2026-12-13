@@ -1,4 +1,4 @@
-import { assetUrl, repository } from "@/lib/site";
+import { assetUrl } from "@/lib/site";
 
 const COLUMNS: readonly (readonly [string, readonly (readonly [string, string])[]])[] = [
   [
@@ -20,13 +20,12 @@ const COLUMNS: readonly (readonly [string, readonly (readonly [string, string])[
     ],
   ],
   [
-    "Open source",
+    "Company",
     [
-      ["Font", "https://bloxwap.github.io/font/"],
-      ["Chart SDK", "https://bloxwap.github.io/chart/"],
-      ["Hyperliquid SDK", "https://bloxwap.github.io/hyperliquid/"],
-      ["SFX", "https://bloxwap.github.io/sfx/"],
+      ["Blog", "https://bloxwap.com/blog"],
+      ["Docs", "https://bloxwap.com/docs"],
       ["GitHub", "https://github.com/bloxwap"],
+      ["Contact", "mailto:support@bloxwap.com"],
     ],
   ],
 ];
@@ -37,11 +36,7 @@ export function SiteFooter() {
     <footer className="site-footer">
       <div className="footer-grid">
         <div className="footer-brand">
-          <a
-            className="footer-lockup"
-            href="https://bloxwap.github.io/"
-            aria-label="Bloxwap on GitHub"
-          >
+          <a className="footer-lockup" href="https://bloxwap.com" aria-label="Bloxwap">
             {/* Supplied Bloxwap artwork (brand lockups); the marks are never redrawn. */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
@@ -67,10 +62,7 @@ export function SiteFooter() {
         ))}
       </div>
       <div className="footer-base">
-        <span>
-          © {new Date().getFullYear()} Bloxwap, Inc. · Released under the{" "}
-          <a href={`${repository}/blob/main/LICENSE`}>MIT License</a>
-        </span>
+        <span>© {new Date().getFullYear()} Bloxwap, Inc.</span>
         <nav className="footer-legal" aria-label="Legal">
           <a href="https://bloxwap.com/docs/terms">Terms</a>
           <span aria-hidden="true">•</span>

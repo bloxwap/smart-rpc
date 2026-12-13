@@ -1,5 +1,5 @@
 import type { RpcPool } from "@smart-rpc/core";
-import { ethereum, type EthereumOptions } from "@smart-rpc/ethereum";
+import { evmTransport, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
 import { POLYGON_MAINNET_REGISTRY } from "./registry.js";
 
@@ -17,7 +17,7 @@ export interface PolygonOptions extends Omit<EthereumOptions, "chainId" | "chain
 
 /** Polygon PoS routing uses the shared Ethereum adapter and core policies. */
 export function polygon(options: PolygonOptions = {}): RpcPool {
-  return ethereum({
+  return evmTransport({
     ...options,
     chainId: POLYGON_CHAIN_ID,
     chainIds: [POLYGON_MAINNET_CAIP],

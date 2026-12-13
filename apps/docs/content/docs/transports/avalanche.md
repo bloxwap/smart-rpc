@@ -1,8 +1,7 @@
 ---
 title: Avalanche C-Chain
+description: "Avalanche C-Chain transport (eip155:43114) covering Helicon block tags, fee read extensions, and archive defaults."
 ---
-
-# Avalanche C-Chain
 
 ```ts
 import { avalanche } from "@bloxwap/smart-rpc/avalanche";

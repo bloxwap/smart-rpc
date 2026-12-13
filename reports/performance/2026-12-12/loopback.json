@@ -1,0 +1,113 @@
+{
+  "date": "2026-12-12",
+  "node": "v24.22.1",
+  "platform": "darwin/arm64",
+  "method": [
+    "Local HTTP servers with fixed response delays. Each trial created a new pool. Node could reuse sockets. Both builds ran the same scenarios from scripts/bench-stress.mjs.",
+    "Baseline includes pre-existing workspace edits. The baseline ignored waitFor and always waited for every selected check.",
+    "Both probe scenarios used 15 ms per POST. Batched mode used batch auto and maxBatchSize 2.",
+    "Warmup used providers with 15 ms and 90 ms delays. The first response timing excludes completion of the slower check.",
+    "The slow read scenario used a 5 ms verification followed by a 200 ms balance read on the lead. The backup took 30 ms for each step.",
+    "Speedup is baseline median divided by comparison median. These examples isolate specific delays under controlled conditions."
+  ],
+  "tests": [
+    {
+      "name": "connect:probe-serial",
+      "baseline": {
+        "samples": 5,
+        "p50Ms": 38.249,
+        "p95Ms": 38.952,
+        "httpRequests": 10,
+        "rpcItems": 10
+      },
+      "comparison": {
+        "samples": 5,
+        "p50Ms": 34.719,
+        "p95Ms": 35.396,
+        "httpRequests": 10,
+        "rpcItems": 10
+      },
+      "medianSpeedup": 1.1
+    },
+    {
+      "name": "connect:probe-batched",
+      "baseline": {
+        "samples": 5,
+        "p50Ms": 53.257,
+        "p95Ms": 57.297,
+        "httpRequests": 10,
+        "rpcItems": 10
+      },
+      "comparison": {
+        "samples": 5,
+        "p50Ms": 17.574,
+        "p95Ms": 17.755,
+        "httpRequests": 5,
+        "rpcItems": 10
+      },
+      "medianSpeedup": 3.03
+    },
+    {
+      "name": "connect:warmup-all",
+      "baseline": {
+        "samples": 5,
+        "p50Ms": 94.78,
+        "p95Ms": 103.45
+      },
+      "comparison": {
+        "samples": 5,
+        "p50Ms": 91.888,
+        "p95Ms": 96.847
+      },
+      "medianSpeedup": 1.03
+    },
+    {
+      "name": "connect:warmup-first",
+      "baseline": {
+        "samples": 5,
+        "p50Ms": 96.613,
+        "p95Ms": 102.549
+      },
+      "comparison": {
+        "samples": 5,
+        "p50Ms": 17.23,
+        "p95Ms": 19.397
+      },
+      "medianSpeedup": 5.61
+    },
+    {
+      "name": "connect:cold-slow-read",
+      "baseline": {
+        "samples": 5,
+        "backupWins": 0,
+        "p50Ms": 224.232,
+        "p95Ms": 242.89
+      },
+      "comparison": {
+        "samples": 5,
+        "backupWins": 5,
+        "p50Ms": 67.27,
+        "p95Ms": 67.871
+      },
+      "medianSpeedup": 3.33
+    }
+  ],
+  "checks": [
+    {
+      "suites": [
+        "connect",
+        "reconnect"
+      ],
+      "passed": 27,
+      "total": 27
+    },
+    {
+      "suites": [
+        "load",
+        "soak"
+      ],
+      "passed": 23,
+      "total": 23
+    }
+  ]
+}

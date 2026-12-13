@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { HomeLayout } from "fumadocs-ui/layouts/home";
+import { HomeLayout } from "@/components/home-layout";
 import { ArrowRightIcon } from "@/components/icons";
 import { BenchmarkShowcase } from "@/components/home/benchmark-showcase";
 import { ChainCatalog } from "@/components/home/chain-catalog";
@@ -7,7 +7,6 @@ import { HeroCode } from "@/components/home/hero-code";
 import { InstallCommand } from "@/components/home/install-command";
 import { SiteFooter } from "@/components/site-footer";
 import { CHAIN_COUNTS } from "@/lib/chains";
-import { baseOptions } from "@/lib/layout.shared";
 import { packageVersion } from "@/lib/site";
 
 const STATS = [
@@ -46,25 +45,25 @@ const ARCHITECTURE = [
 
 const GUIDES = [
   [
-    "/docs/quick-start",
+    "/docs/quick-start/",
     "01",
     "Quick start",
     "Install, register transports, and send your first multi-chain request.",
   ],
   [
-    "/docs/transports",
+    "/docs/transports/",
     "02",
     "Transports",
     "All 22 built-in chains, CAIP-2 IDs, capabilities, and custom pools.",
   ],
   [
-    "/docs/configuration",
+    "/docs/configuration/",
     "03",
     "Configuration",
     "Caching, racing, budgets, keyed providers, and warm-start snapshots.",
   ],
   [
-    "/docs/benchmarks",
+    "/docs/benchmarks/",
     "04",
     "Benchmarks",
     "Offline core throughput, router scaling, and live RPC comparisons.",
@@ -73,8 +72,8 @@ const GUIDES = [
 
 export default function HomePage() {
   return (
-    <HomeLayout {...baseOptions()}>
-      <main className="home" id="main">
+    <HomeLayout>
+      <main className="home" id="main-content" tabIndex={-1}>
         <section className="hero" aria-labelledby="hero-title">
           <div className="hero-grid">
             <div className="hero-copy">
@@ -93,10 +92,10 @@ export default function HomePage() {
                 one tree-shakeable TypeScript package.
               </p>
               <div className="hero-actions">
-                <Link href="/docs" className="hig-button btn">
+                <Link href="/docs/" className="hig-button btn" data-intent="primary">
                   Explore docs <ArrowRightIcon />
                 </Link>
-                <Link href="/docs/quick-start" className="hig-button btn" data-intent="secondary">
+                <Link href="/docs/quick-start/" className="hig-button btn" data-intent="secondary">
                   Quick start
                 </Link>
               </div>

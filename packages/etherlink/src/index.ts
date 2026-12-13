@@ -14,4 +14,4 @@ export {
   ETHERLINK_MAINNET_ENDPOINTS,
   type EtherlinkPublicRpcEndpoint,
 } from "./registry.js";
-export { requestLogs, type LogRangeOptions } from "@smart-rpc/ethereum";
+export { requestLogs, type LogRangeOptions } from "@smart-rpc/ethereum/logs";

@@ -161,6 +161,25 @@ export function isSafeSolanaMethod(
   return allowed.includes(method) && !UNSAFE_SOLANA.test(method);
 }
 
+/** Precompile a zero-allocation `isSafeMethod` predicate for `solana()`. */
+export function compileSafeSolanaMethod(
+  blocked?: readonly string[],
+  allowed?: readonly string[],
+): (method: string) => boolean {
+  const blockedSet = blocked && blocked.length > 0 ? new Set(blocked) : undefined;
+  const allowedSet = allowed && allowed.length > 0
+    ? new Set(allowed.filter((method) => !UNSAFE_SOLANA.test(method)))
+    : undefined;
+  if (!blockedSet && (!allowedSet || allowedSet.size === 0)) {
+    return (method: string): boolean => SAFE_SOLANA_METHODS.has(method);
+  }
+  return (method: string): boolean => {
+    if (blockedSet?.has(method)) return false;
+    if (SAFE_SOLANA_METHODS.has(method)) return true;
+    return allowedSet?.has(method) === true;
+  };
+}
+
 export function isSolanaRebroadcast(method: string): boolean {
   return REBROADCAST.has(method);
 }

@@ -1,10 +1,10 @@
 import type { RpcPool } from "@smart-rpc/core";
 import {
-  ethereum,
+  evmTransport,
   type EthereumEndpoint,
   type EthereumEndpointConfig,
   type EthereumOptions,
-} from "@smart-rpc/ethereum";
+} from "@smart-rpc/ethereum/evm";
 
 import { BSC_EXTENSION_METHODS, BSC_MAINNET_REGISTRY } from "./registry.js";
 
@@ -19,7 +19,7 @@ export interface BscOptions extends Omit<EthereumOptions, "chainId" | "chainIds"
 
 /** BNB Smart Chain mainnet, using the canonical EVM adapter and shared pool policy. */
 export function bsc(options: BscOptions = {}): RpcPool {
-  return ethereum({
+  return evmTransport({
     ...options,
     chainId: BSC_CHAIN_ID,
     chainIds: [BSC_MAINNET_CAIP],

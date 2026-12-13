@@ -1,8 +1,7 @@
 ---
 title: Gnosis
+description: "Gnosis mainnet transport (eip155:100) defaults, native xDAI gas metadata, and execution endpoint configuration."
 ---
-
-# Gnosis
 
 ```ts
 import { createSmartRpc } from "@bloxwap/smart-rpc";

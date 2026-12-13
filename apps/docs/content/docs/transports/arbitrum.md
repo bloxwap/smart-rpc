@@ -1,8 +1,7 @@
 ---
 title: Arbitrum One
+description: "Arbitrum One transport (eip155:42161) defaults, sequencer exclusions, conditional sends, and verified capabilities."
 ---
-
-# Arbitrum One
 
 ```ts
 import { createSmartRpc } from "@bloxwap/smart-rpc";

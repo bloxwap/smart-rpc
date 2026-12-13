@@ -1,5 +1,5 @@
 import type { RpcPool } from "@smart-rpc/core";
-import { ethereum, type EthereumOptions } from "@smart-rpc/ethereum";
+import { evmTransport, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 import { GNOSIS_MAINNET_REGISTRY } from "./registry.js";
 
 export const GNOSIS_CHAIN_ID = 100;
@@ -23,7 +23,7 @@ export function gnosis(options: GnosisOptions = {}): RpcPool {
       throw new Error("Use the documented Gnosis WebSocket endpoint wss://rpc.gnosischain.com/wss.");
     }
   }
-  return ethereum({
+  return evmTransport({
     ...options,
     chainId: GNOSIS_CHAIN_ID,
     chainIds: [GNOSIS_MAINNET_CAIP],

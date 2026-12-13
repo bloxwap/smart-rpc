@@ -60,6 +60,11 @@ export interface PinTarget {
 export interface PinSource {
   /** Heads seen in the last `maxAgeMs`, capped at the pool's `staleMs`. */
   heads: (maxAgeMs: number) => readonly HeadReading[];
+  /** Optional zero-allocation head visitor. */
+  forEachHead?: ((
+    maxAgeMs: number,
+    visit: (id: string, head: number, ageMs: number, trusted: boolean) => void,
+  ) => void) | undefined;
   /** Blocks behind the highest servable head that still pin. */
   maxLag: number;
   /** True when `id` may serve `method` now. */
@@ -165,6 +170,28 @@ export function isPrecompileCall(call: unknown): boolean {
   return typeof call.to === "string" && PRECOMPILE_ADDRESS.test(call.to);
 }
 
+function isPinnableTag(tag: unknown): boolean {
+  if (tag === "latest") return true;
+  if (typeof tag !== "object" || tag === null || Array.isArray(tag)) return false;
+  return !("blockHash" in tag) && "blockNumber" in tag && tag.blockNumber === "latest";
+}
+
+/** Fast check before computing a pin target, so fixed-block / finalized / precompile reads skip head scans. */
+function hasPinnableLatest(method: string, params: unknown, skipPrecompiles: boolean): boolean {
+  if (!Array.isArray(params)) return false;
+  if (method === "eth_getLogs") {
+    const filter: unknown = params[0];
+    if (typeof filter !== "object" || filter === null || Array.isArray(filter)) return false;
+    if ("blockHash" in filter && filter.blockHash !== undefined && filter.blockHash !== null) return false;
+    const fields = filter as { fromBlock?: unknown; toBlock?: unknown };
+    return (fields.fromBlock ?? "latest") === "latest" || (fields.toBlock ?? "latest") === "latest";
+  }
+  if (method === "eth_call" && skipPrecompiles && isPrecompileCall(params[0])) return false;
+  const slot = BLOCK_SLOTS.get(method);
+  if (!slot || params.length < slot.index) return false;
+  const tag: unknown = params[slot.index];
+  return tag === undefined ? slot.implied : isPinnableTag(tag);
+}
 function pinTag(tag: unknown, block: number): unknown {
   if (tag === "latest") return toHexQuantity(block);
   if (typeof tag !== "object" || tag === null || Array.isArray(tag)) return undefined;
@@ -237,22 +264,34 @@ export class LatestPin {
    * returned while an endpoint holds that.
    */
   target(method: string, options: TargetOptions = {}): PinTarget | null {
-    const readings: HeadReading[] = [];
+    const ids: string[] = [];
+    const heads: number[] = [];
     let fresh = options.fresh === false;
-    let top: number | null = null;
-    for (const reading of this.#source.heads(Number.POSITIVE_INFINITY)) {
-      if (!reading.trusted || !this.#source.servable(reading.id, method)) continue;
-      readings.push(reading);
-      if (reading.ageMs <= this.#config.freshMs) fresh = true;
-      if (top === null || reading.head > top) top = reading.head;
+    let top = -1;
+    const accept = (id: string, head: number, ageMs: number, trusted: boolean): void => {
+      if (!trusted || !this.#source.servable(id, method)) return;
+      ids.push(id);
+      heads.push(head);
+      if (ageMs <= this.#config.freshMs) fresh = true;
+      if (head > top) top = head;
+    };
+    if (this.#source.forEachHead) {
+      this.#source.forEachHead(Number.POSITIVE_INFINITY, accept);
+    } else {
+      for (const reading of this.#source.heads(Number.POSITIVE_INFINITY)) {
+        accept(reading.id, reading.head, reading.ageMs, reading.trusted);
+      }
     }
-    if (!fresh || top === null) return null;
+    if (!fresh || top < 0) return null;
     const cutoff = top - this.#source.maxLag;
     let floor = top;
-    for (const reading of readings) if (reading.head >= cutoff && reading.head < floor) floor = reading.head;
+    for (let i = 0; i < heads.length; i += 1) {
+      const head = heads[i]!;
+      if (head >= cutoff && head < floor) floor = head;
+    }
     const block = options.top === true ? top : this.#served > floor && this.#served <= top ? this.#served : floor;
     const holders = new Set<string>();
-    for (const reading of readings) if (reading.head >= block) holders.add(reading.id);
+    for (let i = 0; i < heads.length; i += 1) if (heads[i]! >= block) holders.add(ids[i]!);
     return { block, holders };
   }
 
@@ -268,11 +307,14 @@ export class LatestPin {
   }
 
   #pinAt(method: string, params: unknown, options: TargetOptions): PinnedParams {
-    if (method !== "eth_getLogs" && !BLOCK_SLOTS.has(method)) return unpinned(params);
+    if (!hasPinnableLatest(method, params, this.#config.skipPrecompiles)) return unpinned(params);
     const target = this.target(method, options);
     if (target === null) return unpinned(params);
-    const pinned = pinParams(method, params, target.block, this.#config.skipPrecompiles);
-    return pinned === params ? unpinned(params) : { params: pinned, holders: target.holders, block: target.block };
+    return {
+      params: pinParams(method, params, target.block, this.#config.skipPrecompiles),
+      holders: target.holders,
+      block: target.block,
+    };
   }
 
   /** The local probe answer, or undefined when it must go upstream. */

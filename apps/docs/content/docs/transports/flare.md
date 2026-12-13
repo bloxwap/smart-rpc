@@ -1,8 +1,7 @@
 ---
 title: Flare
+description: "Flare mainnet transport (eip155:14) defaults, native FLR metadata, and official HTTP and WebSocket endpoints."
 ---
-
-# Flare
 
 ```ts
 import { createSmartRpc } from "@bloxwap/smart-rpc";

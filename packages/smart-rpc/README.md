@@ -1,60 +1,95 @@
-# @bloxwap/smart-rpc
+<h1 align="center">Bloxwap Smart RPC</h1>
 
-One JSON-RPC client that routes by CAIP-2 chain id.
+<p align="center"><strong>Performance-optimized, multi-chain JSON-RPC routing for TypeScript. <a href="https://bloxwap.github.io/smart-rpc/">Read the docs</a>.</strong></p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/@bloxwap/smart-rpc"><img alt="npm version" src="https://img.shields.io/npm/v/@bloxwap/smart-rpc?style=flat-square&amp;color=blue"></a>
+  <a href="https://www.npmjs.com/package/@bloxwap/smart-rpc"><img alt="npm downloads" src="https://img.shields.io/npm/dm/@bloxwap/smart-rpc?style=flat-square&amp;color=blue"></a>
+  <a href="https://github.com/bloxwap/smart-rpc/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/bloxwap/smart-rpc/ci.yml?branch=main&amp;label=CI&amp;style=flat-square"></a>
+  <a href="https://bundlejs.com/?q=@bloxwap/smart-rpc&amp;config=%7B%22esbuild%22%3A%7B%22external%22%3A%5B%22viem%22%5D%7D%7D"><img alt="Bundle size" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdeno.bundlejs.com%2F%3Fq%3D%40bloxwap%2Fsmart-rpc%26config%3D%257B%2522esbuild%2522%253A%257B%2522external%2522%253A%255B%2522viem%2522%255D%257D%257D&amp;query=%24.size.compressedSize&amp;label=minzipped+size&amp;style=flat-square&amp;color=blue"></a>
+  <a href="https://github.com/bloxwap/smart-rpc/blob/main/packages/smart-rpc/LICENSE"><img alt="License" src="https://img.shields.io/npm/l/@bloxwap/smart-rpc?style=flat-square&amp;color=blue"></a>
+</p>
+
+## Features
+
+- **Multi-chain routing.** Route requests by CAIP-2 chain ID across 22 built-in EVM, Solana, and Tron transports.
+- **Adaptive endpoint selection.** Per-method latency scoring, safe-read racing, failover, bounded retries, circuit breakers, and chain-identity checks.
+- **Bounded caching.** Freshness-aware reads, in-flight coalescing, rolling log indexes, reorg invalidation, and optional warm-start score persistence.
+- **Provider-aware traffic control.** Endpoint and provider-group budgets, rate-limit cooldowns, head-lag awareness, and capability-aware routing.
+- **Flexible providers.** Documented public defaults, dedicated endpoints, keyed-provider expansion, and custom provider definitions.
+- **Split ESM output.** One package with chain subpath exports; the root registers no transports, and bundlers can exclude unused chains.
+- **Tested.** CI enforces 100% statement, branch, function, and line coverage.
+
+## Installation
 
 ```sh
 npm install @bloxwap/smart-rpc
 ```
+
+Node.js `>=22.12.0` is required. The package is ESM-only (`sideEffects: false`) and exports the core router at the root without importing any transport; each chain is imported from its own subpath (`@bloxwap/smart-rpc/<chain>`) so bundlers include only the chains your app uses.
+
+`viem` is installed as a dependency and powers `http()` and `webSocket()` child connections across all 20 EVM subpaths (Solana and Tron use `fetch` directly). You do not install a second smart-rpc package for a chain.
+
+## Release status
+
+`0.7.0` is available on [npm](https://www.npmjs.com/package/@bloxwap/smart-rpc); expect breaking changes before `1.0`. See the [changelog](https://github.com/bloxwap/smart-rpc/blob/main/packages/smart-rpc/CHANGELOG.md) before upgrading.
+
+## Usage
 
 ```ts
 import { createSmartRpc } from "@bloxwap/smart-rpc";
 import { ethereum } from "@bloxwap/smart-rpc/ethereum";
 import { hyperevm } from "@bloxwap/smart-rpc/hyperevm";
 import { solana } from "@bloxwap/smart-rpc/solana";
+import { tron } from "@bloxwap/smart-rpc/tron";
 
 const rpc = createSmartRpc({
-  transports: [ethereum(), hyperevm(), solana()],
+  transports: [ethereum(), hyperevm(), solana(), tron()],
 });
 
-const block = await rpc.request({
+const blockNumber = await rpc.request({
   chainId: "eip155:999",
   method: "eth_blockNumber",
   params: [],
 });
 ```
 
-Solana unknown methods are single-shot. `earliest` is not rewritten to `0x0`. Solana `getTransaction` is cached without an age limit only at `finalized`. HyperEVM probes `eth_getBlockByNumber("latest", false)` and drops cached state when a block hash or its parent changes. See the migration notes for the full list.
+Importing the package root does not register every transport; pass the transports you want to `createSmartRpc()`. Unknown Solana methods are single-shot. The EVM block tag `earliest` is sent unchanged rather than rewritten to `0x0`. Solana `getTransaction` is cached without an age limit only at `finalized`. HyperEVM probes `eth_getBlockByNumber("latest", false)` and drops cached state when a block hash or its parent changes. See the [migration notes](https://bloxwap.github.io/smart-rpc/docs/migration/) for the full list of caller-visible behavior.
 
-The package root exports the core and does not import a transport. Each chain is a subpath of this package, so a bundler includes only the chains the app imports. Importing the root does not register every transport. Pass the transports you want to `createSmartRpc`.
+### Supported chains
 
-`viem` is installed with this package. The Ethereum and HyperEVM subpaths use it for `http()` and `webSocket()` child connections. You do not install a second smart-rpc package for a chain.
+Import each transport factory from its subpath of `@bloxwap/smart-rpc`:
 
-Additional EVM factories use the same shared adapter and policies:
-
-| Transport and provider notes | Subpath / factory | CAIP-2 id |
+| Transport and provider notes | Subpath / factory | CAIP-2 chain ID |
 | --- | --- | --- |
-| [BNB Smart Chain](https://github.com/bloxwap/smart-rpc/blob/main/apps/docs/content/docs/transports/bsc.md) | `bsc` | `eip155:56` |
-| [Polygon PoS](https://github.com/bloxwap/smart-rpc/blob/main/apps/docs/content/docs/transports/polygon.md) | `polygon` | `eip155:137` |
-| [Base](https://github.com/bloxwap/smart-rpc/blob/main/apps/docs/content/docs/transports/base.md) | `base` | `eip155:8453` |
-| [Arbitrum One](https://github.com/bloxwap/smart-rpc/blob/main/apps/docs/content/docs/transports/arbitrum.md) | `arbitrum` | `eip155:42161` |
-| [Monad](https://github.com/bloxwap/smart-rpc/blob/main/apps/docs/content/docs/transports/monad.md) | `monad` | `eip155:143` |
-| [X Layer](https://github.com/bloxwap/smart-rpc/blob/main/apps/docs/content/docs/transports/xlayer.md) | `xlayer` | `eip155:196` |
-| [Robinhood Chain](https://github.com/bloxwap/smart-rpc/blob/main/apps/docs/content/docs/transports/robinhood.md) | `robinhood` | `eip155:4663` |
-| [Plasma](https://github.com/bloxwap/smart-rpc/blob/main/apps/docs/content/docs/transports/plasma.md) | `plasma` | `eip155:9745` |
-| [Ink](https://github.com/bloxwap/smart-rpc/blob/main/apps/docs/content/docs/transports/ink.md) | `ink` | `eip155:57073` |
-| [OP Mainnet](https://github.com/bloxwap/smart-rpc/blob/main/apps/docs/content/docs/transports/optimism.md) | `optimism` | `eip155:10` |
-| [opBNB](https://github.com/bloxwap/smart-rpc/blob/main/apps/docs/content/docs/transports/opbnb.md) | `opbnb` | `eip155:204` |
-| [Arc](https://github.com/bloxwap/smart-rpc/blob/main/apps/docs/content/docs/transports/arc.md) | `arc` | `eip155:5042` |
-| [Etherlink](https://github.com/bloxwap/smart-rpc/blob/main/apps/docs/content/docs/transports/etherlink.md) | `etherlink` | `eip155:42793` |
-| [Avalanche C-Chain](https://github.com/bloxwap/smart-rpc/blob/main/apps/docs/content/docs/transports/avalanche.md) | `avalanche` | `eip155:43114` |
-| [Celo](https://github.com/bloxwap/smart-rpc/blob/main/apps/docs/content/docs/transports/celo.md) | `celo` | `eip155:42220` |
-| [Gnosis](https://github.com/bloxwap/smart-rpc/blob/main/apps/docs/content/docs/transports/gnosis.md) | `gnosis` | `eip155:100` |
-| [Mantle](https://github.com/bloxwap/smart-rpc/blob/main/apps/docs/content/docs/transports/mantle.md) | `mantle` | `eip155:5000` |
-| [Flare](https://github.com/bloxwap/smart-rpc/blob/main/apps/docs/content/docs/transports/flare.md) | `flare` | `eip155:14` |
+| [Ethereum](https://bloxwap.github.io/smart-rpc/docs/transports/ethereum/) | `ethereum` | `eip155:1` |
+| [HyperEVM](https://bloxwap.github.io/smart-rpc/docs/transports/hyperevm/) | `hyperevm` | `eip155:999`, `eip155:998` |
+| [Solana](https://bloxwap.github.io/smart-rpc/docs/transports/solana/) | `solana` | `solana:mainnet`, `solana:devnet`, `solana:testnet` (plus genesis-hash CAIP-2 chain IDs) |
+| [Tron](https://bloxwap.github.io/smart-rpc/docs/transports/tron/) | `tron` | `tron:0x2b6653dc`, `tron:mainnet` (plus Shasta and Nile aliases) |
+| [BNB Smart Chain](https://bloxwap.github.io/smart-rpc/docs/transports/bsc/) | `bsc` | `eip155:56` |
+| [Polygon PoS](https://bloxwap.github.io/smart-rpc/docs/transports/polygon/) | `polygon` | `eip155:137` |
+| [Base](https://bloxwap.github.io/smart-rpc/docs/transports/base/) | `base` | `eip155:8453` |
+| [Arbitrum One](https://bloxwap.github.io/smart-rpc/docs/transports/arbitrum/) | `arbitrum` | `eip155:42161` |
+| [Monad](https://bloxwap.github.io/smart-rpc/docs/transports/monad/) | `monad` | `eip155:143` |
+| [X Layer](https://bloxwap.github.io/smart-rpc/docs/transports/xlayer/) | `xlayer` | `eip155:196` |
+| [Robinhood Chain](https://bloxwap.github.io/smart-rpc/docs/transports/robinhood/) | `robinhood` | `eip155:4663` |
+| [Plasma](https://bloxwap.github.io/smart-rpc/docs/transports/plasma/) | `plasma` | `eip155:9745` |
+| [Ink](https://bloxwap.github.io/smart-rpc/docs/transports/ink/) | `ink` | `eip155:57073` |
+| [OP Mainnet](https://bloxwap.github.io/smart-rpc/docs/transports/optimism/) | `optimism` | `eip155:10` |
+| [opBNB](https://bloxwap.github.io/smart-rpc/docs/transports/opbnb/) | `opbnb` | `eip155:204` |
+| [Arc](https://bloxwap.github.io/smart-rpc/docs/transports/arc/) | `arc` | `eip155:5042` |
+| [Etherlink](https://bloxwap.github.io/smart-rpc/docs/transports/etherlink/) | `etherlink` | `eip155:42793` |
+| [Avalanche C-Chain](https://bloxwap.github.io/smart-rpc/docs/transports/avalanche/) | `avalanche` | `eip155:43114` |
+| [Celo](https://bloxwap.github.io/smart-rpc/docs/transports/celo/) | `celo` | `eip155:42220` |
+| [Gnosis](https://bloxwap.github.io/smart-rpc/docs/transports/gnosis/) | `gnosis` | `eip155:100` |
+| [Mantle](https://bloxwap.github.io/smart-rpc/docs/transports/mantle/) | `mantle` | `eip155:5000` |
+| [Flare](https://bloxwap.github.io/smart-rpc/docs/transports/flare/) | `flare` | `eip155:14` |
 
-For example, import `{ base }` from `"@bloxwap/smart-rpc/base"` and register `base()`. Each factory verifies its own network identity. Endpoint options support dedicated URLs, HTTP headers, provider quotas, and explicit capabilities. Unknown or disabled archive, finality, batching, trace/debug and subscription support should be checked with the provider before enabling it. Chain-specific restrictions are documented in the linked notes.
+For example, import `{ base }` from `"@bloxwap/smart-rpc/base"` and register `base()`. The 18 additional EVM factories share the same EVM adapter and policies. Each factory verifies its own network identity. Endpoint options support dedicated URLs, HTTP headers, provider quotas, and explicit capabilities. Unknown or disabled archive, finality, batching, trace/debug, and subscription support should be checked with the provider before enabling it. Chain-specific restrictions are documented in the linked notes.
 
-Each transport includes documented free HTTP RPC defaults that do not require an API key. Ethereum covers mainnet; HyperEVM covers mainnet and testnet in separate pools; Solana selects mainnet, devnet, or testnet with its `cluster` option. These endpoints use the shared HyperEVM strategy: adaptive scoring, safe-read racing, chain identity checks, failover, circuit breakers, request budgets, coalescing, caching, and health probes.
+### Public defaults and registries
+
+Each transport includes documented free HTTP RPC defaults that do not require an API key. Ethereum covers mainnet; HyperEVM covers mainnet and testnet in separate pools; Solana selects mainnet, devnet, or testnet with its `cluster` option; Tron selects mainnet, Shasta, or Nile with its `network` option and routes both native FullNode / SolidityNode HTTP calls and EVM-compatible `/jsonrpc` calls through one pool. These endpoints use the shared core routing strategy: adaptive scoring, safe-read racing, chain-identity checks, failover, circuit breakers, request budgets, coalescing, caching, and health probes.
 
 Registry metadata includes provider names, source URLs, review dates, capabilities, and budgets where available. The budgets cover requests, retries, identity checks, and probes within the pool; provider groups share a quota across their URLs. They do not guarantee provider capacity or coordinate usage across pools or processes. Free services requiring an account or API key stay opt-in through `endpoints`.
 
@@ -62,6 +97,7 @@ Registry metadata includes provider names, source URLs, review dates, capabiliti
 import { ETHEREUM_MAINNET_REGISTRY } from "@bloxwap/smart-rpc/ethereum";
 import { HYPEREVM_MAINNET_REGISTRY, HYPEREVM_TESTNET_REGISTRY } from "@bloxwap/smart-rpc/hyperevm";
 import { MAINNET_REGISTRY, DEVNET_REGISTRY, TESTNET_REGISTRY } from "@bloxwap/smart-rpc/solana";
+import { TRON_MAINNET_REGISTRY, TRON_SHASTA_REGISTRY, TRON_NILE_REGISTRY } from "@bloxwap/smart-rpc/tron";
 ```
 
 An explicit `endpoints` array replaces defaults for the selected network. For `hyperevm()` serving both networks, `endpoints` replaces mainnet and `testnetEndpoints` replaces testnet. For `hyperevm({ chainId: 998 })`, `endpoints` selects testnet endpoints. The official HyperEVM mainnet RPC retains its 1.5 requests/second, burst 3 budget.
@@ -75,6 +111,7 @@ import { createProviders, createSmartRpc } from "@bloxwap/smart-rpc";
 import { ethereum } from "@bloxwap/smart-rpc/ethereum";
 import { hyperevm } from "@bloxwap/smart-rpc/hyperevm";
 import { solana } from "@bloxwap/smart-rpc/solana";
+import { tron } from "@bloxwap/smart-rpc/tron";
 
 const providers = createProviders({
   alchemy: process.env.ALCHEMY_API_KEY,
@@ -86,21 +123,38 @@ const providers = createProviders({
 });
 
 const rpc = createSmartRpc({
-  transports: [ethereum({ providers }), hyperevm({ providers }), solana({ providers })],
+  transports: [
+    ethereum({ providers }),
+    hyperevm({ providers }),
+    solana({ providers }),
+    tron({ providers }),
+  ],
 });
 ```
 
 | Key option | Provider | Credential | Default budget | Supported networks |
 | --- | --- | --- | --- | --- |
-| `alchemy` | Alchemy | API key | 12 rps / 20 burst | Ethereum, OP Mainnet, BNB Smart Chain, Gnosis, Polygon, Monad, opBNB, HyperEVM (mainnet & testnet), Mantle, Base, Arbitrum One, Celo, Avalanche, Ink, Celo Sepolia, Solana (mainnet & devnet), Tron mainnet |
-| `drpc` | dRPC | API key (`dkey`) | 20 rps / 30 burst | Ethereum, OP Mainnet, Flare, BNB Smart Chain, Gnosis, Polygon, X Layer, opBNB, HyperEVM (mainnet & testnet), Mantle, Base, Arbitrum One, Celo, Etherlink, Avalanche, Ink, Celo Sepolia, Solana (mainnet & devnet), Tron (mainnet, Shasta & Nile) |
-| `dwellir` | Dwellir | API key | 15 rps / 20 burst | Ethereum, OP Mainnet, BNB Smart Chain, Polygon, HyperEVM (mainnet & testnet), Mantle, Base, Arbitrum One, Avalanche, Solana mainnet, Tron mainnet |
+| `alchemy` | Alchemy | API key | 12 rps / 20 burst | Ethereum, OP Mainnet, BNB Smart Chain, Gnosis, Polygon, Monad, opBNB, HyperEVM (mainnet and testnet), Mantle, Base, Arbitrum One, Celo, Avalanche, Ink, Celo Sepolia, Solana (mainnet and devnet), Tron mainnet |
+| `drpc` | dRPC | API key (`dkey`) | 20 rps / 30 burst | Ethereum, OP Mainnet, Flare, BNB Smart Chain, Gnosis, Polygon, X Layer, opBNB, HyperEVM (mainnet and testnet), Mantle, Base, Arbitrum One, Celo, Etherlink, Avalanche, Ink, Celo Sepolia, Solana (mainnet and devnet), Tron (mainnet, Shasta, and Nile) |
+| `dwellir` | Dwellir | API key | 15 rps / 20 burst | Ethereum, OP Mainnet, BNB Smart Chain, Polygon, HyperEVM (mainnet and testnet), Mantle, Base, Arbitrum One, Avalanche, Solana mainnet, Tron mainnet |
 | `thirdweb` | thirdweb | Client ID | 10 rps / 20 burst | Any EVM chain (`eip155:<chainId>`) |
 | `onfinality` | OnFinality | API key | 10 rps / 15 burst | Ethereum, OP Mainnet, BNB Smart Chain, Polygon, HyperEVM mainnet, Base, Arbitrum One, Avalanche |
-| `trongrid` | TronGrid | Pro API key (`TRON-PRO-API-KEY`) | 15 rps / 30 burst | Tron (mainnet, Shasta & Nile) |
+| `trongrid` | TronGrid | Pro API key (`TRON-PRO-API-KEY`) | 15 rps / 30 burst | Tron (mainnet, Shasta, and Nile) |
 | `definitions` + `keys` | Custom multi-chain | Custom resolver | Configurable | Any custom `ProviderDefinition` registered by name |
-| `custom` | Per-chain URLs | Dedicated URL / headers | Configurable | Any CAIP-2 chain ID (e.g. QuickNode, Chainstack, Helius, or private nodes) |
+| `custom` | Per-chain URLs | Dedicated URL / headers | Configurable | Any CAIP-2 chain ID (e.g., QuickNode, Chainstack, Helius, or private nodes) |
 
 Each key accepts either a string or an options object (`{ key, weight, weighting, rps, burst, providerBudget, crossChainBudget, headers, chains, scope }`). Set `includePublicDefaults: false` to route exclusively to keyed endpoints on chains they cover.
 
-Provider inventory, restrictions, API-key options, and the repository's `pnpm check:rpcs` verification command are documented in [Public RPCs](https://github.com/bloxwap/smart-rpc/blob/main/apps/docs/content/docs/public-rpcs.md).
+Provider inventory, restrictions, API-key options, and the repository's `pnpm check:rpcs` verification command are documented in [Public RPCs](https://bloxwap.github.io/smart-rpc/docs/public-rpcs/).
+
+## Documentation
+
+Read the live [documentation site](https://bloxwap.github.io/smart-rpc/docs/), including the [quick start](https://bloxwap.github.io/smart-rpc/docs/quick-start/), [configuration guide](https://bloxwap.github.io/smart-rpc/docs/configuration/), [transport inventory](https://bloxwap.github.io/smart-rpc/docs/transports/), [Public RPCs](https://bloxwap.github.io/smart-rpc/docs/public-rpcs/), [library reference](https://bloxwap.github.io/smart-rpc/docs/reference/), and [migration guide](https://bloxwap.github.io/smart-rpc/docs/migration/). Source code, issues, and contributor guides live in the [Bloxwap Smart RPC repository](https://github.com/bloxwap/smart-rpc).
+
+## Security
+
+Load provider credentials from environment variables or a secret store; never commit them. `createProviders()` redacts keys from events, snapshots, and errors. Public RPC registries are researched snapshots, not guarantees of future availability or undocumented capabilities.
+
+## License
+
+[MIT](https://github.com/bloxwap/smart-rpc/blob/main/packages/smart-rpc/LICENSE)

@@ -1,0 +1,23 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "incremental": true,
+    "tsBuildInfoFile": ".turbo/typecheck.tsbuildinfo",
+    "allowImportingTsExtensions": true,
+    "paths": {
+      "@bloxwap/smart-rpc": ["./packages/smart-rpc/src/index.ts"],
+      "@bloxwap/smart-rpc/*": ["./packages/smart-rpc/src/*.ts"],
+      "@smart-rpc/core/*": ["./packages/core/src/*.ts"],
+      "@smart-rpc/ethereum/*": ["./packages/ethereum/src/*.ts"],
+      "@smart-rpc/*": ["./packages/*/src/index.ts"]
+    }
+  },
+  "include": [
+    "packages/*/src/**/*.ts",
+    "packages/*/tests/**/*.ts",
+    "packages/core/.dev/**/*.ts",
+    "packages/hyperevm/.dev/**/*.ts",
+    "examples/quick-start/src/**/*.ts"
+  ]
+}

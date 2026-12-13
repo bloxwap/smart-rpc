@@ -1,5 +1,5 @@
 import type { RpcPool } from "@smart-rpc/core";
-import { ethereum, type EthereumEndpoint, type EthereumOptions } from "@smart-rpc/ethereum";
+import { evmTransport, type EthereumEndpoint, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
 import { OPTIMISM_MAINNET_REGISTRY } from "./registry.js";
 
@@ -16,7 +16,7 @@ export interface OptimismOptions extends Omit<EthereumOptions, "chainId" | "chai
 export function optimism(options: OptimismOptions = {}): RpcPool {
   const endpoints = (options.endpoints ?? OPTIMISM_MAINNET_REGISTRY).map(configureEndpoint);
   for (const endpoint of endpoints) assertGeneralRpc(endpoint);
-  return ethereum({
+  return evmTransport({
     ...options,
     chainId: OPTIMISM_CHAIN_ID,
     chainIds: [OPTIMISM_MAINNET_CAIP],

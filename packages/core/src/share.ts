@@ -78,12 +78,12 @@ function lease(entry: Entry, release: () => void): RpcPool {
   return {
     chainIds: entry.pool.chainIds,
     endpoints: entry.pool.endpoints,
-    async request(request: RpcRequest): Promise<unknown> {
-      if (unavailable()) throw new TransportClosedError();
+    request(request: RpcRequest): Promise<unknown> {
+      if (unavailable()) return Promise.reject(new TransportClosedError());
       return entry.pool.request(withPriority(request));
     },
-    async requestBatch(requests: readonly RpcRequest[]): Promise<PromiseSettledResult<unknown>[]> {
-      if (unavailable()) throw new TransportClosedError();
+    requestBatch(requests: readonly RpcRequest[]): Promise<PromiseSettledResult<unknown>[]> {
+      if (unavailable()) return Promise.reject(new TransportClosedError());
       return entry.pool.requestBatch(ownPriority === undefined ? requests : requests.map(withPriority));
     },
     probe(): Promise<void> {

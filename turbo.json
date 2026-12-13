@@ -5,11 +5,24 @@
       "dependsOn": ["^build"],
       "outputs": ["dist/**"]
     },
+    "@bloxwap/smart-rpc#build": {
+      "dependsOn": [],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/packages/*/src/**",
+        "$TURBO_ROOT$/tsconfig.base.json"
+      ],
+      "outputs": ["dist/**"]
+    },
     "typecheck": {
       "dependsOn": ["^build"]
     },
     "test": {
-      "dependsOn": ["^build", "build"],
+      "dependsOn": [],
+      "outputs": []
+    },
+    "@bloxwap/smart-rpc#test": {
+      "dependsOn": ["build"],
       "outputs": []
     }
   }

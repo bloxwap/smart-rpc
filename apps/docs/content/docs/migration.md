@@ -1,8 +1,7 @@
 ---
 title: Migration from smart-hyperevm and smart-solana
+description: Migrate from smart-hyperevm and smart-solana to the unified @bloxwap/smart-rpc package.
 ---
-
-# Folding smart-hyperevm and smart-solana into smart-rpc
 
 This is the map for moving [bloxwap/smart-hyperevm](https://github.com/bloxwap/smart-hyperevm) (`092b8f9`) and [bloxwap/smart-solana](https://github.com/bloxwap/smart-solana) (`ff5891a`) onto this repo. v1 is one published package, `@bloxwap/smart-rpc`, with the shared router and thin transports compiled in. It is not a drop-in rename of either package.
 
@@ -43,7 +42,7 @@ Core defaults are the HyperEVM transport at `092b8f9`, for every chain:
 - EWMA constants in `_score.ts` (`latencyMix` 0.6, alphas 0.4 / 0.2 / 0.5 / 0.05, `errorAlpha` 0.3, `livenessAlpha` 0.15, `errorWeight` 8, `queueWeight` 0.25, prior 250ms, confidence 5, method blend 3).
 - In-flight penalty `1 + n + 0.25 n²`.
 - Power-of-two-choices, top-2 race for safe reads.
-- Breaker: 3 failures, 5s cooldown, doubling to 60s. Probe success does not clear a streak that holds a failed call. `Retry-After` on an endpoint failure such as HTTP 503 ejects immediately. Unlike the reference, a rate limit (HTTP 429, `-32005`) does not eject: the endpoint cools down for its `Retry-After` and its request rate adapts (see [Rate limits](./reference#rate-limits)).
+- Breaker: 3 failures, 5s cooldown, doubling to 60s. Probe success does not clear a streak that holds a failed call. `Retry-After` on an endpoint failure such as HTTP 503 ejects immediately. Unlike the reference, a rate limit (HTTP 429, `-32005`) does not eject: the endpoint cools down for its `Retry-After` and its request rate adapts (see [Rate limits](/docs/reference/#rate-limits)).
 - 2 extra retries, 10s attempt timeout, immediate failover when another endpoint is up, jittered backoff from 100ms capped at 2s.
 - Probe every 4s, stop after 60s idle. Liveness is separate from the latency EWMA.
 - Stale heads (30s) and outlier heads (`maxAhead` 1000, and no reference when only two heads disagree) match `_scoreboard.ts`.
@@ -75,7 +74,7 @@ The brief says to follow the HyperEVM reference when it disagrees with smart-sol
 
 `solana:mainnet`, `solana:devnet`, and `solana:testnet` are aliases. Each cluster also registers `solana:<genesis hash>`, which is the CAIP-2 chain reference from the Solana namespace. `createSmartRpc` matches the string the caller passes. It does not guess.
 
-Public endpoint registries are now included as transport data. HyperEVM mainnet and testnet each use their own list, including the official URL and documented public alternatives. Ethereum mainnet and each Solana cluster use the same approach. Registry entries carry provider/source metadata and conservative request budgets; core owns runtime scoring and fallback. HyperEVM mainnet additionally loads its own `registry/mainnet.json` historical weights and `registry/history.json` observations, seeded from the reference registry rather than a new one-day probe. Other chains do not load that data. See [Public RPCs](./public-rpcs) for sources, limitations, and verification commands.
+Public endpoint registries are now included as transport data. HyperEVM mainnet and testnet each use their own list, including the official URL and documented public alternatives. Ethereum mainnet and each Solana cluster use the same approach. Registry entries carry provider/source metadata and conservative request budgets; core owns runtime scoring and fallback. HyperEVM mainnet additionally loads its own `registry/mainnet.json` historical weights and `registry/history.json` observations, seeded from the reference registry rather than a new one-day probe. Other chains do not load that data. See [Public RPCs](/docs/public-rpcs/) for sources, limitations, and verification commands.
 
 An explicit `endpoints` array still replaces the defaults. For `hyperevm()` serving both chains, `endpoints` selects mainnet endpoints and `testnetEndpoints` selects testnet endpoints. The official HyperEVM mainnet budget remains 1.5 rps, burst 3. Solana's public endpoint budgets now account for provider-specific limits instead of carrying over the old endpoint settings unchanged.
 

@@ -1,8 +1,7 @@
 ---
 title: OP Mainnet
+description: "OP Mainnet transport (eip155:10) defaults, native ETH metadata, public rate-limit guidance, and capability flags."
 ---
-
-# OP Mainnet
 
 ```ts
 import { createSmartRpc } from "@bloxwap/smart-rpc";

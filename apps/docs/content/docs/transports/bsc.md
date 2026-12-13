@@ -1,8 +1,7 @@
 ---
 title: BNB Smart Chain
+description: "BNB Smart Chain mainnet transport (eip155:56) defaults, native BNB metadata, and dedicated endpoint configuration."
 ---
-
-# BNB Smart Chain
 
 `bsc()` registers mainnet `eip155:56`, with BNB as its 18-decimal native currency. It composes the Ethereum adapter and shared core; retry, breaker, scoring, caching, cancellation, and probe policy remain shared.
 

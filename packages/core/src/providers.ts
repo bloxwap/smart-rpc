@@ -15,7 +15,7 @@ import {
   type EndpointTier,
   type EndpointTransport,
 } from "./priority.js";
-import { validateRequestScope, type RequestScope } from "./scope.js";
+import { validateRequestScope, type RequestScope } from "./scope-common.js";
 
 /** Default routing weight for keyed endpoints relative to public fallbacks (weight 1). */
 export const DEFAULT_KEYED_WEIGHT = 2;

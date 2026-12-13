@@ -10,7 +10,8 @@ export default defineConfig({
     alias: [
       { find: /^@smart-rpc\/core\/(.+)$/, replacement: `${new URL("../core/src/", import.meta.url).pathname}$1.ts` },
       { find: /^@smart-rpc\/core$/, replacement: new URL("../core/src/index.ts", import.meta.url).pathname },
-      { find: "@smart-rpc/ethereum", replacement: new URL("../ethereum/src/index.ts", import.meta.url).pathname },
+      { find: /^@smart-rpc\/ethereum\/(.+)$/, replacement: `${new URL("../ethereum/src/", import.meta.url).pathname}$1.ts` },
+      { find: /^@smart-rpc\/ethereum$/, replacement: new URL("../ethereum/src/index.ts", import.meta.url).pathname },
     ],
   },
 });

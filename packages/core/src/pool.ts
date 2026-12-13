@@ -67,7 +67,7 @@ import {
   type RpcPriority,
 } from "./priority.js";
 import { nonNegativeHead, toHexQuantity } from "./quantity.js";
-import { pickRacers, raceCalls, resolveRace } from "./race.js";
+import { type LateRacer, pickRacers, raceCalls, resolveRace } from "./race.js";
 import { backoffMs } from "./retry.js";
 import { resolveScoreConfig } from "./score.js";
 import { type RankedEndpoint, Scoreboard } from "./scoreboard.js";
@@ -96,8 +96,9 @@ interface BuiltEndpoint {
   tier: EndpointTier;
   transport: EndpointTransport;
   call: EndpointCall;
+  batchProbe: boolean;
   supports: (method: string) => boolean;
-  supportsRequest: (request: { method: string; params?: unknown }) => boolean;
+  supportsRequest: ((request: { method: string; params?: unknown }) => boolean) | undefined;
   pinning: boolean;
   providerGroup: string | undefined;
   providerBudget: BudgetConfig | undefined;
@@ -105,6 +106,8 @@ interface BuiltEndpoint {
   close: (() => void) | undefined;
   retryAfter: () => number;
   budget: BudgetConfig | undefined;
+  gate: ChainGate;
+  learnedUnsupported: Set<string> | undefined;
 }
 
 interface Inflight {
@@ -197,7 +200,15 @@ export interface PoolPinSupport {
  */
 export function createCorePool(options: PoolOptions, pinSupport?: PoolPinSupport): RpcPool {
   const rawNow = options.now ?? ((): number => Date.now());
-  const now = monotonicClock(rawNow);
+  const monotonic = monotonicClock(rawNow);
+  let pinnedNow: number | undefined;
+  const now = (): number => (pinnedNow !== undefined ? pinnedNow : monotonic());
+  const withPinnedNow = <T>(fn: () => T): T => {
+    const previous = pinnedNow;
+    pinnedNow = monotonic();
+    try { return fn(); }
+    finally { pinnedNow = previous; }
+  };
   const sharing = options.sharing;
   if (sharing) {
     const chainKey = JSON.stringify(options.policy.chainIds);
@@ -209,7 +220,7 @@ export function createCorePool(options: PoolOptions, pinSupport?: PoolPinSupport
     try {
       const lease = sharing.scope.acquire(key, budgetKey, now, options.now, fingerprint, (budgets) => {
         built = true;
-        return buildPool(options, budgets, budgetKey, sharedBudgetBase, now, pinSupport);
+        return buildPool(options, budgets, budgetKey, sharedBudgetBase, now, withPinnedNow, pinSupport);
       });
       if (!built) for (const endpoint of options.endpoints) endpoint.close?.();
       return lease;
@@ -218,7 +229,7 @@ export function createCorePool(options: PoolOptions, pinSupport?: PoolPinSupport
       throw error;
     }
   }
-  return buildPool(options, new Budgets(now), "", "", now, pinSupport);
+  return buildPool(options, new Budgets(now), "", "", now, withPinnedNow, pinSupport);
 }
 
 function buildPool(
@@ -227,6 +238,7 @@ function buildPool(
   budgetNamespace: string,
   sharedBudgetNamespace: string,
   now: () => number,
+  withPinnedNow: <T>(fn: () => T) => T,
   pinSupport: PoolPinSupport | undefined,
 ): RpcPool {
   const policy = options.policy;
@@ -297,7 +309,7 @@ function buildPool(
     );
   }
   const breaker = new Breaker(resolveBreaker(options.breaker), now);
-  const built = buildEndpoints(options);
+  const built = buildEndpoints(options, verifyIdentity);
   // Budget lookups run for every candidate of every pick: reuse each endpoint's namespaced id and each method's
   // cost descriptor instead of building them per call.
   const budgetIds = new Map<string, string>();
@@ -379,9 +391,8 @@ function buildPool(
     : undefined;
   const handles = new Map<string, { endpoint: string; upstream: unknown }>();
   let handleSequence = 0n;
-  const learnedUnsupported = new Map<string, Set<string>>();
   const supports = (endpoint: BuiltEndpoint, method: string): boolean =>
-    endpoint.supports(method) && !learnedUnsupported.get(endpoint.id)?.has(method);
+    endpoint.supports(method) && !endpoint.learnedUnsupported?.has(method);
   const isStateful = (method: string): boolean => statefulAll !== undefined && statefulAll.has(method);
   const scoreConfig = resolveScoreConfig(options.score);
   if (policy.maxUnitsPerSecond !== undefined) {
@@ -436,19 +447,8 @@ function buildPool(
     }
   };
 
-  const gates = new Map<string, ChainGate>(
-    built.map((endpoint) => [
-      endpoint.id,
-      {
-        verified: !verifyIdentity,
-        verifiedAt: 0,
-        mismatch: undefined,
-        pending: undefined,
-      },
-    ]),
-  );
-  const quarantined = (id: string): boolean => gates.get(id)?.mismatch !== undefined;
   const byId = new Map(built.map((endpoint) => [endpoint.id, endpoint]));
+  const quarantined = (id: string): boolean => byId.get(id)?.gate.mismatch !== undefined;
   let budgetMethod: string | undefined;
   const board = new Scoreboard(
     built.map((endpoint, index) => ({
@@ -459,7 +459,7 @@ function buildPool(
       tier: endpoint.tier,
       transport: endpoint.transport,
       index,
-      supports: (method: string): boolean => !quarantined(endpoint.id) && supports(endpoint, method),
+      supports: (method: string): boolean => endpoint.gate.mismatch === undefined && supports(endpoint, method),
     })),
     {
       perMethod,
@@ -483,16 +483,18 @@ function buildPool(
     exclude: ReadonlySet<string>,
     pickMode: "best" | "p2c",
     priority?: RpcPriority,
-  ): RankedEndpoint | undefined => {
-    budgetMethod = method;
-    try { return board.pick(method, exclude, pickMode, random, priority); }
-    finally { budgetMethod = undefined; }
-  };
-  const pickUnsampledFromBoard = (method: string, exclude: ReadonlySet<string>): RankedEndpoint | undefined => {
-    budgetMethod = method;
-    try { return board.pickUnsampled(method, exclude); }
-    finally { budgetMethod = undefined; }
-  };
+  ): RankedEndpoint | undefined =>
+    withPinnedNow(() => {
+      budgetMethod = method;
+      try { return board.pick(method, exclude, pickMode, random, priority); }
+      finally { budgetMethod = undefined; }
+    });
+  const pickUnsampledFromBoard = (method: string, exclude: ReadonlySet<string>): RankedEndpoint | undefined =>
+    withPinnedNow(() => {
+      budgetMethod = method;
+      try { return board.pickUnsampled(method, exclude); }
+      finally { budgetMethod = undefined; }
+    });
   const warm = new WarmStart(board, {
     persistence: options.persist,
     endpoints: built.map((endpoint) => ({ id: endpoint.id, label: endpoint.snapshotLabel })),
@@ -501,15 +503,25 @@ function buildPool(
     now,
     emit,
   });
-  const servable = (id: string, method: string): boolean =>
-    gates.get(id)?.verified === true && !quarantined(id) && !breaker.isOpen(id) && byId.get(id)?.supports(method) === true && !learnedUnsupported.get(id)?.has(method);
+  const servableEndpoint = (endpoint: BuiltEndpoint, method: string): boolean =>
+    endpoint.gate.verified && endpoint.gate.mismatch === undefined && !breaker.isOpen(endpoint.id) &&
+    endpoint.supports(method) && !endpoint.learnedUnsupported?.has(method);
+  const servable = (id: string, method: string): boolean => {
+    const endpoint = byId.get(id);
+    return endpoint !== undefined && servableEndpoint(endpoint, method);
+  };
   const pin = headLag.enabled && pinSupport
     ? pinSupport.createPin(
         policy.pin ?? false,
         {
+          /* v8 ignore next -- @preserve pool always supplies forEachHead; heads remains on PinSource for external callers */
           heads: (maxAgeMs: number) => board.heads(maxAgeMs),
+          forEachHead: (maxAgeMs, visit) => board.forEachHead(maxAgeMs, visit),
           maxLag: headLag.pinMaxLag,
-          servable: (id: string, method: string): boolean => servable(id, method) && byId.get(id)?.pinning === true,
+          servable: (id: string, method: string): boolean => {
+            const endpoint = byId.get(id);
+            return endpoint !== undefined && endpoint.pinning && servableEndpoint(endpoint, method);
+          },
         },
         policy.probeMethod,
       )
@@ -522,7 +534,7 @@ function buildPool(
     originalParams: unknown,
     pinRequired: boolean,
     parent: AbortSignal | undefined,
-    batchOperation: Operation | undefined,
+    batchOperation: (() => Operation) | undefined,
     background: boolean,
     priority?: RpcPriority,
   ): Promise<{ result: unknown; block: number | undefined }> => {
@@ -533,8 +545,9 @@ function buildPool(
     const holders = pinRequired ? original.holders : pinned.holders;
     const block = pinRequired ? original.block : pinned.block;
     const barred = new Set(barredFrom(holders));
+    const requestView = { method, params: sentParams };
     for (const endpoint of built) {
-      if (!endpoint.supportsRequest({ method, params: sentParams })) barred.add(endpoint.id);
+      if (endpoint.supportsRequest && !endpoint.supportsRequest(requestView)) barred.add(endpoint.id);
     }
     if (!built.some((endpoint) => !barred.has(endpoint.id) && supports(endpoint, method))) {
       return Promise.reject(new EndpointCapabilityError(method));
@@ -569,7 +582,7 @@ function buildPool(
           true,
         ),
         ready: (method: string): boolean => built.some((endpoint) =>
-          !quarantined(endpoint.id) && supports(endpoint, method) && !breaker.isOpen(endpoint.id) && spare(endpoint.id, method)),
+          endpoint.gate.mismatch === undefined && supports(endpoint, method) && !breaker.isOpen(endpoint.id) && spare(endpoint.id, method)),
         emit,
       })
     : undefined;
@@ -602,11 +615,14 @@ function buildPool(
     });
   };
 
+  const identityParamsEmpty =
+    policy.identityParams === undefined || (Array.isArray(policy.identityParams) && policy.identityParams.length === 0);
+  let verifiedIdentityValue: unknown;
+  let hasVerifiedIdentity = false;
+
   const checkChain = (endpoint: BuiltEndpoint, operation?: Operation, allowRefresh = false): Promise<Error | undefined> => {
     if (!verifyIdentity) return Promise.resolve(undefined);
-    const gate = gates.get(endpoint.id);
-    /* v8 ignore next -- @preserve every built endpoint has a gate */
-    if (!gate) return Promise.resolve(undefined);
+    const gate = endpoint.gate;
     if (gate.mismatch) return Promise.resolve(gate.mismatch);
     // Probes re-check on identityRefreshMs. A user call keeps the last match so a low quota is not spent twice.
     if (gate.verified && (now() - gate.verifiedAt < identityRefreshMs || !allowRefresh)) return Promise.resolve(undefined);
@@ -629,12 +645,15 @@ function buildPool(
     // Identity checks are shared by concurrent callers. Only their own deadline,
     // not one caller's cancellation, aborts the upstream request.
     const controller = new AbortController();
-    const pending = withDeadline(
-      Promise.resolve().then(() =>
+    let identityCall: Promise<unknown>;
+    try {
+      identityCall = Promise.resolve(
         endpoint.call({ method: policy.identityMethod, params: policy.identityParams }, { signal: controller.signal }),
-      ),
-      timeout,
-    ).then(
+      );
+    } catch (error: unknown) {
+      identityCall = Promise.reject(error);
+    }
+    const pending = withDeadline(identityCall, timeout).then(
       (result): Error | undefined => {
         const reported = policy.parseIdentity(result);
         const equals = policy.identityEquals ?? Object.is;
@@ -642,6 +661,8 @@ function buildPool(
           const first = !gate.verified;
           gate.verified = true;
           gate.verifiedAt = now();
+          verifiedIdentityValue = result;
+          hasVerifiedIdentity = true;
           if (first) closeCircuit(endpoint, false);
           return undefined;
         }
@@ -651,6 +672,8 @@ function buildPool(
         }
         gate.verified = false;
         gate.mismatch = new ChainMismatchError(endpoint.url, policy.expectedIdentity, reported);
+        hasVerifiedIdentity = false;
+        verifiedIdentityValue = undefined;
         cache?.invalidate();
         pin?.reset();
         lastBestHead = undefined;
@@ -684,7 +707,7 @@ function buildPool(
         // Only a reported disagreement quarantines it.
         return gate.verified ? undefined : wrapped;
       },
-    ).finally(() => controller.abort());
+    ).finally(() => controller.abort(CALL_SETTLED));
     gate.pending = pending;
     // Both arms are handled here. `finally` alone would leave a second, unhandled rejection
     // when a policy hook throws while the check is failing.
@@ -708,27 +731,33 @@ function buildPool(
     const endpoint = pickFromBoard(method, exclude, mode, priority);
     if (!endpoint) {
       if (errors.length === 0) {
-        for (const gate of gates.values()) if (gate.mismatch) errors.push(gate.mismatch);
+        for (const candidate of built) if (candidate.gate.mismatch) errors.push(candidate.gate.mismatch);
       }
       return undefined;
     }
     if (skipEjected && breaker.isOpen(endpoint.id)) return undefined;
     const target = byId.get(endpoint.id);
-    if (!target || gates.get(endpoint.id)?.verified !== false || !budgets.has(endpoint.id, policy.identityMethod)) return endpoint;
+    if (!target || target.gate.verified || !budgets.has(endpoint.id, policy.identityMethod)) return endpoint;
     // A cold identity check costs a handshake and a round trip before the call even starts. When a verified,
     // funded endpoint can serve now, use it and verify this one in the background. No caller can use an
     // unverified endpoint's own tokens, so its last one may pay for the check; a token shared with provider
     // peers must stay spare. Otherwise a burst-1 endpoint would never be verified while any peer is.
     const unverified = new Set(exclude);
-    for (const [id, gate] of gates) if (!gate.verified) unverified.add(id);
+    for (let i = 0; i < built.length; i += 1) {
+      const candidate = built[i]!;
+      if (!candidate.gate.verified) unverified.add(candidate.id);
+    }
     const ready = pickFromBoard(method, unverified, mode, priority);
-    if (ready && !breaker.isOpen(ready.id) && budgets.has(ready.id, method) && gates.get(ready.id)?.verified === true) {
-      if (target.providerGroup === undefined || spare(endpoint.id, policy.identityMethod)) void checkChain(target);
+    const operation = parent ? operations.get(parent) : /* v8 ignore next -- @preserve send always receives a registered signal */ undefined;
+    if (ready && !breaker.isOpen(ready.id) && budgets.has(ready.id, method) && byId.get(ready.id)?.gate.verified === true) {
+      // A background verification that starts here belongs to this operation. Reserve its lead read.
+      if (operation && operation.remaining > 1 && (target.providerGroup === undefined || spare(endpoint.id, policy.identityMethod))) {
+        void checkChain(target, operation);
+      }
       return ready;
     }
-    const operation = parent ? operations.get(parent) : /* v8 ignore next -- @preserve send always receives a registered signal */ undefined;
     const primary = checkChain(target, operation);
-    const backup = raceRivals > 0 ? pickColdBackup(method, exclude, target.id, priority, operation) : undefined;
+    const backup = raceRivals > 0 || hedge.enabled ? pickColdBackup(method, exclude, target.id, priority, operation) : undefined;
     if (!backup) {
       return untilAborted(primary, parent).then((reason) => {
         if (!reason) return false;
@@ -736,6 +765,66 @@ function buildPool(
         errors.push(reason);
         return true;
       });
+    }
+    if (raceRivals === 0) {
+      // Non-racing hedged mode (e.g. mode: "metered"): wait briefly before hedging cold-start verification
+      // so healthy primaries pay one identity call while a blackholed primary still escapes promptly.
+      const waitMs = boundedTimer(Math.min(hedge.minDelay, Math.floor(timeout / 4)));
+      return untilAborted(
+        new Promise<boolean>((resolve) => {
+          let settled = false;
+          let backupStarted = false;
+          let primaryDone = false;
+          let backupDone = false;
+          const done = (value: boolean): void => {
+            settled = true;
+            clearTimeout(timer);
+            parent?.removeEventListener("abort", stop);
+            resolve(value);
+          };
+          const stop = (): void => {
+            settled = true;
+            clearTimeout(timer);
+          };
+          parent?.addEventListener("abort", stop, { once: true });
+          const timer = setTimeout(() => {
+            /* v8 ignore next -- @preserve settling clears the cold-verify timer first */
+            if (settled) return;
+            if (
+              (/* v8 ignore next -- @preserve send always receives a registered signal */ operation?.remaining ?? 3) <= 2 ||
+              !budgets.has(backup.id, policy.identityMethod) ||
+              (backup.providerGroup !== undefined && !spare(backup.id, policy.identityMethod))
+            ) {
+              return;
+            }
+            backupStarted = true;
+            void checkChain(backup, operation).then((reason) => {
+              if (settled) return;
+              if (!reason) {
+                done(false);
+                return;
+              }
+              exclude.add(backup.id);
+              errors.push(reason);
+              backupDone = true;
+              if (primaryDone) done(true);
+            });
+          }, waitMs);
+          unrefTimer(timer);
+          void primary.then((reason) => {
+            if (settled) return;
+            if (!reason) {
+              done(false);
+              return;
+            }
+            exclude.add(endpoint.id);
+            errors.push(reason);
+            primaryDone = true;
+            if (!backupStarted || backupDone) done(true);
+          });
+        }),
+        parent,
+      );
     }
     // When racing is enabled, verify the top-2 cold endpoints in parallel instead of serially.
     // Request 0 already verifies the rival in pickRivals(), so overlapping both checks costs zero
@@ -783,7 +872,7 @@ function buildPool(
     const backup = byId.get(candidate.id);
     if (
       !backup ||
-      gates.get(backup.id)?.verified !== false ||
+      backup.gate.verified ||
       !budgets.has(backup.id, policy.identityMethod) ||
       (backup.providerGroup !== undefined && !spare(backup.id, policy.identityMethod))
     ) {
@@ -834,14 +923,16 @@ function buildPool(
     }
     observedHeads.set(endpoint.id, head);
     const recorded = board.noteHead(endpoint.id, head);
-    emit({
-      type: "head",
-      endpoint: endpoint.url,
-      head,
-      best: recorded.best,
-      lag: recorded.lag,
-      trusted: recorded.trusted,
-    });
+    if (hasListeners) {
+      emit({
+        type: "head",
+        endpoint: endpoint.url,
+        head,
+        best: recorded.best,
+        lag: recorded.lag,
+        trusted: recorded.trusted,
+      });
+    }
     if ((recorded.trusted || lastBestHead === undefined) && recorded.best > (lastBestHead ?? -1)) {
       lastBestHead = recorded.best;
       cache?.headChanged();
@@ -853,119 +944,147 @@ function buildPool(
     method: string,
     params: unknown,
     parent: AbortSignal | undefined,
-    hedged: boolean,
-    sampleLatency: boolean,
-    trackInflight = sampleLatency,
+    kind: "foreground" | "hedge" | "refresh" | "probe",
+    verification?: Promise<Error | undefined>,
   ): Inflight => {
+    const hedged = kind === "hedge";
+    const sampleLatency = kind !== "probe";
+    const trackInflight = kind === "foreground" || hedged;
     const operation = parent ? operations.get(parent) : undefined;
     operation?.check();
     if (!budgets.take(endpoint.id, method)) throw new BudgetExhaustedError([endpoint.id], budgets.refillMs([endpoint.id], method));
     operation?.take();
     const state = { ignore: false, timedOut: false, released: false };
     const controller = new AbortController();
-    const unlink = linkAbort(controller, parent);
-    const timer = setTimeout(() => {
-      state.timedOut = true;
-      controller.abort();
-    }, timeout);
-    unrefTimer(timer);
     const target = byId.get(endpoint.id);
     /* v8 ignore next -- @preserve every ranked endpoint is in byId */
     if (!target) throw new Error(`Unknown RPC endpoint: ${endpoint.id}`);
     const end = trackInflight ? board.begin(endpoint.id, timeout + INFLIGHT_GRACE_MS) : noProgress;
-    emit({ type: "request", endpoint: endpoint.url, method });
+    if (hasListeners) emit({ type: "request", endpoint: endpoint.url, method });
     const started = now();
-    let stopWatching = noProgress;
-    const promise = new Promise<
-      | { readonly kind: "result"; readonly result: unknown }
-      | { readonly kind: "error"; readonly error: unknown }
-      | { readonly kind: "abort"; readonly error: unknown }
-    >((resolve) => {
+    let unlink = noProgress;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let failNow: (() => void) | undefined;
+    const promise = new Promise<unknown>((resolve, reject) => {
       let settled = false;
-      const finish = (
-        value:
-          | { readonly kind: "result"; readonly result: unknown }
-          | { readonly kind: "error"; readonly error: unknown }
-          | { readonly kind: "abort"; readonly error: unknown },
-      ): void => {
+      const cleanup = (): void => {
+        if (timer !== undefined) {
+          clearTimeout(timer);
+          timer = undefined;
+        }
+        unlink();
+        end();
+      };
+      const onSuccess = (result: unknown): void => {
         if (settled) return;
         settled = true;
-        stopWatching();
-        resolve(value);
-      };
-      const fail = (): void => finish({ kind: "abort", error: abortError(controller.signal) });
-      if (controller.signal.aborted) {
-        fail();
-      } else {
-        controller.signal.addEventListener("abort", fail, { once: true });
-        stopWatching = () => controller.signal.removeEventListener("abort", fail);
-      }
-      Promise.resolve()
-        .then(() => target.call({ method, params }, { signal: controller.signal }))
-        .then(
-          (result) => finish({ kind: "result", result }),
-          (error: unknown) => finish({ kind: "error", error }),
-        );
-    })
-      .then((outcome) => {
-        const latencyMs = Math.max(0, now() - started);
-        if (outcome.kind === "result") {
+        cleanup();
+        try {
+          const latencyMs = Math.max(0, now() - started);
           budgets.served(endpoint.id);
-          if (!state.ignore) {
-            board.success(endpoint.id, method, latencyMs, sampleLatency);
-            noteHead(target, method, outcome.result, params);
-            if (!state.released) emit({ type: "success", endpoint: endpoint.url, method, latencyMs, hedged });
-            closeCircuit(endpoint, sampleLatency);
-          }
-          return outcome.result;
-        }
-        const wrapped = state.timedOut && !state.ignore ? new TimeoutError(timeout) : toError(outcome.error);
-        const callerAbort = parent?.aborted === true || isAbortError(wrapped);
-        if (!state.ignore && !callerAbort && isUnsupportedMethod(wrapped)) {
-          const methods = learnedUnsupported.get(endpoint.id) ?? new Set<string>();
-          methods.add(method);
-          learnedUnsupported.set(endpoint.id, methods);
-          emit({ type: "error", endpoint: endpoint.url, method, latencyMs, error: wrapped, terminal: false });
-        } else if (!state.ignore && !callerAbort && target.supports(method) && benignMiss(wrapped)) {
-          emit({ type: "error", endpoint: endpoint.url, method, latencyMs, error: wrapped, terminal: false });
-        } else if (!state.ignore && !callerAbort && rateLimited(wrapped)) {
-          // Over its rate, not unhealthy: no score or breaker strike, a cooldown and a lower rate instead.
-          emit({ type: "error", endpoint: endpoint.url, method, latencyMs, error: wrapped, terminal: false });
-          throttle(target, wrapped);
-        } else if (
-          !state.ignore && !callerAbort && target.supports(method) && method !== policy.probeMethod && restricted(wrapped)
-        ) {
-          // This endpoint's policy refused this request shape. It answered, so it is healthy; the call fails over.
-          // A refused head probe is no shape rule ("Request blocked" for every request): it counts as a failure below.
-          noteRestriction(endpoint.id, method, params);
-          emit({ type: "error", endpoint: endpoint.url, method, latencyMs, error: wrapped, terminal: false });
+          board.success(endpoint.id, method, latencyMs, sampleLatency);
+          noteHead(target, method, result, params);
+          if (!state.released && hasListeners) emit({ type: "success", endpoint: endpoint.url, method, latencyMs, hedged });
           closeCircuit(endpoint, sampleLatency);
-        } else if (!state.ignore && !callerAbort && target.supports(method)) {
-          const terminal = !failoverOf(wrapped);
-          if (terminal) board.success(endpoint.id, method, latencyMs, sampleLatency);
-          else board.failure(endpoint.id, method, latencyMs, sampleLatency, timeout);
-          emit({ type: "error", endpoint: endpoint.url, method, latencyMs, error: wrapped, terminal });
-          if (terminal) closeCircuit(endpoint, sampleLatency);
-          else openCircuit(endpoint, wrapped, sampleLatency);
+          resolve(result);
+        } catch (error: unknown) {
+          reject(error);
         }
-        throw wrapped;
-      })
-      .finally(() => {
-        clearTimeout(timer);
-        unlink();
-        // Abort a settled call so the endpoint releases what it tied to the signal (sockets, listeners). The race
-        // is over, so its own listener goes first, and a shared reason saves building a DOMException per call.
-        stopWatching();
-        if (!controller.signal.aborted) controller.abort(CALL_SETTLED);
-        end();
-      });
+      };
+      const onFailure = (rawError: unknown): void => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        try {
+          const latencyMs = Math.max(0, now() - started);
+          const wrapped = state.timedOut && !state.ignore ? new TimeoutError(timeout) : toError(rawError);
+          // The identity check owns accounting for a failed batch or a quarantined endpoint.
+          if (verification && !target.gate.verified) {
+            reject(wrapped);
+            return;
+          }
+          const callerAbort = parent?.aborted === true || isAbortError(wrapped);
+          if (!state.ignore && !callerAbort && isUnsupportedMethod(wrapped)) {
+            (target.learnedUnsupported ??= new Set()).add(method);
+            emit({ type: "error", endpoint: endpoint.url, method, latencyMs, error: wrapped, terminal: false });
+          } else if (!state.ignore && !callerAbort && target.supports(method) && benignMiss(wrapped)) {
+            emit({ type: "error", endpoint: endpoint.url, method, latencyMs, error: wrapped, terminal: false });
+          } else if (!state.ignore && !callerAbort && rateLimited(wrapped)) {
+            // Over its rate, not unhealthy: no score or breaker strike, a cooldown and a lower rate instead.
+            emit({ type: "error", endpoint: endpoint.url, method, latencyMs, error: wrapped, terminal: false });
+            throttle(target, wrapped);
+          } else if (
+            !state.ignore && !callerAbort && target.supports(method) && method !== policy.probeMethod && restricted(wrapped)
+          ) {
+            // This endpoint's policy refused this request shape. It answered, so it is healthy; the call fails over.
+            // A refused head probe is no shape rule ("Request blocked" for every request): it counts as a failure below.
+            noteRestriction(endpoint.id, method, params);
+            emit({ type: "error", endpoint: endpoint.url, method, latencyMs, error: wrapped, terminal: false });
+            closeCircuit(endpoint, sampleLatency);
+          } else if (!state.ignore && !callerAbort && target.supports(method)) {
+            const terminal = !failoverOf(wrapped);
+            if (terminal) board.success(endpoint.id, method, latencyMs, sampleLatency);
+            else board.failure(endpoint.id, method, latencyMs, sampleLatency, timeout);
+            emit({ type: "error", endpoint: endpoint.url, method, latencyMs, error: wrapped, terminal });
+            if (terminal) closeCircuit(endpoint, sampleLatency);
+            else openCircuit(endpoint, wrapped, sampleLatency);
+          }
+          reject(wrapped);
+        } catch (error: unknown) {
+          reject(error);
+        }
+      };
+      failNow = (): void => onFailure(abortError(controller.signal));
+      const abortFromParent = (reason: unknown): void => {
+        controller.abort(reason);
+        failNow!();
+      };
+      if (operation && parent === operation.signal) {
+        unlink = operation.onAbort(abortFromParent);
+      } else if (parent) {
+        if (parent.aborted) {
+          abortFromParent(parent.reason);
+        } else {
+          const onParentAbort = (): void => abortFromParent(parent.reason);
+          parent.addEventListener("abort", onParentAbort, { once: true });
+          unlink = () => parent.removeEventListener("abort", onParentAbort);
+        }
+      }
+      if (settled) return;
+      timer = setTimeout(() => {
+        timer = undefined;
+        state.timedOut = true;
+        controller.abort(CALL_SETTLED);
+        failNow!();
+      }, timeout);
+      unrefTimer(timer);
+      try {
+        const response = Promise.resolve(target.call({ method, params }, { signal: controller.signal }));
+        if (verification) {
+          // Both items were enqueued synchronously. Hold even an out-of-order answer behind the
+          // chain gate before observing the head, recording liveness, or emitting a success.
+          const afterCheck = (accept: (value: unknown) => void) => (value: unknown): void => {
+            void verification.then((error) => error ? onFailure(error) : accept(value));
+          };
+          void response.then(afterCheck(onSuccess), afterCheck(onFailure));
+        } else {
+          void response.then(onSuccess, onFailure);
+        }
+      } catch (error: unknown) {
+        onFailure(error);
+      }
+    });
     return {
       promise,
       cancelled: (): boolean => state.ignore,
       cancel(): void {
         state.ignore = true;
-        clearTimeout(timer);
-        controller.abort();
+        if (timer !== undefined) {
+          clearTimeout(timer);
+          timer = undefined;
+        }
+        controller.abort(CALL_SETTLED);
+        failNow?.();
       },
       release(): void {
         /* v8 ignore next -- @preserve raceCalls releases each pending loser once; retained as an idempotence guard */
@@ -987,21 +1106,24 @@ function buildPool(
    * funded, and itself not avoided.
    */
   const avoidAsLead = (method: string, params: unknown, exclude: ReadonlySet<string>): ReadonlySet<string> => {
-    let head: boolean | undefined;
-    const refused = restrictedFor(method, params);
-    let avoid: Set<string> | undefined;
-    let alternative = false;
-    for (let i = 0; i < built.length; i += 1) {
-      const endpoint = built[i]!;
-      if (exclude.has(endpoint.id)) continue;
-      const lagging = headLag.enabled && board.lagging(endpoint.id) && (head ??= headSensitive(method, params));
-      if (lagging || refused.has(endpoint.id)) {
-        (avoid ??= new Set()).add(endpoint.id);
-      } else if (!alternative && servable(endpoint.id, method) && budgets.has(endpoint.id, method)) {
-        alternative = true;
+    if (restrictions.size === 0 && (!headLag.enabled || !board.anyLagging())) return NO_BAR;
+    return withPinnedNow(() => {
+      let head: boolean | undefined;
+      const refused = restrictedFor(method, params);
+      let avoid: Set<string> | undefined;
+      let alternative = false;
+      for (let i = 0; i < built.length; i += 1) {
+        const endpoint = built[i]!;
+        if (exclude.has(endpoint.id)) continue;
+        const lagging = headLag.enabled && board.lagging(endpoint.id) && (head ??= headSensitive(method, params));
+        if (lagging || refused.has(endpoint.id)) {
+          (avoid ??= new Set()).add(endpoint.id);
+        } else if (!alternative && servableEndpoint(endpoint, method) && budgets.has(endpoint.id, method)) {
+          alternative = true;
+        }
       }
-    }
-    return avoid && alternative ? avoid : NO_BAR;
+      return avoid && alternative ? avoid : NO_BAR;
+    });
   };
 
   const barredFrom = (holders: ReadonlySet<string> | undefined): ReadonlySet<string> =>
@@ -1020,7 +1142,12 @@ function buildPool(
       .map((endpoint) => endpoint.id);
   };
 
-  const pickRivals = (method: string, exclude: Set<string>, priority: RpcPriority, parent?: AbortSignal): RankedEndpoint[] => {
+  const pickRivals = (
+    method: string,
+    exclude: Set<string>,
+    priority: RpcPriority,
+    verify: (endpoint: RankedEndpoint) => void,
+  ): RankedEndpoint[] => {
     const rivals = pickRacers(raceRivals, exclude, {
       // The rival slot explores first: an endpoint with no latency sample is raced before a measured one,
       // so a fast endpoint listed late is learned instead of hiding behind the prior forever.
@@ -1029,13 +1156,9 @@ function buildPool(
       state: (endpoint: RankedEndpoint): "ready" | "unverified" | "unavailable" => {
         // The first answer wins a race, so a racer must be fresh as well as funded.
         if (breaker.isOpen(endpoint.id) || !spare(endpoint.id, method) || board.lagging(endpoint.id)) return "unavailable";
-        return gates.get(endpoint.id)?.verified === false ? "unverified" : "ready";
+        return byId.get(endpoint.id)?.gate.verified === false ? "unverified" : "ready";
       },
-      verify: (endpoint: RankedEndpoint): void => {
-        const target = byId.get(endpoint.id);
-        const operation = parent ? operations.get(parent) : /* v8 ignore next -- @preserve send always receives a registered signal */ undefined;
-        if (target && (/* v8 ignore next -- @preserve send always receives a registered signal */ operation?.remaining ?? 2) > 1) void checkChain(target, operation);
-      },
+      verify,
     });
     for (const rival of rivals) exclude.add(rival.id);
     return rivals;
@@ -1056,21 +1179,53 @@ function buildPool(
     const operation = parent ? operations.get(parent) : /* v8 ignore next -- @preserve send always receives a registered signal */ undefined;
     // Reserve the foreground request before speculative identity checks can spend
     // the last provider token shared by its URLs.
-    const lead = start(endpoint, method, params, parent, false, true, !background);
-    const rivals = race && (/* v8 ignore next -- @preserve send always receives a registered signal */ operation?.remaining ?? 1) > 0 ? pickRivals(method, exclude, priority, parent) : [];
-    const started = [lead];
-    const raced = [endpoint.url];
-    for (const rival of rivals) {
-      if (!spare(rival.id, method) || (/* v8 ignore next -- @preserve send always receives a registered signal */ operation?.remaining ?? 1) === 0) continue;
-      started.push(start(rival, method, params, parent, false, true));
-      raced.push(rival.url);
+    const lead = start(endpoint, method, params, parent, background ? "refresh" : "foreground");
+    let primary: Inflight = lead;
+    if (race && operation && operation.remaining > 0) {
+      const raced = hasListeners ? [endpoint.url] : undefined;
+      let slots = raceRivals;
+      let late: LateRacer[] | undefined;
+      const rivals = pickRivals(method, exclude, priority, (candidate) => {
+        const target = byId.get(candidate.id)!;
+        // Reuse verification already started by pickVerified, even with just one attempt left.
+        if (!target.gate.pending && (operation.remaining < 2 || !spare(target.id, policy.identityMethod))) return;
+        const ready = checkChain(target, operation);
+        (late ??= []).push({
+          ready,
+          start: () => {
+            // A hedge may have claimed this endpoint or another batch item may have spent the budget.
+            if (slots === 0 || closed || parent?.aborted || operation.remaining === 0 || exclude.has(target.id) ||
+                !servableEndpoint(target, method) || !spare(target.id, method) || board.lagging(target.id)) return;
+            exclude.add(target.id);
+            const call = start(candidate, method, params, parent, "foreground");
+            slots -= 1;
+            if (raced) {
+              raced.push(candidate.url);
+              emit({ type: "race", endpoints: [...raced], method });
+            }
+            return call;
+          },
+        });
+      });
+      const started = [lead];
+      for (const rival of rivals) {
+        if (!spare(rival.id, method) || operation.remaining === 0) continue;
+        started.push(start(rival, method, params, parent, "foreground"));
+        slots -= 1;
+        raced?.push(rival.url);
+      }
+      // Keep every pending check eligible. The first checks to succeed fill the remaining slots.
+      const waiting = slots > 0 ? late : undefined;
+      if (started.length > 1 || waiting) {
+        if (raced && started.length > 1) emit({ type: "race", endpoints: waiting ? [...raced] : raced, method });
+        primary = raceCalls(
+          started,
+          (error) => (!failoverOf(error) && !isUnsupportedMethod(error)) || options.shouldThrow?.(error) === true,
+          (lost) => errors.push(...lost),
+          waiting,
+        );
+      }
     }
-    if (started.length > 1) emit({ type: "race", endpoints: raced, method });
-    const primary = started.length === 1 ? lead : raceCalls(
-      started,
-      (error) => (!failoverOf(error) && !isUnsupportedMethod(error)) || options.shouldThrow?.(error) === true,
-      (lost) => errors.push(...lost),
-    );
     if (!hedge.enabled || !idempotent) return primary.promise;
     const wait = board.hedgeDelay(endpoint.id, method, hedge.minDelay, hedge.multiplier);
     return raceHedge(primary, wait, (active) => {
@@ -1081,13 +1236,13 @@ function buildPool(
       exclude.add(next.id);
       const launch = (): Inflight => {
         emit({ type: "hedge", endpoint: next.url, method });
-        return start(next, method, params, parent, true, true);
+        return start(next, method, params, parent, "hedge");
       };
       const target = byId.get(next.id);
-      if (!target || gates.get(next.id)?.verified !== false) return launch();
+      if (!target || target.gate.verified) return launch();
       return untilAborted(checkChain(target, operation), parent).then(
         (reason) =>
-          reason || !active() || breaker.isOpen(next.id) || quarantined(next.id) || !supports(target, method) || !spare(next.id, method)
+          reason || !active() || breaker.isOpen(next.id) || target.gate.mismatch !== undefined || !supports(target, method) || !spare(next.id, method)
             ? undefined
             : launch(),
         () => undefined,
@@ -1161,14 +1316,12 @@ function buildPool(
           wait = 0;
           continue;
         }
-        const neededMethod = picked && gates.get(picked.id)?.verified === false ? policy.identityMethod : method;
+        const pickedTarget = picked ? byId.get(picked.id) : undefined;
+        const neededMethod = pickedTarget && !pickedTarget.gate.verified ? policy.identityMethod : method;
         if (picked && budgets.has(picked.id, neededMethod)) {
-          if (gates.get(picked.id)?.verified === false) {
-            const target = byId.get(picked.id);
-            /* v8 ignore next -- @preserve every ranked endpoint is in byId */
-            if (!target) break;
+          if (pickedTarget && !pickedTarget.gate.verified) {
             progress();
-            const reason = await untilAborted(checkChain(target, parent ? operations.get(parent) : /* v8 ignore next -- @preserve send always receives a registered signal */ undefined), parent);
+            const reason = await untilAborted(checkChain(pickedTarget, parent ? operations.get(parent) : /* v8 ignore next -- @preserve send always receives a registered signal */ undefined), parent);
             if (reason) {
               exclude.add(picked.id);
               errors.push(reason);
@@ -1217,6 +1370,16 @@ function buildPool(
       if (!endpoint) {
         if (exhausted) errors.push(exhausted);
         break;
+      }
+      if (
+        attempt === 0 &&
+        hasVerifiedIdentity &&
+        cache !== undefined &&
+        identityParamsEmpty &&
+        method === policy.identityMethod &&
+        (params === undefined || (Array.isArray(params) && params.length === 0))
+      ) {
+        return verifiedIdentityValue;
       }
       exclude.add(endpoint.id);
       if (previous && previous.id !== endpoint.id) {
@@ -1280,14 +1443,16 @@ function buildPool(
     idempotent: boolean,
     rebroadcast: boolean,
     barred: ReadonlySet<string>,
-    batchOperation?: Operation,
+    getBatchOperation?: () => Operation,
     background = false,
     priority?: RpcPriority,
+    precomputedBaseKey?: string,
   ): Promise<unknown> => {
     // The coalescer runs the closure of whichever caller started the shared request.
     let ranHere = false;
     const run = async (caller: AbortSignal | undefined, progress = noProgress): Promise<unknown> => {
       ranHere = true;
+      const batchOperation = getBatchOperation?.();
       const operation = batchOperation ?? new Operation(options.operationBudget, timeout, caller);
       const signal = batchOperation && caller ? AbortSignal.any([operation.signal, caller]) : operation.signal;
       operations.set(signal, operation);
@@ -1307,7 +1472,7 @@ function buildPool(
       finally { if (!batchOperation) operation.close(); }
     };
     const share = (options.coalesce ?? true) && isCoalescableMethod(method, idempotent, policy.uncoalescedMethods);
-    const baseKey = share ? coalesceKey(method, params) : undefined;
+    const baseKey = share ? (precomputedBaseKey ?? coalesceKey(method, params)) : undefined;
     // Two calls can have identical params while barring different endpoints (for example, per-request capability
     // filters or pinning) or routing at different priorities. Sharing across those would route one caller by
     // another's rules. A background refresh is shared on purpose; see `endedRuns` for its budget refusals.
@@ -1323,7 +1488,7 @@ function buildPool(
       key,
       signal,
       (sharedSignal, progress) => run(sharedSignal, progress),
-      () => emit({ type: "coalesce", method }),
+      () => { if (hasListeners) emit({ type: "coalesce", method }); },
     ).catch((error: unknown) => {
       // A joiner keeps its own deadline and attempt ceiling. When the run it joined ended because the
       // starter's operation (often another batch's) ran out, it runs once more under its own.
@@ -1365,11 +1530,21 @@ function buildPool(
       const useBlockHash = policy.blockHashProbe === true && (hashTargets === undefined || hashTargets.has(endpoint.id));
       const probe = probeCall(useBlockHash);
       if (breaker.isOpen(endpoint.id) || !endpoint.supports(probe.method) || !funded(endpoint.id, probe.method)) return;
+      // Skip redundant background head probes when foreground traffic or a cache tick just updated this endpoint's head.
+      if (reserveToken && probeEvery > 0 && endpoint.gate.verified && now() - endpoint.gate.verifiedAt < identityRefreshMs) {
+        const ageMs = board.headAgeMs(endpoint.id);
+        if (ageMs !== undefined && ageMs < probeEvery / 2) return;
+      }
       // An identity re-check runs only when the probe it precedes stays funded too.
       const refreshBudget = budgets.has(endpoint.id, probe.method, reserveToken ? 1 : 0, policy.identityMethod);
-      const reason = await checkChain(endpoint, undefined, refreshBudget);
-      if (reason || !funded(endpoint.id, probe.method)) return;
-      await start(endpoint, probe.method, probe.params, undefined, false, false).promise.then(
+      const cold = !endpoint.gate.verified && !endpoint.gate.pending;
+      const check = checkChain(endpoint, undefined, refreshBudget);
+      // Check again after charging identity. A burst of one cannot pay for a second RPC item.
+      const pair = cold && endpoint.batchProbe && endpoint.gate.pending && policy.isSafeMethod(probe.method)
+        && funded(endpoint.id, probe.method);
+      if (!pair && await check) return;
+      if (!funded(endpoint.id, probe.method)) return;
+      await start(endpoint, probe.method, probe.params, undefined, "probe", pair ? check : undefined).promise.then(
         () => undefined,
         () => undefined,
       );
@@ -1390,22 +1565,38 @@ function buildPool(
     if (!Number.isSafeInteger(maxEndpoints) || maxEndpoints < 0) {
       throw new Error(`smart-rpc warmup.maxEndpoints must be a non-negative safe integer, got ${String(maxEndpoints)}.`);
     }
+    const waitFor = warmupOptions?.waitFor ?? "all";
+    if (waitFor !== "first" && waitFor !== "all") {
+      throw new Error('smart-rpc warmup.waitFor must be "first" or "all".');
+    }
+    if (waitFor === "first" && built.some((endpoint) =>
+      endpoint.gate.verified && !breaker.isOpen(endpoint.id) && budgets.has(endpoint.id))) return;
     const candidates: BuiltEndpoint[] = [];
     for (const endpoint of built) {
       if (candidates.length >= maxEndpoints) break;
-      const gate = gates.get(endpoint.id);
+      const gate = endpoint.gate;
       if (
-        gate?.verified !== false ||
+        gate.verified ||
         gate.mismatch !== undefined ||
         breaker.isOpen(endpoint.id) ||
         !endpoint.supports(policy.identityMethod) ||
-        !budgets.has(endpoint.id, policy.identityMethod)
+        (!gate.pending && !budgets.has(endpoint.id, policy.identityMethod))
       ) {
         continue;
       }
       candidates.push(endpoint);
     }
-    await Promise.allSettled(candidates.map((endpoint) => checkChain(endpoint)));
+    const checks = candidates.map((endpoint) => checkChain(endpoint));
+    if (waitFor === "first") {
+      // checkChain fulfills with an Error on failure. Only a match may win, and the remaining
+      // shared checks stay alive for other callers. Warmup is best effort even if all checks fail.
+      await Promise.any(checks.map(async (check) => {
+        const error = await check;
+        if (error) throw error;
+      })).catch(() => undefined);
+    } else {
+      await Promise.allSettled(checks);
+    }
   };
 
   /** One head sample from the best verified, closed, funded endpoint for cache ticks. */
@@ -1421,7 +1612,7 @@ function buildPool(
     if (target?.supports(probe.method) !== true) return;
     const reason = await checkChain(target, undefined, true);
     if (reason || closed || breaker.isOpen(picked.id) || !spare(picked.id, probe.method)) return;
-    await start(picked, probe.method, probe.params, undefined, false, false).promise.then(
+    await start(picked, probe.method, probe.params, undefined, "probe").promise.then(
       () => undefined,
       () => undefined,
     );
@@ -1460,13 +1651,7 @@ function buildPool(
   };
 
   const newestHead = (method: string): { block: number; ageMs: number } | undefined => {
-    let best: { block: number; ageMs: number } | undefined;
-    if (headLag.enabled) {
-      for (const reading of board.heads(Number.POSITIVE_INFINITY)) {
-        if (!reading.trusted || !servable(reading.id, method)) continue;
-        if (!best || reading.head > best.block) best = { block: reading.head, ageMs: reading.ageMs };
-      }
-    }
+    let best = headLag.enabled ? board.newestHead((id) => servable(id, method)) : undefined;
     if (externalHead !== undefined) {
       const ageMs = Math.max(0, now() - externalHead.at);
       if (ageMs <= headLag.staleMs && (!best || externalHead.block > best.block)) {
@@ -1497,17 +1682,7 @@ function buildPool(
     }
   };
 
-  const heldHead = (method: string): number | undefined => {
-    const readings = new Map(board.heads(Number.POSITIVE_INFINITY).map((reading) => [reading.id, reading]));
-    let held: number | undefined;
-    for (const endpoint of built) {
-      if (!servable(endpoint.id, method)) continue;
-      const reading = readings.get(endpoint.id);
-      if (reading?.trusted !== true) return undefined;
-      if (held === undefined || reading.head < held) held = reading.head;
-    }
-    return held;
-  };
+  const heldHead = (method: string): number | undefined => board.heldHead((id) => servable(id, method));
 
   const executeMiss = async (
     method: string,
@@ -1519,7 +1694,7 @@ function buildPool(
     owner: { endpoint: string; upstream: unknown } | undefined,
     handle: string | undefined,
     cached: Exclude<ReturnType<ReadCache["lookup"]>, { hit: true }>,
-    batchOperation: Operation | undefined,
+    getBatchOperation: (() => Operation) | undefined,
   ): Promise<unknown> => {
     if (cached && cached.fetch) {
       const fetch = cached.fetch;
@@ -1530,18 +1705,20 @@ function buildPool(
           fetch.originalParams,
           fetch.pinRequired,
           signal,
-          batchOperation,
+          getBatchOperation,
           false,
           callPriority,
         );
         if (signal?.aborted) throw abortError(signal);
-        if (batchOperation?.signal.aborted) throw abortError(batchOperation.signal);
+        const batchOp = getBatchOperation?.();
+        if (batchOp?.signal.aborted) throw abortError(batchOp.signal);
         const completed = fetch.complete(read.result);
         if (completed !== undefined) return completed;
       } catch (error: unknown) {
         const wrapped = toError(error);
+        const batchOp = getBatchOperation?.();
         if (
-          !fetch.pinRequired || signal?.aborted || batchOperation?.signal.aborted || isAbortError(wrapped) ||
+          !fetch.pinRequired || signal?.aborted || batchOp?.signal.aborted || isAbortError(wrapped) ||
           wrapped instanceof OperationBudgetExceededError || wrapped instanceof TransportClosedError
         ) {
           throw wrapped;
@@ -1561,7 +1738,7 @@ function buildPool(
       if (
         (holders !== undefined && !holders.has(endpoint.id)) ||
         (owner && owner.endpoint !== endpoint.id) ||
-        !endpoint.supportsRequest(requestView)
+        (endpoint.supportsRequest !== undefined && !endpoint.supportsRequest(requestView))
       ) {
         (barred ??= new Set()).add(endpoint.id);
       } else if (!capable && supports(endpoint, method)) {
@@ -1569,7 +1746,8 @@ function buildPool(
       }
     }
     if (!capable) throw new EndpointCapabilityError(method);
-    const result = await sendShared(method, pinned.params, signal, idempotent, rebroadcast, barred ?? NO_BAR, batchOperation, false, callPriority);
+    const precomputedKey = cached && !cached.hit && pinned.params === params ? cached.coalesceKey : undefined;
+    const result = await sendShared(method, pinned.params, signal, idempotent, rebroadcast, barred ?? NO_BAR, getBatchOperation, false, callPriority, precomputedKey);
     if (handle && statefulRelease !== undefined && statefulRelease.has(method) && result === true) handles.delete(handle);
     if (!cached) {
       return method === policy.probeMethod && pin?.answersBlockNumber ? pin.observe(result) : result;
@@ -1581,7 +1759,7 @@ function buildPool(
   const executeReady = (
     request: RpcRequest,
     callPriority: RpcPriority,
-    batchOperation?: Operation,
+    getBatchOperation?: () => Operation,
   ): Promise<unknown> => {
     try {
       const method = request.method;
@@ -1607,7 +1785,7 @@ function buildPool(
             : undefined
         );
         if (local !== undefined) return Promise.resolve(pin?.answersBlockNumber ? pin.observe(local) : local);
-        const upstream = sendShared(method, params, signal, idempotent, rebroadcast, NO_BAR, batchOperation, false, callPriority);
+        const upstream = sendShared(method, params, signal, idempotent, rebroadcast, NO_BAR, getBatchOperation, false, callPriority);
         return pin?.answersBlockNumber ? upstream.then((value) => pin.observe(value)) : upstream;
       }
       const cached = cache?.lookup(method, params, idempotent, newestHead);
@@ -1616,13 +1794,13 @@ function buildPool(
         return Promise.resolve(cached.result);
       }
       if (cached && hasListeners) emit({ type: "cache", method, outcome: "miss", stale: null });
-      return executeMiss(method, params, signal, idempotent, rebroadcast, callPriority, owner, handle, cached, batchOperation);
+      return executeMiss(method, params, signal, idempotent, rebroadcast, callPriority, owner, handle, cached, getBatchOperation);
     } catch (error: unknown) {
       return Promise.reject(error);
     }
   };
 
-  const execute = (request: RpcRequest, batchOperation?: Operation): Promise<unknown> => {
+  const execute = (request: RpcRequest, getBatchOperation?: () => Operation): Promise<unknown> => {
     try {
       if (closed) throw new TransportClosedError();
       if (request.chainId !== undefined && !policy.chainIds.includes(request.chainId)) {
@@ -1634,8 +1812,8 @@ function buildPool(
       touch();
       cache?.touch();
       const warming = warm.touch();
-      if (warming) return warming.then(() => executeReady(request, callPriority, batchOperation));
-      return executeReady(request, callPriority, batchOperation);
+      if (warming) return warming.then(() => executeReady(request, callPriority, getBatchOperation));
+      return executeReady(request, callPriority, getBatchOperation);
     } catch (error: unknown) {
       return Promise.reject(error);
     }
@@ -1683,9 +1861,10 @@ function buildPool(
     },
     request: (request: RpcRequest): Promise<unknown> => execute(request),
     async requestBatch(requests: readonly RpcRequest[]): Promise<PromiseSettledResult<unknown>[]> {
-      const operation = new Operation(options.operationBudget, timeout);
-      try { return await Promise.allSettled(requests.map((request) => execute(request, operation))); }
-      finally { operation.close(); }
+      let operation: Operation | undefined;
+      const getOperation = (): Operation => (operation ??= new Operation(options.operationBudget, timeout));
+      try { return await Promise.allSettled(requests.map((request) => execute(request, getOperation))); }
+      finally { operation?.close(); }
     }
   };
   return pool;
@@ -1773,6 +1952,7 @@ function poolFingerprint(options: PoolOptions): string {
       weighting: endpoint.weighting ?? null,
       tier: endpoint.tier ?? "free",
       transport: endpoint.transport ?? inferEndpointTransport(endpoint.url),
+      batchProbe: endpoint.batchProbe === true,
       rps: endpoint.rps ?? null,
       burst: endpoint.burst ?? null,
       pinning: endpoint.pinning !== false,
@@ -1836,7 +2016,7 @@ function sortFingerprint(value: unknown): unknown {
   return value ?? null;
 }
 
-function buildEndpoints(options: PoolOptions): BuiltEndpoint[] {
+function buildEndpoints(options: PoolOptions, verifyIdentity: boolean): BuiltEndpoint[] {
   if (options.endpoints.length === 0) throw new Error("smart-rpc requires at least one endpoint.");
   const fallback = resolveDefaultBudget(options.budget);
   const ids = new Set<string>();
@@ -1873,8 +2053,9 @@ function buildEndpoints(options: PoolOptions): BuiltEndpoint[] {
       tier,
       transport,
       call: endpoint.call,
+      batchProbe: endpoint.batchProbe === true,
       supports: endpoint.supports ?? ((): boolean => true),
-      supportsRequest: endpoint.supportsRequest ?? ((): boolean => true),
+      supportsRequest: endpoint.supportsRequest,
       pinning: endpoint.pinning !== false,
       providerGroup: endpoint.providerGroup,
       providerBudget: options.budget === false ? undefined : resolveEndpointBudget(endpoint.providerBudget ?? {}, undefined, `smart-rpc endpoints[${index}].providerBudget`),
@@ -1882,6 +2063,13 @@ function buildEndpoints(options: PoolOptions): BuiltEndpoint[] {
       close: endpoint.close,
       retryAfter: endpoint.retryAfter ?? ((): number => 0),
       budget,
+      gate: {
+        verified: !verifyIdentity,
+        verifiedAt: 0,
+        mismatch: undefined,
+        pending: undefined,
+      },
+      learnedUnsupported: undefined,
     };
   });
 }
@@ -2015,21 +2203,6 @@ function untilAborted<T>(promise: Promise<T>, signal: AbortSignal | undefined): 
 
 /** The abort reason a finished call's signal carries: an `AbortError`, built once rather than once per call. */
 const CALL_SETTLED: Error = Object.freeze(Object.assign(new Error("The RPC call already settled."), { name: "AbortError" }));
-
-function linkAbort(controller: AbortController, signal: AbortSignal | undefined): () => void {
-  if (!signal) return () => undefined;
-  if (signal.aborted) {
-    controller.abort(signal.reason);
-    return () => undefined;
-  }
-  const onAbort = (): void => {
-    controller.abort(signal.reason);
-  };
-  signal.addEventListener("abort", onAbort, { once: true });
-  return () => {
-    signal.removeEventListener("abort", onAbort);
-  };
-}
 
 function unrefTimer(timer: ReturnType<typeof setTimeout> | ReturnType<typeof setInterval>): void {
   if (typeof timer === "object" && timer !== null && "unref" in timer && typeof timer.unref === "function") {

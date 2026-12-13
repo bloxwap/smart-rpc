@@ -1,5 +1,5 @@
 import type { RpcPool } from "@smart-rpc/core";
-import { ethereum, type EthereumEndpoint, type EthereumOptions } from "@smart-rpc/ethereum";
+import { evmTransport, type EthereumEndpoint, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
 import { MANTLE_MAINNET_REGISTRY, MANTLE_MAINNET_WS_URL, MANTLE_RPC_URL } from "./registry.js";
 
@@ -15,7 +15,7 @@ export interface MantleOptions extends Omit<EthereumOptions, "chainId" | "chainI
 
 /** Mantle mainnet; all routing, retry, budget and breaker policy remains in the shared core. */
 export function mantle(options: MantleOptions = {}): RpcPool {
-  return ethereum({
+  return evmTransport({
     ...options,
     chainId: MANTLE_CHAIN_ID,
     chainIds: [MANTLE_MAINNET_CAIP],

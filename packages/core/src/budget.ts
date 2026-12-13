@@ -259,7 +259,7 @@ export class Budgets {
   readonly #providers = new Map<string, Bucket>();
   readonly #groups = new Map<string, string>();
   readonly #limits = new Map<string, Limit>();
-  readonly #sent = new Map<string, number[]>();
+  readonly #sent = new Map<string, { samples: Float64Array; next: number; count: number }>();
   readonly #now: () => number;
 
   constructor(now: () => number) { this.#now = now; }
@@ -309,6 +309,7 @@ export class Budgets {
    * whose cost fills the bucket is never treated as spare.
    */
   has(id: string, cost: BudgetCost = 1, reserve = 0): boolean {
+    if (this.#limits.size === 0 && this.#buckets.size === 0 && this.#providers.size === 0) return true;
     if (this.heldMs(id) > 0) return false;
     // Runs for every candidate of every pick: the two buckets are read in place, without building arrays.
     const own = this.#own(id);
@@ -446,10 +447,14 @@ export class Budgets {
   }
 
   #record(id: string): void {
-    const times = this.#sent.get(id) ?? [];
-    times.push(this.#now());
-    if (times.length > RATE_SAMPLES) times.shift();
-    this.#sent.set(id, times);
+    let ring = this.#sent.get(id);
+    if (!ring) {
+      ring = { samples: new Float64Array(RATE_SAMPLES), next: 0, count: 0 };
+      this.#sent.set(id, ring);
+    }
+    ring.samples[ring.next] = this.#now();
+    ring.next = (ring.next + 1) & (RATE_SAMPLES - 1);
+    if (ring.count < RATE_SAMPLES) ring.count += 1;
   }
 
   /**
@@ -457,10 +462,20 @@ export class Budgets {
    * least a second, so a race and its failover landing together do not read as a high rate.
    */
   #rate(id: string, now: number): number | undefined {
-    const recent = (this.#sent.get(id) ?? []).filter((at) => now - at <= RATE_WINDOW_MS);
-    const first = recent[0];
-    if (recent.length < 2 || first === undefined) return undefined;
-    return recent.length / Math.max(1, (now - first) / 1_000);
+    const ring = this.#sent.get(id);
+    if (!ring || ring.count < 2) return undefined;
+    const start = (ring.next - ring.count + RATE_SAMPLES) & (RATE_SAMPLES - 1);
+    let recentCount = 0;
+    let first = 0;
+    for (let i = 0; i < ring.count; i += 1) {
+      const at = ring.samples[(start + i) & (RATE_SAMPLES - 1)]!;
+      if (now - at <= RATE_WINDOW_MS) {
+        if (recentCount === 0) first = at;
+        recentCount += 1;
+      }
+    }
+    if (recentCount < 2) return undefined;
+    return recentCount / Math.max(1, (now - first) / 1_000);
   }
 
   #make(config: BudgetConfig, learned: boolean): Bucket {

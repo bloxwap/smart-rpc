@@ -1,5 +1,5 @@
 import type { RpcPool } from "@smart-rpc/core";
-import { ethereum, type EthereumOptions } from "@smart-rpc/ethereum";
+import { evmTransport, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
 import { INK_MAINNET_REGISTRY } from "./registry.js";
 
@@ -22,7 +22,7 @@ export function ink(options: InkOptions = {}): RpcPool {
       throw new Error("Ink Subblocks URLs are preconfirmation streams, not JSON-RPC endpoints.");
     }
   }
-  return ethereum({
+  return evmTransport({
     ...options,
     chainId: INK_CHAIN_ID,
     chainIds: [INK_MAINNET_CAIP],

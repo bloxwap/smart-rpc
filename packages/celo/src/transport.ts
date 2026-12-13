@@ -1,5 +1,5 @@
 import type { RpcPool } from "@smart-rpc/core";
-import { ethereum, type EthereumOptions } from "@smart-rpc/ethereum";
+import { evmTransport, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
 import { CELO_MAINNET_REGISTRY, CELO_SEPOLIA_REGISTRY } from "./registry.js";
 
@@ -29,7 +29,7 @@ export function celo(options: CeloOptions = {}): RpcPool {
   if (chainId !== CELO_CHAIN_ID && chainId !== CELO_SEPOLIA_CHAIN_ID) {
     throw new Error("celo() supports mainnet 42220 and Celo Sepolia 11142220; Alfajores is retired.");
   }
-  return ethereum({
+  return evmTransport({
     ...options,
     chainId,
     chainIds: [`eip155:${chainId}`],

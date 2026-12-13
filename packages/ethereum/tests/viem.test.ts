@@ -14,6 +14,9 @@ vi.mock("viem", async () => {
   };
 });
 
+import { keccak256 as viemKeccak256 } from "viem";
+
+import { isStrictHex, keccak256Hex } from "../src/keccak.js";
 import { ethereum } from "../src/transport.js";
 import { connectViem } from "../src/viem.js";
 
@@ -31,26 +34,76 @@ describe("ethereum child transports", () => {
     webSocket.mockImplementation(() => child());
   });
 
-  test("uses viem http() for http urls and webSocket() for ws urls", () => {
+  test("uses native HTTP for http urls without calling viem http(), and lazily loads viem webSocket() for ws urls", async () => {
+    const fetchFn = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as { id: number };
+      return Response.json({ jsonrpc: "2.0", id: body.id, result: "0x1" });
+    });
     const client = ethereum({
       endpoints: ["https://eth.example/rpc", "wss://eth.example/ws"],
+      fetchFn,
+      verifyIdentity: false,
       headLag: { probeInterval: false },
+      race: false,
+      cache: false,
+      routing: "best",
     });
-    expect(http).toHaveBeenCalledWith("https://eth.example/rpc", expect.objectContaining({ retryCount: 0 }));
-    expect(webSocket).toHaveBeenCalledWith("wss://eth.example/ws", expect.objectContaining({ retryCount: 0 }));
-    client.close();
+    try {
+      await expect(client.request({ method: "eth_blockNumber" })).resolves.toBe("0x1");
+      expect(http).not.toHaveBeenCalled();
+      expect(fetchFn).toHaveBeenCalledTimes(1);
+      // WebSocket endpoint was not contacted yet, so viem webSocket() is not even instantiated.
+      expect(webSocket).not.toHaveBeenCalled();
+
+      const wsConn = connectViem("wss://eth.example/ws", { timeout: 500 });
+      await expect(wsConn.call({ method: "eth_blockNumber" })).resolves.toBe("0x1");
+      expect(webSocket).toHaveBeenCalledWith("wss://eth.example/ws", expect.objectContaining({ retryCount: 0 }));
+      wsConn.close();
+    } finally {
+      client.close();
+    }
   });
 
-  test("caps batches and forwards headers without enabling a disabled provider", () => {
-    const client = ethereum({
-      endpoints: [
-        { url: "https://batched.example", headers: { authorization: "Bearer test" }, capabilities: { batch: true, maxBatchSize: 10 } },
-        { url: "https://unbatched.example", capabilities: { batch: false } },
-      ], batch: { batchSize: 100, wait: 5 }, headLag: false,
+  test("caps batches and forwards headers without enabling a disabled provider", async () => {
+    const seen = new Map<string, { sizes: number[]; auth: string | null }>();
+    const fetchFn = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+      const host = new URL(String(input)).host;
+      const body = JSON.parse(String(init?.body)) as { id: number } | { id: number }[];
+      const auth = new Headers(init?.headers).get("authorization");
+      const entry = seen.get(host) ?? { sizes: [], auth };
+      entry.sizes.push(Array.isArray(body) ? body.length : 0);
+      seen.set(host, entry);
+      return Response.json(
+        Array.isArray(body)
+          ? body.map((item) => ({ jsonrpc: "2.0", id: item.id, result: "0x1" }))
+          : { jsonrpc: "2.0", id: body.id, result: "0x1" },
+      );
+    };
+    const batched = connectViem("https://batched.example", {
+      timeout: 500,
+      batch: { batchSize: 2, wait: 5 },
+      headers: { authorization: "Bearer test" },
+      fetchFn,
     });
-    expect(http).toHaveBeenCalledWith("https://batched.example", expect.objectContaining({ batch: { batchSize: 10, wait: 5 }, fetchOptions: { headers: { authorization: "Bearer test" } } }));
-    expect(http).toHaveBeenCalledWith("https://unbatched.example", expect.objectContaining({ batch: false }));
-    client.close();
+    const unbatched = connectViem("https://unbatched.example", {
+      timeout: 500,
+      batch: false,
+      fetchFn,
+    });
+    try {
+      await Promise.all([
+        batched.call({ method: "eth_blockNumber" }),
+        batched.call({ method: "eth_gasPrice" }),
+        batched.call({ method: "eth_chainId" }),
+        unbatched.call({ method: "eth_blockNumber" }),
+        unbatched.call({ method: "eth_gasPrice" }),
+      ]);
+      expect(seen.get("batched.example")).toEqual({ sizes: [2, 1], auth: "Bearer test" });
+      expect(seen.get("unbatched.example")).toEqual({ sizes: [0, 0], auth: null });
+    } finally {
+      batched.close();
+      unbatched.close();
+    }
   });
 
   test("dedicated subscriptions stay on the verified viem connection and release on close", async () => {
@@ -108,5 +161,27 @@ describe("ethereum child transports", () => {
     expect(request).toHaveBeenCalledTimes(2);
     expect(onData).not.toHaveBeenCalled();
     connection.close();
+  });
+
+  test("pure-TS keccak256Hex and isStrictHex match viem across block boundaries", () => {
+    const vectors: `0x${string}`[] = [
+      "0x",
+      "0x0",
+      "0x1",
+      "0x01",
+      "0xABCDEF",
+      "0x02f86c0180843b9aca00",
+      `0x${"ab".repeat(135)}`,
+      `0x${"cd".repeat(136)}`,
+      `0x${"ef".repeat(137)}`,
+      `0x${"12".repeat(300)}`,
+    ];
+    for (const hex of vectors) {
+      expect(isStrictHex(hex)).toBe(true);
+      expect(keccak256Hex(hex)).toBe(viemKeccak256(hex));
+    }
+    for (const bad of ["", "0", "1x00", "0xzz", "0x12 34", "abcd"]) {
+      expect(isStrictHex(bad)).toBe(false);
+    }
   });
 });

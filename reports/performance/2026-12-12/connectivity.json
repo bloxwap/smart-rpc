@@ -1,0 +1,144 @@
+{
+  "date": "2026-12-12",
+  "runtime": {
+    "node": "v24.22.1",
+    "platform": "darwin",
+    "arch": "arm64"
+  },
+  "baselineGitHead": "fb1b265de5304685c84f832833c7ae20efb1e4da",
+  "method": [
+    "Baseline was built from the existing working tree including its uncommitted edits. The comparison build added late race entry, first-match warmup and paired EVM probes.",
+    "Six alternating pairs per chain, fresh Node process per sample, single client location, public URLs, no credentials or writes. Each sample was followed by a 2.3 second pause.",
+    "Elapsed time includes construction, identity checks and the operation. Module loading and process startup are excluded. Per-attempt timeout was 3500 ms. The read cache and periodic probes were disabled.",
+    "Each pair lists the baseline sample first in the data below. Execution order alternated, starting with the baseline in odd-numbered pairs. The median averages the middle two elapsed times.",
+    "POST and RPC item counts include requests initiated through completion of the measured operation. Other local work overlapped some samples. Network variability and the small sample size limit generalization."
+  ],
+  "scenarios": [
+    {
+      "network": "ethereum",
+      "operation": "probe() on the first two Ethereum mainnet registry entries with batch set to auto. Both providers must report a head. Previously identity and head required separate HTTP batches.",
+      "endpoints": [
+        "https://eth.drpc.org",
+        "https://mainnet.rpc.sentio.xyz"
+      ],
+      "successfulSamples": 12,
+      "medianMs": {
+        "baseline": 325.4,
+        "comparison": 251.75
+      },
+      "reductionPercent": 22.6,
+      "pairs": [
+        {
+          "baseline": {"elapsedMs":253.7,"httpPosts":4,"rpcItems":4,"heads":2},
+          "comparison": {"elapsedMs":234,"httpPosts":2,"rpcItems":4,"heads":2}
+        },
+        {
+          "baseline": {"elapsedMs":560.1,"httpPosts":4,"rpcItems":4,"heads":2},
+          "comparison": {"elapsedMs":176.8,"httpPosts":2,"rpcItems":4,"heads":2}
+        },
+        {
+          "baseline": {"elapsedMs":325.6,"httpPosts":4,"rpcItems":4,"heads":2},
+          "comparison": {"elapsedMs":430.1,"httpPosts":2,"rpcItems":4,"heads":2}
+        },
+        {
+          "baseline": {"elapsedMs":325.2,"httpPosts":4,"rpcItems":4,"heads":2},
+          "comparison": {"elapsedMs":236.7,"httpPosts":2,"rpcItems":4,"heads":2}
+        },
+        {
+          "baseline": {"elapsedMs":299.7,"httpPosts":4,"rpcItems":4,"heads":2},
+          "comparison": {"elapsedMs":266.8,"httpPosts":2,"rpcItems":4,"heads":2}
+        },
+        {
+          "baseline": {"elapsedMs":1316,"httpPosts":4,"rpcItems":4,"heads":2},
+          "comparison": {"elapsedMs":272.4,"httpPosts":2,"rpcItems":4,"heads":2}
+        }
+      ]
+    },
+    {
+      "network": "base",
+      "operation": "warmup({maxEndpoints: 3}) on the first three Base mainnet registry entries followed by eth_getBalance for the zero address at latest. The comparison waits for the first match. readyMs measures the warmup alone.",
+      "endpoints": [
+        "https://base.rpc.sentio.xyz",
+        "https://base.drpc.org",
+        "https://base.gateway.tenderly.co"
+      ],
+      "successfulSamples": 12,
+      "medianMs": {
+        "baseline": 447.4,
+        "comparison": 328.6
+      },
+      "reductionPercent": 26.6,
+      "pairs": [
+        {
+          "baseline": {"elapsedMs":691.5,"readyMs":588.2,"httpPosts":5,"rpcItems":5},
+          "comparison": {"elapsedMs":508.8,"readyMs":373,"httpPosts":5,"rpcItems":5}
+        },
+        {
+          "baseline": {"elapsedMs":388.9,"readyMs":230.9,"httpPosts":5,"rpcItems":5},
+          "comparison": {"elapsedMs":287.6,"readyMs":230.7,"httpPosts":5,"rpcItems":5}
+        },
+        {
+          "baseline": {"elapsedMs":481.8,"readyMs":373.5,"httpPosts":5,"rpcItems":5},
+          "comparison": {"elapsedMs":410.9,"readyMs":289.9,"httpPosts":5,"rpcItems":5}
+        },
+        {
+          "baseline": {"elapsedMs":1235.7,"readyMs":1141.3,"httpPosts":5,"rpcItems":5},
+          "comparison": {"elapsedMs":331.7,"readyMs":229.9,"httpPosts":5,"rpcItems":5}
+        },
+        {
+          "baseline": {"elapsedMs":358.5,"readyMs":244.9,"httpPosts":5,"rpcItems":5},
+          "comparison": {"elapsedMs":325.5,"readyMs":209.5,"httpPosts":5,"rpcItems":5}
+        },
+        {
+          "baseline": {"elapsedMs":413,"readyMs":323.8,"httpPosts":5,"rpcItems":5},
+          "comparison": {"elapsedMs":314.5,"readyMs":225.2,"httpPosts":5,"rpcItems":5}
+        }
+      ]
+    },
+    {
+      "network": "hyperevm",
+      "operation": "Default HyperEVM mainnet pool (chainId 999), first eth_getBalance for the zero address at latest. A late rival may join the read in the comparison build.",
+      "endpoints": [
+        "https://hyperevm.rpc.sentio.xyz",
+        "https://hyperliquid.drpc.org",
+        "https://hyperliquid-rpc.publicnode.com",
+        "https://rpc.hyperliquid.xyz/evm",
+        "https://rpc.purroofgroup.com",
+        "https://hyperliquid.api.pocket.network",
+        "https://rpc.hypurrscan.io"
+      ],
+      "successfulSamples": 12,
+      "medianMs": {
+        "baseline": 359.2,
+        "comparison": 306.4
+      },
+      "reductionPercent": 14.7,
+      "pairs": [
+        {
+          "baseline": {"elapsedMs":568.6,"httpPosts":3,"rpcItems":3},
+          "comparison": {"elapsedMs":313.4,"httpPosts":4,"rpcItems":4}
+        },
+        {
+          "baseline": {"elapsedMs":295.7,"httpPosts":3,"rpcItems":3},
+          "comparison": {"elapsedMs":550.9,"httpPosts":4,"rpcItems":4}
+        },
+        {
+          "baseline": {"elapsedMs":292.7,"httpPosts":3,"rpcItems":3},
+          "comparison": {"elapsedMs":279.3,"httpPosts":4,"rpcItems":4}
+        },
+        {
+          "baseline": {"elapsedMs":320.5,"httpPosts":3,"rpcItems":3},
+          "comparison": {"elapsedMs":303.7,"httpPosts":4,"rpcItems":4}
+        },
+        {
+          "baseline": {"elapsedMs":821.2,"httpPosts":3,"rpcItems":3},
+          "comparison": {"elapsedMs":309.1,"httpPosts":4,"rpcItems":4}
+        },
+        {
+          "baseline": {"elapsedMs":397.9,"httpPosts":3,"rpcItems":3},
+          "comparison": {"elapsedMs":250.7,"httpPosts":4,"rpcItems":4}
+        }
+      ]
+    }
+  ]
+}

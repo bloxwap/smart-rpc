@@ -20,9 +20,10 @@ export function baseOptions(): BaseLayoutProps {
       url: "/",
     },
     links: [
-      { text: "Docs", url: "/docs", active: "nested-url" },
-      { text: "Transports", url: "/docs/transports", active: "nested-url" },
-      { text: "Benchmarks", url: "/docs/benchmarks", active: "nested-url" },
+      { text: "Docs", url: "/docs/", active: "nested-url" },
+      { text: "Transports", url: "/docs/transports/", active: "nested-url" },
+      { text: "Benchmarks", url: "/docs/benchmarks/", active: "nested-url" },
+      { text: "Bloxwap", url: "https://bloxwap.github.io/" },
     ],
     themeSwitch: { enabled: false },
     githubUrl: repository,

@@ -1,5 +1,5 @@
 import type { HeadLagOptions, RpcPool } from "@smart-rpc/core";
-import { ethereum, type EthereumEndpoint, type EthereumOptions } from "@smart-rpc/ethereum";
+import { evmTransport, type EthereumEndpoint, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
 import { FLARE_MAINNET_REGISTRY } from "./registry.js";
 
@@ -20,7 +20,7 @@ export interface FlareOptions extends Omit<EthereumOptions, "chainId" | "chainId
 /** Flare execution JSON-RPC. FTSO/FDC/DA services are separate APIs. */
 export function flare(options: FlareOptions = {}): RpcPool {
   const endpoints = (options.endpoints ?? FLARE_MAINNET_REGISTRY).map(checkEndpoint);
-  return ethereum({
+  return evmTransport({
     ...options,
     chainId: FLARE_CHAIN_ID,
     chainIds: [FLARE_MAINNET_CAIP],

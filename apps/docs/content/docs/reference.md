@@ -1,8 +1,7 @@
 ---
 title: Library reference
+description: Complete API reference for the CAIP-2 router, adaptive scoring, caching, retries, budgets, and transport defaults.
 ---
-
-# smart-rpc
 
 One JSON-RPC client that routes by [CAIP-2](https://github.com/ChainAgnostic/CAIPs/blob/main/CAIPs/caip-2.md) chain id.
 
@@ -66,24 +65,24 @@ The package also includes these EVM transports. Each factory uses the shared Eth
 
 | Transport and provider notes | Subpath / factory | CAIP-2 id |
 | --- | --- | --- |
-| [BNB Smart Chain](./transports/bsc.md) | `bsc` | `eip155:56` |
-| [Polygon PoS](./transports/polygon.md) | `polygon` | `eip155:137` |
-| [Base](./transports/base.md) | `base` | `eip155:8453` |
-| [Arbitrum One](./transports/arbitrum.md) | `arbitrum` | `eip155:42161` |
-| [Monad](./transports/monad.md) | `monad` | `eip155:143` |
-| [X Layer](./transports/xlayer.md) | `xlayer` | `eip155:196` |
-| [Robinhood Chain](./transports/robinhood.md) | `robinhood` | `eip155:4663` |
-| [Plasma](./transports/plasma.md) | `plasma` | `eip155:9745` |
-| [Ink](./transports/ink.md) | `ink` | `eip155:57073` |
-| [OP Mainnet](./transports/optimism.md) | `optimism` | `eip155:10` |
-| [opBNB](./transports/opbnb.md) | `opbnb` | `eip155:204` |
-| [Arc](./transports/arc.md) | `arc` | `eip155:5042` |
-| [Etherlink](./transports/etherlink.md) | `etherlink` | `eip155:42793` |
-| [Avalanche C-Chain](./transports/avalanche.md) | `avalanche` | `eip155:43114` |
-| [Celo](./transports/celo.md) | `celo` | `eip155:42220` |
-| [Gnosis](./transports/gnosis.md) | `gnosis` | `eip155:100` |
-| [Mantle](./transports/mantle.md) | `mantle` | `eip155:5000` |
-| [Flare](./transports/flare.md) | `flare` | `eip155:14` |
+| [BNB Smart Chain](/docs/transports/bsc/) | `bsc` | `eip155:56` |
+| [Polygon PoS](/docs/transports/polygon/) | `polygon` | `eip155:137` |
+| [Base](/docs/transports/base/) | `base` | `eip155:8453` |
+| [Arbitrum One](/docs/transports/arbitrum/) | `arbitrum` | `eip155:42161` |
+| [Monad](/docs/transports/monad/) | `monad` | `eip155:143` |
+| [X Layer](/docs/transports/xlayer/) | `xlayer` | `eip155:196` |
+| [Robinhood Chain](/docs/transports/robinhood/) | `robinhood` | `eip155:4663` |
+| [Plasma](/docs/transports/plasma/) | `plasma` | `eip155:9745` |
+| [Ink](/docs/transports/ink/) | `ink` | `eip155:57073` |
+| [OP Mainnet](/docs/transports/optimism/) | `optimism` | `eip155:10` |
+| [opBNB](/docs/transports/opbnb/) | `opbnb` | `eip155:204` |
+| [Arc](/docs/transports/arc/) | `arc` | `eip155:5042` |
+| [Etherlink](/docs/transports/etherlink/) | `etherlink` | `eip155:42793` |
+| [Avalanche C-Chain](/docs/transports/avalanche/) | `avalanche` | `eip155:43114` |
+| [Celo](/docs/transports/celo/) | `celo` | `eip155:42220` |
+| [Gnosis](/docs/transports/gnosis/) | `gnosis` | `eip155:100` |
+| [Mantle](/docs/transports/mantle/) | `mantle` | `eip155:5000` |
+| [Flare](/docs/transports/flare/) | `flare` | `eip155:14` |
 
 The existing `ethereum`, `hyperevm`, and `solana` subpaths remain available. Public endpoint records expose verified restrictions; undocumented numeric quotas and optional capabilities are not assumed. See each transport's notes before enabling archive, debug/trace, finality tags, HTTP batches, or subscriptions.
 
@@ -91,7 +90,7 @@ Ethereum mainnet, HyperEVM mainnet/testnet, and Solana mainnet/devnet/testnet ha
 
 Each registry entry records its provider, source URLs, review date, and local request budget. These budgets are conservative client settings, not purchased capacity or provider guarantees. They cover calls, retries, identity checks, and probes in that pool; other clients and processes sharing your IP can also consume the provider's quota. Services that require a free account or API key are documented separately and can be configured explicitly.
 
-See [Public RPCs](./public-rpcs) for coverage, provider sources, restrictions, and live verification instructions. Registries are exported from their transport subpaths:
+See [Public RPCs](/docs/public-rpcs/) for coverage, provider sources, restrictions, and live verification instructions. Registries are exported from their transport subpaths:
 
 ```ts
 import { ETHEREUM_MAINNET_REGISTRY } from "@bloxwap/smart-rpc/ethereum";
@@ -165,7 +164,7 @@ The shared scoring, breaker and retry constants follow `@bloxwap/smart-hyperevm`
 
 ### Head lag
 
-When a chain declares `blockTimeMs`, `maxLag` defaults to `round(1000 / blockTimeMs)`, at least 1: about one second of blocks. `maxUnitsPerSecond` defaults to 1.25 times the block rate. Without `blockTimeMs`, both defaults stay at 2. An explicit `headLag.maxLag` always wins. Every chain factory passes a measured block time, including Ethereum (12s, chain 1 only), Polygon (1.5s) and Gnosis (5s slots). Solana uses `slotTimeMs`, default 220 (`maxLag` 5). [Public RPCs](./public-rpcs#head-freshness) lists each chain's value.
+When a chain declares `blockTimeMs`, `maxLag` defaults to `round(1000 / blockTimeMs)`, at least 1: about one second of blocks. `maxUnitsPerSecond` defaults to 1.25 times the block rate. Without `blockTimeMs`, both defaults stay at 2. An explicit `headLag.maxLag` always wins. Every chain factory passes a measured block time, including Ethereum (12s, chain 1 only), Polygon (1.5s) and Gnosis (5s slots). Solana uses `slotTimeMs`, default 220 (`maxLag` 5). [Public RPCs](/docs/public-rpcs/#head-freshness) lists each chain's value.
 
 An endpoint lagging past `maxLag` does not lead, race or hedge a head-sensitive read while a verified, closed, funded and fresh endpoint exists. On EVM chains, head-sensitive reads are those with a `latest` or `pending` tag (given or implied), log filters that end at the head, and head methods such as `eth_blockNumber` and `eth_gasPrice`. On Solana, every read is head-sensitive except fixed-slot, signature and cluster-constant reads and reads with `finalized` commitment. A lagging endpoint still leads block-number, block-hash, `safe`/`finalized` and transaction reads, and remains a failover once the first attempt fails. Pinned reads already exclude endpoints that lack the pinned block, so this rule does not apply to them. A policy can override the rule with `isHeadSensitive`.
 

@@ -11,13 +11,14 @@
 import { createCorePool } from "@smart-rpc/core/pool";
 import type { RpcProviders } from "@smart-rpc/core/providers";
 import { parseQuantity } from "@smart-rpc/core/quantity";
-import { compileTronRequestScope, type RequestScope } from "@smart-rpc/core/scope";
+import type { RequestScope } from "@smart-rpc/core/scope-common";
+import { compileTronRequestScope } from "@smart-rpc/core/scope-tron";
 import type { PoolOptions, RpcPool } from "@smart-rpc/core/types";
 
 import { tronCaller, type FetchLike } from "./client.js";
 import {
+  compileSafeTronMethod,
   isHeadSensitiveTronMethod,
-  isSafeTronMethod,
   isTronAlreadyKnown,
   isTronHttpMethod,
   isTronRateLimit,
@@ -96,6 +97,7 @@ export function tron(options: TronOptions = {}): RpcPool {
 
   const identityMethod = options.verifyIdentity !== false ? "eth_chainId" : undefined;
   const poolScope = compileTronRequestScope(scope, identityMethod);
+  const isSafeMethod = compileSafeTronMethod(nonSafeMethods, safeMethods);
   const resolvedBlockTimeMs = blockTimeMs ?? TRON_BLOCK_TIME_MS;
 
   return createCorePool({
@@ -151,7 +153,7 @@ export function tron(options: TronOptions = {}): RpcPool {
       identityParams: [],
       expectedIdentity: expectedChainId,
       parseIdentity: parseQuantity,
-      isSafeMethod: (method: string): boolean => isSafeTronMethod(method, nonSafeMethods ?? [], safeMethods ?? []),
+      isSafeMethod,
       isRebroadcastMethod: isTronRebroadcast,
       isAlreadyKnown: isTronAlreadyKnown,
       rebroadcastResult: tronRebroadcastResult,

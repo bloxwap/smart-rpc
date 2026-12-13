@@ -35,7 +35,7 @@ Sends, errors, filters, subscriptions, latest nonces, gas estimates, and pending
 
 ## Routing and retries
 
-Defaults include two extra attempts, a ten-second attempt timeout, power-of-two endpoint selection, safe-read racing, and a three-failure circuit breaker. Cooldown starts at five seconds and doubles to sixty seconds. Backoff starts between 100 and 200 milliseconds, doubles, and is capped at two seconds. Rate limits do not count toward the breaker: a rate-limited endpoint cools down for its `Retry-After` (or from one second, doubling) and its request rate is halved, then recovers. Head-lag tolerance is about one second of blocks on chains that declare `blockTimeMs`. See [Defaults](./reference#defaults).
+Defaults include two extra attempts, a ten-second attempt timeout, power-of-two endpoint selection, safe-read racing, and a three-failure circuit breaker. Cooldown starts at five seconds and doubles to sixty seconds. Backoff starts between 100 and 200 milliseconds, doubles, and is capped at two seconds. Rate limits do not count toward the breaker: a rate-limited endpoint cools down for its `Retry-After` (or from one second, doubling) and its request rate is halved, then recovers. Head-lag tolerance is about one second of blocks on chains that declare `blockTimeMs`. See [Defaults](/docs/reference/#defaults).
 
 ```ts
 const transport = hyperevm({
@@ -60,7 +60,23 @@ With coalescing enabled, identical eligible reads in one pool’s `requestBatch(
 
 ## Connections and startup
 
-Each endpoint's first call waits for its identity check, so a new pool pays one extra round trip per endpoint. Call `pool.warmup({ maxEndpoints })` to pre-verify chain identity in parallel across up to `maxEndpoints` unverified endpoints before the first user call (or `pool.probe()` to verify and sample heads across every endpoint).
+Keep one pool alive across requests. If the app knows the chain before it knows the query, start identity checks while the user chooses an account or while the app loads other data.
+
+```ts
+import { base } from "@bloxwap/smart-rpc/base";
+
+const pool = base();
+const ready = pool.warmup({ maxEndpoints: 2, waitFor: "first" });
+// Do other startup work here.
+await ready;
+const head = await pool.request({ method: "eth_blockNumber" });
+```
+
+`waitFor: "first"` returns as soon as one identity matches. Slower checks keep running and can serve later requests. If a verified endpoint already has budget and its circuit is closed, the call returns immediately. The default `"all"` waits for every selected check. Both modes are best effort and resolve even if all selected checks fail. The next request still enforces identity, capability and budget rules. On dual-network HyperEVM, warmup applies separately to both networks.
+
+If you already have the query, call `request()` directly. A safe read can start on the first verified endpoint. A second endpoint that verifies while the read is pending can fill an open race slot. This can cost an extra read on cold starts. The race width, operation limit and spare-token checks still apply. Use `race: false` to disable racing, or `mode: "metered"` for delayed hedging.
+
+If startup needs the current head from each provider, call `pool.probe()` on a fresh EVM pool configured with `batch: "auto"`. An HTTP endpoint that supports at least two batch items can receive `eth_chainId` and the fixed public head probe together. Each item consumes its own budget. The pool discards the head if verification fails. Caller parameters and writes still wait for a verified endpoint. A probe checks all eligible endpoints, so skip it if you only need one answer.
 
 Node's built-in `fetch` closes an idle connection after 4 seconds. A request after a longer pause pays a new TCP and TLS handshake, which measured 40–80ms per request against public endpoints on 2026-11-27. The 4-second head probe keeps connections open only while the pool is busy and probes are enabled. For a Node server, pass a `fetchFn` with a longer keep-alive:
 

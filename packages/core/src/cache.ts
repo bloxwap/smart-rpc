@@ -207,6 +207,8 @@ export interface CacheMiss {
   hit: false;
   fill: (result: unknown, block: number | undefined) => void;
   fetch?: CacheLogFetch | undefined;
+  /** Precomputed `coalesceKey(method, params)` when the generic `classify` path already serialized it. */
+  coalesceKey?: string | undefined;
 }
 
 interface Stored {
@@ -396,6 +398,7 @@ export class ReadCache {
           this.#fill(plan, result, block, fillContext);
         }
       },
+      ...(this.#policy.plan === undefined ? { coalesceKey: plan.key } : {}),
     };
     if (plan.kind === "logs" && log && !log.hit) miss.fetch = this.#logFetch(plan, log.fetch, now);
     return miss;
@@ -873,14 +876,16 @@ export class ReadCache {
       this.#bytes -= previous.bytes;
       this.#entries.delete(key);
     }
-    this.#entries.set(key, { ...entry, wallAt: Date.now() });
+    this.#entries.set(key, { ...entry, wallAt: entry.kind === "timed" ? Date.now() : 0 });
     this.#newestKey = key;
     this.#bytes += entry.bytes;
-    for (const [oldest, old] of this.#entries) {
-      if (this.#entries.size <= this.#config.maxEntries && this.#bytes <= this.#config.maxBytes) break;
-      this.#entries.delete(oldest);
-      this.#newestKey = undefined;
-      this.#bytes -= old.bytes;
+    if (this.#entries.size > this.#config.maxEntries || this.#bytes > this.#config.maxBytes) {
+      for (const [oldest, old] of this.#entries) {
+        if (this.#entries.size <= this.#config.maxEntries && this.#bytes <= this.#config.maxBytes) break;
+        this.#entries.delete(oldest);
+        this.#newestKey = undefined;
+        this.#bytes -= old.bytes;
+      }
     }
     this.#logIndex?.trim(
       Math.max(0, this.#config.maxEntries - this.#entries.size),
@@ -919,42 +924,47 @@ function copy(value: unknown): unknown {
   return out;
 }
 
-function copyWithSize(value: unknown): { result: unknown; bytes: number } {
-  let bytes = 0;
-  const walk = (item: unknown): unknown => {
-    if (typeof item === "string") {
-      bytes += 16 + item.length * 2;
-      return item;
-    }
-    if (Array.isArray(item)) {
-      bytes += 16;
-      return item.map(walk);
-    }
-    if (isRecord(item)) {
-      bytes += 32;
-      const out: Record<string, unknown> = {};
-      for (const key of Object.keys(item)) {
-        bytes += key.length * 2;
-        out[key] = walk(item[key]);
-      }
-      return out;
-    }
-    bytes += 8;
+function walkCopyWithSize(item: unknown, state: { bytes: number }): unknown {
+  if (typeof item === "string") {
+    state.bytes += 16 + item.length * 2;
     return item;
-  };
-  return { result: walk(value), bytes };
+  }
+  if (Array.isArray(item)) {
+    state.bytes += 16;
+    const len = item.length;
+    const out = new Array<unknown>(len);
+    for (let i = 0; i < len; i += 1) out[i] = walkCopyWithSize(item[i], state);
+    return out;
+  }
+  if (isRecord(item)) {
+    state.bytes += 32;
+    const out: Record<string, unknown> = {};
+    for (const key in item) {
+      state.bytes += key.length * 2;
+      out[key] = walkCopyWithSize(item[key], state);
+    }
+    return out;
+  }
+  state.bytes += 8;
+  return item;
+}
+
+function copyWithSize(value: unknown): { result: unknown; bytes: number } {
+  if (typeof value === "string") return { result: value, bytes: 16 + value.length * 2 };
+  const state = { bytes: 0 };
+  return { result: walkCopyWithSize(value, state), bytes: state.bytes };
 }
 
 function sizeOf(value: unknown): number {
   if (typeof value === "string") return 16 + value.length * 2;
   if (Array.isArray(value)) {
     let total = 16;
-    for (const item of value) total += sizeOf(item);
+    for (let i = 0; i < value.length; i += 1) total += sizeOf(value[i]);
     return total;
   }
   if (isRecord(value)) {
     let total = 32;
-    for (const key of Object.keys(value)) total += key.length * 2 + sizeOf(value[key]);
+    for (const key in value) total += key.length * 2 + sizeOf(value[key]);
     return total;
   }
   return 8;

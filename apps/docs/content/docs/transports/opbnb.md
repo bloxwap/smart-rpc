@@ -1,8 +1,7 @@
 ---
 title: opBNB
+description: "opBNB mainnet transport (eip155:204) defaults, BSC settlement parent metadata, and verified archive routing."
 ---
-
-# opBNB
 
 ```ts
 import { opbnb } from "@bloxwap/smart-rpc/opbnb";

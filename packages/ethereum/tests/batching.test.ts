@@ -348,3 +348,84 @@ describe('ethereum() batch: "auto" preset, blockHashProbeTop, crossChainBudget, 
     expect(() => createWebSocketPool({ endpoints: [], expectedChainId: 1 })).toThrow(/at least one WebSocket endpoint/);
   });
 });
+
+describe("cold HTTP head probes", () => {
+  const endpoint = { url: "https://probe.example", capabilities: { batch: true, maxBatchSize: 2 } };
+
+  test.each([false, true])("one POST verifies and observes the public head, blockHashProbe=%s", async (blockHashProbe) => {
+    const sent: string[][] = [];
+    const pool = ethereum({
+      endpoints: [{ ...endpoint, rps: 1, burst: 3 }], batch: "auto", blockHashProbe, now: () => 0,
+      fetchFn: async (_url, init) => {
+        const entries = JSON.parse(String(init?.body)) as Wire[];
+        sent.push(entries.map((item) => item.method));
+        return Response.json(entries.reverse().map(({ method, id }) => ({
+          id, jsonrpc: "2.0", result: method === "eth_chainId" ? "0x1" : blockHashProbe ? { number: "0x42" } : "0x42",
+        })));
+      },
+    });
+    try {
+      await pool.probe();
+      expect(pool.snapshot()[0]).toMatchObject({ head: 66, tokens: 1, quarantined: false });
+      await expect(pool.request({ method: "eth_blockNumber" })).resolves.toBe("0x42");
+      expect(sent).toEqual([["eth_chainId", blockHashProbe ? "eth_getBlockByNumber" : "eth_blockNumber"]]);
+    } finally { pool.close(); }
+  });
+
+  test.each(["wrong chain", "missing identity", "head error", "rate limit"])(
+    "never trusts an unverified head or double-counts a failed batch (%s)",
+    async (failure) => {
+      const events: string[] = [];
+      const pool = ethereum({
+        endpoints: [endpoint], batch: true, onEvent: (event) => events.push(event.type),
+        fetchFn: async (_url, init) => {
+          const entries = JSON.parse(String(init?.body)) as Wire[];
+          if (failure === "rate limit") return new Response("limited", { status: 429 });
+          return Response.json(entries.flatMap(({ id, method }): object[] => {
+            if (method === "eth_chainId") return failure === "missing identity" ? [] : [
+              { id, jsonrpc: "2.0", result: failure === "wrong chain" ? "0x2" : "0x1" },
+            ];
+            if (failure === "head error") return [{ id, jsonrpc: "2.0", error: { code: -32000, message: "offline" } }];
+            return [{ id, jsonrpc: "2.0", result: "0xdead" }];
+          }));
+        },
+      });
+      try {
+        await pool.probe();
+        expect(pool.snapshot()[0]).toMatchObject({ head: null, quarantined: failure === "wrong chain" });
+        expect(events).not.toContain("head");
+        expect(events).not.toContain("success");
+        expect(events.filter((type) => type === "error" || type === "quarantine")).toHaveLength(1);
+        if (failure === "rate limit") expect(events.filter((type) => type === "throttle")).toHaveLength(1);
+      } finally { pool.close(); }
+    },
+  );
+
+  test.each(["burst", "maxBatchSize", "nonIdempotent", "foreground"])(
+    "keeps separate requests for %s",
+    async (scenario) => {
+      const requests: string[][] = [];
+      const pool = ethereum({
+        endpoints: [{
+          ...endpoint, rps: 1, burst: scenario === "burst" ? 1 : 3,
+          capabilities: { batch: true, maxBatchSize: scenario === "maxBatchSize" ? 1 : 2 },
+        }],
+        batch: "auto", now: () => 0,
+        nonIdempotentMethods: scenario === "nonIdempotent" ? ["eth_blockNumber"] : [],
+        fetchFn: async (_url, init) => {
+          const raw = JSON.parse(String(init?.body)) as Wire | Wire[];
+          const entries = Array.isArray(raw) ? raw : [raw];
+          requests.push(entries.map(({ method }) => method));
+          const replies = entries.map(({ id }) => ({ id, jsonrpc: "2.0", result: "0x1" }));
+          return Response.json(Array.isArray(raw) ? replies : replies[0]);
+        },
+      });
+      try {
+        if (scenario === "foreground") await pool.request({ method: "eth_getBalance", params: ["0x1", "latest"] });
+        else await pool.probe();
+        expect(requests).toEqual(scenario === "burst" ? [["eth_chainId"]] :
+          [["eth_chainId"], [scenario === "foreground" ? "eth_getBalance" : "eth_blockNumber"]]);
+      } finally { pool.close(); }
+    },
+  );
+});

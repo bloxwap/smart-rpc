@@ -24,10 +24,10 @@ import type {
   WarmupOptions,
 } from "@smart-rpc/core/types";
 import {
-  ethereum,
+  evmTransport,
   type EthereumEndpoint,
   type EthereumOptions,
-} from "@smart-rpc/ethereum";
+} from "@smart-rpc/ethereum/evm";
 
 import {
   HYPEREVM_MAINNET_REGISTRY,
@@ -115,7 +115,7 @@ export function hyperevm(options?: HyperEvmOptions): HyperEvmTransport;
 export function hyperevm(options: HyperEvmOptions = {}): HyperEvmTransport {
   const chains: readonly (999 | 998)[] = options.chainId === undefined ? [999, 998] : [options.chainId];
   const pools = chains.map((chainId) =>
-    ethereum({
+    evmTransport({
       ...shared(options),
       chainId,
       chainIds: [`eip155:${chainId}`],

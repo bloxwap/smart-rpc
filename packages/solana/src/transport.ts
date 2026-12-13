@@ -8,13 +8,14 @@
 
 import { createCorePool } from "@smart-rpc/core/pool";
 import type { RpcProviders } from "@smart-rpc/core/providers";
-import { compileSolanaRequestScope, type RequestScope } from "@smart-rpc/core/scope";
+import type { RequestScope } from "@smart-rpc/core/scope-common";
+import { compileSolanaRequestScope } from "@smart-rpc/core/scope-solana";
 import type { PoolOptions, RpcPool } from "@smart-rpc/core/types";
 
 import { jsonRpcCaller, type FetchLike } from "./client.js";
 import {
+  compileSafeSolanaMethod,
   isHeadSensitiveSolanaMethod,
-  isSafeSolanaMethod,
   isSolanaRateLimit,
   isSolanaRebroadcast,
   parseSlot,
@@ -90,6 +91,7 @@ export function solana(options: SolanaOptions = {}): RpcPool {
   void _providers;
   const identityMethod = options.verifyIdentity !== false ? "getGenesisHash" : undefined;
   const poolScope = compileSolanaRequestScope(scope, identityMethod);
+  const isSafeMethod = compileSafeSolanaMethod(nonSafeMethods, safeMethods);
   return createCorePool({
     ...poolOptions,
     endpoints: endpoints.map((input) => {
@@ -124,7 +126,7 @@ export function solana(options: SolanaOptions = {}): RpcPool {
       expectedIdentity: genesis,
       parseIdentity: (result: unknown): string | null =>
         typeof result === "string" && result.length > 0 ? result : null,
-      isSafeMethod: (method: string): boolean => isSafeSolanaMethod(method, nonSafeMethods ?? [], safeMethods ?? []),
+      isSafeMethod,
       shareId: JSON.stringify({
         cluster,
         commitment: commitment ?? "processed",

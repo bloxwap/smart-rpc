@@ -210,20 +210,40 @@ export interface EndpointScoreInput {
   config?: ScoreConfig | undefined;
 }
 
-/** Lower is better. Weight above 1 prefers an endpoint the caller already trusts. */
-export function endpointScore(input: EndpointScoreInput): number {
-  const config = input.config ?? defaultScoreConfig;
-  const globalService = serviceMs(input.global, config);
-  const globalError = input.global.error;
+/** Allocation-free flat-argument score calculation used by {@link Scoreboard} hot loops. @internal */
+export function computeEndpointScore(
+  global: MethodStat,
+  method: MethodStat | undefined,
+  perMethod: boolean,
+  inflight: number,
+  lagPenalty: number,
+  weight: number,
+  config: ScoreConfig,
+): number {
+  const globalService = serviceMs(global, config);
+  const globalError = global.error;
   let service = globalService;
   let error = globalError;
-  if (input.perMethod && input.method && input.method.n > 0) {
-    const blend = Math.min(1, input.method.n / config.methodBlendSamples);
-    service = blend * serviceMs(input.method, config) + (1 - blend) * globalService;
-    error = blend * input.method.error + (1 - blend) * globalError;
+  if (perMethod && method && method.n > 0) {
+    const blend = Math.min(1, method.n / config.methodBlendSamples);
+    service = blend * serviceMs(method, config) + (1 - blend) * globalService;
+    error = blend * method.error + (1 - blend) * globalError;
   }
   const penalty = 1 + config.errorWeight * error;
-  const lag = input.lagPenalty < 1 ? 1 : input.lagPenalty;
-  const weight = input.weight > 0 ? input.weight : 1;
-  return (service * inflation(input.inflight, config.queueWeight) * penalty * lag) / weight;
+  const lag = lagPenalty < 1 ? 1 : lagPenalty;
+  const effectiveWeight = weight > 0 ? weight : 1;
+  return (service * inflation(inflight, config.queueWeight) * penalty * lag) / effectiveWeight;
+}
+
+/** Lower is better. Weight above 1 prefers an endpoint the caller already trusts. */
+export function endpointScore(input: EndpointScoreInput): number {
+  return computeEndpointScore(
+    input.global,
+    input.method,
+    input.perMethod,
+    input.inflight,
+    input.lagPenalty,
+    input.weight,
+    input.config ?? defaultScoreConfig,
+  );
 }

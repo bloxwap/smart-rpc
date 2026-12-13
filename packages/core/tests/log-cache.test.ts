@@ -191,9 +191,10 @@ describe("pool rolling log cache", () => {
     const client = opened([node.config], { cache: { hotMinReads: 1 } });
     await client.probe();
     await client.request({ method: "eth_getLogs", params: [filter(90)] });
+    const bytesBefore = client.cacheStats().bytes;
     head.value = 103;
     await client.probe();
-    await until(() => node.count("eth_getLogs") === 2);
+    await until(() => node.count("eth_getLogs") === 2 && client.cacheStats().bytes > bytesBefore);
     expect(node.calls.filter((call) => call.method === "eth_getLogs").at(-1)?.params).toEqual([
       { ...filter(101, 103), address: ADDRESS.toLowerCase() },
     ]);
@@ -336,7 +337,7 @@ describe("pool rolling log cache", () => {
     await until(() => node.count("eth_getLogs") === 1);
     controller.abort();
     await expect(pending).rejects.toMatchObject({ name: "AbortError" });
-    expect(node.calls[0]?.signal?.aborted).toBe(true);
+    expect(node.calls.find((call) => call.method === "eth_getLogs")?.signal?.aborted).toBe(true);
     expect(node.count("eth_getLogs")).toBe(1);
     expect(client.cacheStats().entries).toBe(0);
     client.close();
