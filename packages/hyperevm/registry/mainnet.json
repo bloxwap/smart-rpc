@@ -1,7 +1,7 @@
 {
   "version": 1,
   "chainId": 999,
-  "updatedAt": "2026-12-08T13:18:00.000Z",
+  "updatedAt": "2026-12-14T16:26:53.763Z",
   "policy": {
     "windowMs": 2419200000,
     "minObservations": 3,
@@ -15,47 +15,47 @@
     {
       "url": "https://hyperevm.rpc.sentio.xyz",
       "eligible": true,
-      "weight": 1,
+      "weight": 0.15,
       "rank": 1,
       "stats": {
         "observations": 1,
         "successes": 1,
         "uptime": 1,
-        "latencyMs": 53.9,
-        "tailMs": 62.6,
+        "latencyMs": 79.2,
+        "tailMs": 79.2,
         "medianLag": 0,
         "established": false,
         "precompileOk": null
       }
     },
     {
-      "url": "https://hyperliquid.drpc.org",
+      "url": "https://hyperliquid-rpc.publicnode.com",
       "eligible": true,
       "weight": 1,
       "rank": 2,
       "stats": {
         "observations": 6,
-        "successes": 5,
-        "uptime": 0.8333,
-        "latencyMs": 92.3,
-        "tailMs": 211.1,
-        "medianLag": 0,
+        "successes": 6,
+        "uptime": 1,
+        "latencyMs": 121,
+        "tailMs": 371.5,
+        "medianLag": 1,
         "established": true,
         "precompileOk": true
       }
     },
     {
-      "url": "https://hyperliquid-rpc.publicnode.com",
+      "url": "https://rpc.purroofgroup.com",
       "eligible": true,
       "weight": 1,
       "rank": 3,
       "stats": {
-        "observations": 6,
-        "successes": 6,
+        "observations": 3,
+        "successes": 3,
         "uptime": 1,
-        "latencyMs": 105,
-        "tailMs": 253.4,
-        "medianLag": 1,
+        "latencyMs": 237,
+        "tailMs": 258.7,
+        "medianLag": 0,
         "established": true,
         "precompileOk": true
       }
@@ -69,26 +69,10 @@
         "observations": 6,
         "successes": 5,
         "uptime": 0.8333,
-        "latencyMs": 123.9,
-        "tailMs": 193.3,
+        "latencyMs": 138.2,
+        "tailMs": 218,
         "medianLag": 0,
         "established": true,
-        "precompileOk": true
-      }
-    },
-    {
-      "url": "https://rpc.purroofgroup.com",
-      "eligible": true,
-      "weight": 0.15,
-      "rank": 5,
-      "stats": {
-        "observations": 2,
-        "successes": 2,
-        "uptime": 1,
-        "latencyMs": 124,
-        "tailMs": 124.4,
-        "medianLag": 0,
-        "established": false,
         "precompileOk": true
       }
     },
@@ -96,13 +80,29 @@
       "url": "https://hyperliquid.api.pocket.network",
       "eligible": true,
       "weight": 0.15,
+      "rank": 5,
+      "stats": {
+        "observations": 2,
+        "successes": 2,
+        "uptime": 1,
+        "latencyMs": 493.4,
+        "tailMs": 788,
+        "medianLag": 1.5,
+        "established": false,
+        "precompileOk": true
+      }
+    },
+    {
+      "url": "https://hyperliquid.drpc.org",
+      "eligible": true,
+      "weight": 0.15,
       "rank": 6,
       "stats": {
-        "observations": 1,
-        "successes": 1,
-        "uptime": 1,
-        "latencyMs": 205.7,
-        "tailMs": 211.5,
+        "observations": 6,
+        "successes": 4,
+        "uptime": 0.6667,
+        "latencyMs": 275.3,
+        "tailMs": 613,
         "medianLag": 1,
         "established": false,
         "precompileOk": true
@@ -117,8 +117,8 @@
         "observations": 6,
         "successes": 6,
         "uptime": 1,
-        "latencyMs": 141.4,
-        "tailMs": 655.3,
+        "latencyMs": 217.1,
+        "tailMs": 2232.5,
         "medianLag": 0,
         "established": true,
         "precompileOk": true
@@ -126,18 +126,18 @@
     },
     {
       "url": "https://hyperliquid-json-rpc.stakely.io",
-      "eligible": true,
-      "weight": 1,
-      "rank": 8,
+      "eligible": false,
+      "weight": 0,
+      "rank": null,
       "stats": {
         "observations": 6,
-        "successes": 6,
-        "uptime": 1,
-        "latencyMs": 661.9,
+        "successes": 5,
+        "uptime": 0.8333,
+        "latencyMs": 643.4,
         "tailMs": 3086.7,
-        "medianLag": 5.5,
+        "medianLag": 3,
         "established": true,
-        "precompileOk": true
+        "precompileOk": false
       }
     }
   ]
