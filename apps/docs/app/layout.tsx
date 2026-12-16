@@ -4,6 +4,7 @@ import { preload } from "react-dom";
 import { Provider } from "@/components/provider";
 import {
   assetUrl,
+  canonicalUrl,
   basePath,
   siteDescription,
   siteName,
@@ -24,6 +25,7 @@ export const metadata: Metadata = {
     icon: [{ url: assetUrl("/icon.svg"), type: "image/svg+xml" }],
   },
   openGraph: {
+    images: [{ url: canonicalUrl("/og.png"), width: 1200, height: 630, alt: siteName }],
     type: "website",
     locale: "en_US",
     siteName,
@@ -32,6 +34,7 @@ export const metadata: Metadata = {
     url: "./",
   },
   twitter: {
+    images: [{ url: canonicalUrl("/og.png"), width: 1200, height: 630, alt: siteName }],
     card: "summary_large_image",
     site: "@bloxwap",
     title: siteTitle,

@@ -88,6 +88,7 @@ export async function generateMetadata(props: {
     description,
     alternates: { canonical },
     openGraph: {
+      images: [{ url: canonicalUrl("/og.png"), width: 1200, height: 630, alt: siteName }],
       type: "website",
       locale: "en_US",
       siteName,
@@ -96,6 +97,7 @@ export async function generateMetadata(props: {
       url: canonical,
     },
     twitter: {
+      images: [{ url: canonicalUrl("/og.png"), width: 1200, height: 630, alt: siteName }],
       card: "summary_large_image",
       site: "@bloxwap",
       title,
