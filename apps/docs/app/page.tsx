@@ -82,15 +82,11 @@ export default function HomePage() {
                 Open source · MIT · v{packageVersion}
               </p>
               <h1 id="hero-title">
-                Every chain.
+                Multiple chains.
                 <br />
-                <span>One faster RPC.</span>
+                <span>One router.</span>
               </h1>
-              <p className="hero-description">
-                Adaptive multi-chain JSON-RPC routing across EVM, Solana, and Tron. Zero-config
-                public defaults, live latency scoring, bounded caching, and 100% test coverage in
-                one tree-shakeable TypeScript package.
-              </p>
+              <p className="hero-description">Route requests across EVM, Solana, and Tron. Smart RPC learns which endpoints respond fastest and switches providers when one slows down.</p>
               <div className="hero-actions">
                 <Link href="/docs/" className="hig-button btn" data-intent="primary">
                   Explore docs <ArrowRightIcon />
@@ -118,7 +114,7 @@ export default function HomePage() {
         <section className="section" id="architecture" aria-labelledby="arch-title">
           <header className="sec-head">
             <p className="eyebrow">01 — Architecture &amp; routing</p>
-            <h2 id="arch-title">Engineered for tail latency, not happy-path demos.</h2>
+            <h2 id="arch-title">How requests find a faster route.</h2>
             <p className="lede">
               Public and dedicated RPC nodes slow down, lag behind head, and rate-limit without
               warning. Smart RPC handles every failure mode in one shared core pool.
@@ -145,7 +141,7 @@ export default function HomePage() {
         <section className="section" id="transports" aria-labelledby="chains-title">
           <header className="sec-head">
             <p className="eyebrow">02 — Supported chains</p>
-            <h2 id="chains-title">22 chains. One package. Zero unused bytes.</h2>
+            <h2 id="chains-title">{CHAIN_COUNTS.all} chains in one package.</h2>
             <p className="lede">
               Import only the subpaths your app needs—like <code>@bloxwap/smart-rpc/base</code> or{" "}
               <code>@bloxwap/smart-rpc/solana</code>. Every transport verifies chain identity and

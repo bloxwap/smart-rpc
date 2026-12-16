@@ -655,6 +655,19 @@ button[data-search-full] kbd {
   padding: clamp(2rem, 5vw, 4rem) 0 0;
 }
 
+.hero-grid { position: relative; isolation: isolate; }
+.hero-grid::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(circle, color-mix(in srgb, var(--hig-action) 28%, transparent) 1px, transparent 1.4px) center / 1.5rem 1.5rem,
+    radial-gradient(ellipse at 76% 48%, color-mix(in srgb, var(--hig-action) 16%, transparent), transparent 60%);
+  mask-image: radial-gradient(ellipse 32% 50% at 76% 48%, currentColor 20%, transparent);
+}
+.hero-grid .eyebrow { color: var(--hig-action); letter-spacing: .12em; }
+.hero-grid .eyebrow > .status-dot { box-shadow: 0 0 .6rem var(--hig-action); }
+@media (max-width: 960px) {
+  .hero-grid::before { display: none; }
+}
 .hero-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.02fr) minmax(0, 1fr);
@@ -669,23 +682,21 @@ button[data-search-full] kbd {
 .hero h1 {
   margin: var(--space-xl) 0 0;
   font-family: var(--f-sans);
-  font-size: clamp(2.25rem, 4.4vw, 4rem);
+  font-size: clamp(2rem, 4.6vw, 4.25rem);
   line-height: 1.07;
-  font-weight: var(--hig-type-display-weight);
-  letter-spacing: -0.035em;
-  color: var(--muted-foreground);
+  font-weight: 760;
+  letter-spacing: -0.02em;
+  color: var(--hig-text);
 }
 
-.hero h1 span {
-  color: var(--foreground);
-}
 
+.hero h1 span { color: var(--hig-action); }
 .hero-description {
-  max-width: 34rem;
+  max-width: 31rem;
   margin: var(--space-xl) 0 0;
-  color: var(--muted-foreground);
+  color: color-mix(in srgb, var(--hig-text) 35%, var(--hig-muted));
   font-size: clamp(1rem, 1.4vw, 1.125rem);
-  line-height: 1.7;
+  line-height: 1.5;
 }
 
 .hero-actions {
