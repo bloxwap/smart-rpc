@@ -3,181 +3,6 @@
   "chainId": 999,
   "observations": [
     {
-      "at": "2026-11-08T19:43:31.330Z",
-      "url": "https://rpc.hypurrscan.io",
-      "ok": true,
-      "chainIdOk": true,
-      "head": 50742007,
-      "lag": 0,
-      "headAt": "2026-11-08T19:43:32.458Z",
-      "methods": {
-        "eth_chainId": {
-          "ms": 656.5,
-          "ok": true
-        },
-        "eth_blockNumber": {
-          "ms": 126,
-          "ok": true
-        },
-        "eth_call": {
-          "ms": 149.7,
-          "ok": true
-        },
-        "hypercore_l1BlockNumber": {
-          "ms": 141.4,
-          "ok": true
-        },
-        "eth_getLogs": {
-          "ms": 128.9,
-          "ok": true
-        },
-        "eth_getLogs_range": {
-          "ms": 235.6,
-          "ok": true
-        }
-      }
-    },
-    {
-      "at": "2026-11-08T19:43:31.331Z",
-      "url": "https://rpc.hyperliquid.xyz/evm",
-      "ok": true,
-      "chainIdOk": true,
-      "head": 50742006,
-      "lag": 1,
-      "headAt": "2026-11-08T19:43:32.128Z",
-      "methods": {
-        "eth_chainId": {
-          "ms": 174.2,
-          "ok": true
-        },
-        "eth_blockNumber": {
-          "ms": 128,
-          "ok": true
-        },
-        "eth_call": {
-          "ms": 131.9,
-          "ok": true
-        },
-        "hypercore_l1BlockNumber": {
-          "ms": 129.7,
-          "ok": true
-        },
-        "eth_getLogs": {
-          "ms": 127.9,
-          "ok": true
-        },
-        "eth_getLogs_range": {
-          "ms": 126.2,
-          "ok": true
-        }
-      }
-    },
-    {
-      "at": "2026-11-08T19:43:34.793Z",
-      "url": "https://hyperliquid.drpc.org",
-      "ok": true,
-      "chainIdOk": true,
-      "head": 50742010,
-      "lag": 0,
-      "headAt": "2026-11-08T19:43:35.830Z",
-      "methods": {
-        "eth_chainId": {
-          "ms": 85.1,
-          "ok": true
-        },
-        "eth_blockNumber": {
-          "ms": 37.3,
-          "ok": true
-        },
-        "eth_call": {
-          "ms": 206.1,
-          "ok": true
-        },
-        "hypercore_l1BlockNumber": {
-          "ms": 210.6,
-          "ok": true
-        },
-        "eth_getLogs": {
-          "ms": 272,
-          "ok": true
-        },
-        "eth_getLogs_range": {
-          "ms": 277.9,
-          "ok": true
-        }
-      }
-    },
-    {
-      "at": "2026-11-08T19:43:36.568Z",
-      "url": "https://hyperliquid-json-rpc.stakely.io",
-      "ok": true,
-      "chainIdOk": true,
-      "head": 50742004,
-      "lag": 8,
-      "headAt": "2026-11-08T19:43:37.768Z",
-      "methods": {
-        "eth_chainId": {
-          "ms": 239.6,
-          "ok": true
-        },
-        "eth_blockNumber": {
-          "ms": 198.7,
-          "ok": true
-        },
-        "eth_call": {
-          "ms": 517.3,
-          "ok": true
-        },
-        "hypercore_l1BlockNumber": {
-          "ms": 446.9,
-          "ok": true
-        },
-        "eth_getLogs": {
-          "ms": 843.8,
-          "ok": true
-        },
-        "eth_getLogs_range": {
-          "ms": 523.3,
-          "ok": true
-        }
-      }
-    },
-    {
-      "at": "2026-11-08T19:43:40.071Z",
-      "url": "https://hyperliquid-rpc.publicnode.com",
-      "ok": true,
-      "chainIdOk": true,
-      "head": 50742014,
-      "lag": 2,
-      "headAt": "2026-11-08T19:43:41.183Z",
-      "methods": {
-        "eth_chainId": {
-          "ms": 164.9,
-          "ok": true
-        },
-        "eth_blockNumber": {
-          "ms": 111.7,
-          "ok": true
-        },
-        "eth_call": {
-          "ms": 113.1,
-          "ok": true
-        },
-        "hypercore_l1BlockNumber": {
-          "ms": 105,
-          "ok": true
-        },
-        "eth_getLogs": {
-          "ms": 106.1,
-          "ok": true
-        },
-        "eth_getLogs_range": {
-          "ms": 215,
-          "ok": true
-        }
-      }
-    },
-    {
       "at": "2026-11-17T00:15:15.808Z",
       "url": "https://rpc.hypurrscan.io",
       "ok": true,
@@ -1154,6 +979,282 @@
         "eth_getLogs_range": {
           "ms": 237,
           "ok": true
+        }
+      }
+    },
+    {
+      "at": "2026-12-14T16:26:31.225Z",
+      "url": "https://hyperevm.rpc.sentio.xyz",
+      "ok": true,
+      "chainIdOk": true,
+      "head": 53891888,
+      "lag": 0,
+      "headAt": "2026-12-14T16:26:31.795Z",
+      "methods": {
+        "eth_chainId": {
+          "ms": 66.3,
+          "ok": true
+        },
+        "eth_blockNumber": {
+          "ms": 67.8,
+          "ok": true
+        },
+        "eth_call": {
+          "ms": 68.3,
+          "ok": true
+        },
+        "eth_getLogs": {
+          "ms": 67.9,
+          "ok": true
+        },
+        "eth_getLogs_range": {
+          "ms": 79.2,
+          "ok": true
+        }
+      }
+    },
+    {
+      "at": "2026-12-14T16:26:31.226Z",
+      "url": "https://hyperliquid.drpc.org",
+      "ok": true,
+      "chainIdOk": true,
+      "head": 53891888,
+      "lag": 0,
+      "headAt": "2026-12-14T16:26:31.776Z",
+      "methods": {
+        "eth_chainId": {
+          "ms": 37.7,
+          "ok": true
+        },
+        "eth_blockNumber": {
+          "ms": 50,
+          "ok": true
+        },
+        "eth_call": {
+          "ms": 516.5,
+          "ok": true
+        },
+        "hypercore_l1BlockNumber": {
+          "ms": 114.4,
+          "ok": true
+        },
+        "eth_getLogs": {
+          "ms": 522.4,
+          "ok": true
+        },
+        "eth_getLogs_range": {
+          "ms": 613,
+          "ok": true
+        }
+      }
+    },
+    {
+      "at": "2026-12-14T16:26:32.559Z",
+      "url": "https://hyperliquid-rpc.publicnode.com",
+      "ok": true,
+      "chainIdOk": true,
+      "head": 53891889,
+      "lag": 1,
+      "headAt": "2026-12-14T16:26:33.571Z",
+      "methods": {
+        "eth_chainId": {
+          "ms": 168.2,
+          "ok": true
+        },
+        "eth_blockNumber": {
+          "ms": 161.1,
+          "ok": true
+        },
+        "eth_call": {
+          "ms": 220,
+          "ok": true
+        },
+        "hypercore_l1BlockNumber": {
+          "ms": 115.7,
+          "ok": true
+        },
+        "eth_getLogs": {
+          "ms": 124.3,
+          "ok": true
+        },
+        "eth_getLogs_range": {
+          "ms": 152.9,
+          "ok": true
+        }
+      }
+    },
+    {
+      "at": "2026-12-14T16:26:33.880Z",
+      "url": "https://rpc.hyperliquid.xyz/evm",
+      "ok": true,
+      "chainIdOk": true,
+      "head": 53891892,
+      "lag": 0,
+      "headAt": "2026-12-14T16:26:35.377Z",
+      "methods": {
+        "eth_chainId": {
+          "ms": 149.6,
+          "ok": true
+        },
+        "eth_blockNumber": {
+          "ms": 161.4,
+          "ok": true
+        },
+        "eth_call": {
+          "ms": 149.9,
+          "ok": true
+        },
+        "hypercore_l1BlockNumber": {
+          "ms": 148.7,
+          "ok": true
+        },
+        "eth_getLogs": {
+          "ms": 149.4,
+          "ok": true
+        },
+        "eth_getLogs_range": {
+          "ms": 138.2,
+          "ok": true
+        }
+      }
+    },
+    {
+      "at": "2026-12-14T16:26:34.563Z",
+      "url": "https://rpc.purroofgroup.com",
+      "ok": true,
+      "chainIdOk": true,
+      "head": 53891892,
+      "lag": 0,
+      "headAt": "2026-12-14T16:26:35.559Z",
+      "methods": {
+        "eth_chainId": {
+          "ms": 126.5,
+          "ok": true
+        },
+        "eth_blockNumber": {
+          "ms": 128,
+          "ok": true
+        },
+        "eth_call": {
+          "ms": 136,
+          "ok": true
+        },
+        "hypercore_l1BlockNumber": {
+          "ms": 237,
+          "ok": true
+        },
+        "eth_getLogs": {
+          "ms": 135.1,
+          "ok": true
+        },
+        "eth_getLogs_range": {
+          "ms": 184.8,
+          "ok": true
+        }
+      }
+    },
+    {
+      "at": "2026-12-14T16:26:36.952Z",
+      "url": "https://hyperliquid.api.pocket.network",
+      "ok": true,
+      "chainIdOk": true,
+      "head": 53891894,
+      "lag": 1,
+      "headAt": "2026-12-14T16:26:38.683Z",
+      "methods": {
+        "eth_chainId": {
+          "ms": 754.1,
+          "ok": true
+        },
+        "eth_blockNumber": {
+          "ms": 198.7,
+          "ok": true
+        },
+        "eth_call": {
+          "ms": 312.2,
+          "ok": true
+        },
+        "hypercore_l1BlockNumber": {
+          "ms": 209.7,
+          "ok": true
+        },
+        "eth_getLogs": {
+          "ms": 218.4,
+          "ok": true
+        },
+        "eth_getLogs_range": {
+          "ms": 214.1,
+          "ok": true
+        }
+      }
+    },
+    {
+      "at": "2026-12-14T16:26:38.021Z",
+      "url": "https://rpc.hypurrscan.io",
+      "ok": true,
+      "chainIdOk": true,
+      "head": 53891891,
+      "lag": 5,
+      "headAt": "2026-12-14T16:26:39.406Z",
+      "methods": {
+        "eth_chainId": {
+          "ms": 474.2,
+          "ok": true
+        },
+        "eth_blockNumber": {
+          "ms": 246.9,
+          "ok": true
+        },
+        "eth_call": {
+          "ms": 161.2,
+          "ok": true
+        },
+        "hypercore_l1BlockNumber": {
+          "ms": 175.9,
+          "ok": true
+        },
+        "eth_getLogs": {
+          "ms": 214.4,
+          "ok": true
+        },
+        "eth_getLogs_range": {
+          "ms": 272.6,
+          "ok": true
+        }
+      }
+    },
+    {
+      "at": "2026-12-14T16:26:39.639Z",
+      "url": "https://hyperliquid-json-rpc.stakely.io",
+      "ok": true,
+      "chainIdOk": true,
+      "head": 53891897,
+      "lag": 1,
+      "headAt": "2026-12-14T16:26:41.867Z",
+      "methods": {
+        "eth_chainId": {
+          "ms": 210,
+          "ok": true
+        },
+        "eth_blockNumber": {
+          "ms": 225.6,
+          "ok": true
+        },
+        "eth_call": {
+          "ms": 453.1,
+          "ok": false
+        },
+        "hypercore_l1BlockNumber": {
+          "ms": 809.2,
+          "ok": false
+        },
+        "eth_getLogs": {
+          "ms": 1116.8,
+          "ok": false
+        },
+        "eth_getLogs_range": {
+          "ms": 8003.9,
+          "ok": false
         }
       }
     }
