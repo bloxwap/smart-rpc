@@ -17,7 +17,7 @@ export default function Layout({ children }: { children: ReactNode }) {
         footer: (
           <div className="docs-sidebar-footer" key="sidebar-footer">
             <a href={assetUrl("/#transports")} className="docs-app-link">
-              All 22 chain transports <ArrowUpRightIcon />
+              All 32 chain transports <ArrowUpRightIcon />
             </a>
             <p className="docs-version">v{packageVersion}</p>
             <div className="docs-sidebar-links">

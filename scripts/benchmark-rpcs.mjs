@@ -9,7 +9,9 @@ const EVM_CHAINS = {
   ethereum: 1, bsc: 56, polygon: 137, base: 8453, arbitrum: 42161, monad: 143,
   xlayer: 196, robinhood: 4663, plasma: 9745, ink: 57073, optimism: 10,
   opbnb: 204, arc: 5042, etherlink: 42793, avalanche: 43114, celo: 42220,
-  gnosis: 100, mantle: 5000, flare: 14, hyperevm: 999,
+  gnosis: 100, mantle: 5000, flare: 14, hyperevm: 999, unichain: 130,
+  worldchain: 480, linea: 59144, tempo: 4217, sonic: 146, berachain: 80094,
+  scroll: 534352, elysium: 99901, zksync: 324, megaeth: 4326,
 };
 const PROTOCOLS = [...Object.keys(EVM_CHAINS), "solana"];
 

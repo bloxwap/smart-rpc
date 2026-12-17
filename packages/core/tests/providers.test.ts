@@ -222,4 +222,40 @@ describe("createProviders", () => {
     expect(endpoints.find((e) => e.id === "custom:eip155:999:1")?.scope).toEqual(["state", "writes"]);
     expect(endpoints.find((e) => e.id === "custom:eip155:999:2")?.scope).toEqual(["logs"]);
   });
+
+  test("expands keyed providers across Unichain, World Chain, Linea, Tempo, Sonic, Berachain, Scroll, Elysium, zkSync Era, and MegaETH", () => {
+    const providers = createProviders({
+      alchemy: "alc-k",
+      drpc: "drpc-k",
+      dwellir: "dw-k",
+      thirdweb: "tw-k",
+      onfinality: "onf-k",
+    });
+
+    const cases: readonly { chainId: string; alchemy: string; drpc: string; dwellir: string; onfinality?: string }[] = [
+      { chainId: "eip155:130", alchemy: "unichain-mainnet", drpc: "unichain", dwellir: "unichain-mainnet", onfinality: "https://unichain.api.onfinality.io/rpc" },
+      { chainId: "eip155:480", alchemy: "worldchain-mainnet", drpc: "worldchain", dwellir: "worldchain-mainnet" },
+      { chainId: "eip155:59144", alchemy: "linea-mainnet", drpc: "linea", dwellir: "linea-mainnet-archive" },
+      { chainId: "eip155:4217", alchemy: "tempo-mainnet", drpc: "tempo", dwellir: "tempo-mainnet" },
+      { chainId: "eip155:146", alchemy: "sonic-mainnet", drpc: "sonic", dwellir: "sonic-mainnet-archive", onfinality: "https://sonic.api.onfinality.io/rpc" },
+      { chainId: "eip155:80094", alchemy: "berachain-mainnet", drpc: "berachain", dwellir: "berachain-mainnet" },
+      { chainId: "eip155:534352", alchemy: "scroll-mainnet", drpc: "scroll", dwellir: "scroll-mainnet", onfinality: "https://scroll.api.onfinality.io/rpc" },
+      { chainId: "eip155:99901", alchemy: "elysium-mainnet", drpc: "elysium", dwellir: "elysium-mainnet-archive" },
+      { chainId: "eip155:324", alchemy: "zksync-mainnet", drpc: "zksync", dwellir: "zksync-era-mainnet-full", onfinality: "https://zksync.api.onfinality.io/rpc" },
+      { chainId: "eip155:4326", alchemy: "megaeth-mainnet", drpc: "megaeth", dwellir: "megaeth-mainnet" },
+    ];
+
+    for (const c of cases) {
+      const resolved = providers.endpointsFor(c.chainId);
+      expect(resolved.find((e) => e.provider === "alchemy")?.url).toBe(`https://${c.alchemy}.g.alchemy.com/v2/alc-k`);
+      expect(resolved.find((e) => e.provider === "drpc")?.url).toBe(`https://lb.drpc.org/ogrpc?network=${c.drpc}&dkey=drpc-k`);
+      expect(resolved.find((e) => e.provider === "dwellir")?.url).toBe(`https://api-${c.dwellir}.n.dwellir.com/dw-k`);
+      expect(resolved.find((e) => e.provider === "thirdweb")?.url).toBe(`https://${c.chainId.split(":")[1]}.rpc.thirdweb.com/tw-k`);
+      if (c.onfinality) {
+        expect(resolved.find((e) => e.provider === "onfinality")?.url).toBe(`${c.onfinality}?apikey=onf-k`);
+      } else {
+        expect(resolved.find((e) => e.provider === "onfinality")).toBeUndefined();
+      }
+    }
+  });
 });

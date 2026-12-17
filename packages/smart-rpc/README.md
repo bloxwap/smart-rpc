@@ -12,7 +12,7 @@
 
 ## Features
 
-- **Multi-chain routing.** Route requests by CAIP-2 chain ID across 22 built-in EVM, Solana, and Tron transports.
+- **Multi-chain routing.** Route requests by CAIP-2 chain ID across 32 built-in EVM, Solana, and Tron transports.
 - **Adaptive endpoint selection.** Per-method latency scoring, safe-read racing, failover, bounded retries, circuit breakers, and chain-identity checks.
 - **Bounded caching.** Freshness-aware reads, in-flight coalescing, rolling log indexes, reorg invalidation, and optional warm-start score persistence.
 - **Provider-aware traffic control.** Endpoint and provider-group budgets, rate-limit cooldowns, head-lag awareness, and capability-aware routing.
@@ -84,8 +84,18 @@ Import each transport factory from its subpath of `@bloxwap/smart-rpc`:
 | [Gnosis](https://bloxwap.github.io/smart-rpc/docs/transports/gnosis/) | `gnosis` | `eip155:100` |
 | [Mantle](https://bloxwap.github.io/smart-rpc/docs/transports/mantle/) | `mantle` | `eip155:5000` |
 | [Flare](https://bloxwap.github.io/smart-rpc/docs/transports/flare/) | `flare` | `eip155:14` |
+| [Unichain](https://bloxwap.github.io/smart-rpc/docs/transports/unichain/) | `unichain` | `eip155:130` |
+| [World Chain](https://bloxwap.github.io/smart-rpc/docs/transports/worldchain/) | `worldchain` | `eip155:480` |
+| [Linea](https://bloxwap.github.io/smart-rpc/docs/transports/linea/) | `linea` | `eip155:59144` |
+| [Tempo](https://bloxwap.github.io/smart-rpc/docs/transports/tempo/) | `tempo` | `eip155:4217` |
+| [Sonic](https://bloxwap.github.io/smart-rpc/docs/transports/sonic/) | `sonic` | `eip155:146` |
+| [Berachain](https://bloxwap.github.io/smart-rpc/docs/transports/berachain/) | `berachain` | `eip155:80094` |
+| [Scroll](https://bloxwap.github.io/smart-rpc/docs/transports/scroll/) | `scroll` | `eip155:534352` |
+| [Elysium](https://bloxwap.github.io/smart-rpc/docs/transports/elysium/) | `elysium` | `eip155:99901` |
+| [zkSync Era](https://bloxwap.github.io/smart-rpc/docs/transports/zksync/) | `zksync` | `eip155:324` |
+| [MegaETH](https://bloxwap.github.io/smart-rpc/docs/transports/megaeth/) | `megaeth` | `eip155:4326` |
 
-For example, import `{ base }` from `"@bloxwap/smart-rpc/base"` and register `base()`. The 18 additional EVM factories share the same EVM adapter and policies. Each factory verifies its own network identity. Endpoint options support dedicated URLs, HTTP headers, provider quotas, and explicit capabilities. Unknown or disabled archive, finality, batching, trace/debug, and subscription support should be checked with the provider before enabling it. Chain-specific restrictions are documented in the linked notes.
+For example, import `{ base }` from `"@bloxwap/smart-rpc/base"` and register `base()`. The 28 additional EVM factories share the same EVM adapter and policies. Each factory verifies its own network identity. Endpoint options support dedicated URLs, HTTP headers, provider quotas, and explicit capabilities. Unknown or disabled archive, finality, batching, trace/debug, and subscription support should be checked with the provider before enabling it. Chain-specific restrictions are documented in the linked notes.
 
 ### Public defaults and registries
 
@@ -134,11 +144,11 @@ const rpc = createSmartRpc({
 
 | Key option | Provider | Credential | Default budget | Supported networks |
 | --- | --- | --- | --- | --- |
-| `alchemy` | Alchemy | API key | 12 rps / 20 burst | Ethereum, OP Mainnet, BNB Smart Chain, Gnosis, Polygon, Monad, opBNB, HyperEVM (mainnet and testnet), Mantle, Base, Arbitrum One, Celo, Avalanche, Ink, Celo Sepolia, Solana (mainnet and devnet), Tron mainnet |
-| `drpc` | dRPC | API key (`dkey`) | 20 rps / 30 burst | Ethereum, OP Mainnet, Flare, BNB Smart Chain, Gnosis, Polygon, X Layer, opBNB, HyperEVM (mainnet and testnet), Mantle, Base, Arbitrum One, Celo, Etherlink, Avalanche, Ink, Celo Sepolia, Solana (mainnet and devnet), Tron (mainnet, Shasta, and Nile) |
-| `dwellir` | Dwellir | API key | 15 rps / 20 burst | Ethereum, OP Mainnet, BNB Smart Chain, Polygon, HyperEVM (mainnet and testnet), Mantle, Base, Arbitrum One, Avalanche, Solana mainnet, Tron mainnet |
+| `alchemy` | Alchemy | API key | 12 rps / 20 burst | Ethereum, OP Mainnet, BNB Smart Chain, Gnosis, Unichain, Polygon, Monad, Sonic, opBNB, zkSync Era, World Chain, HyperEVM (mainnet and testnet), Tempo, MegaETH, Mantle, Base, Arbitrum One, Celo, Avalanche, Ink, Linea, Berachain, Elysium, Scroll, Celo Sepolia, Solana (mainnet and devnet), Tron mainnet |
+| `drpc` | dRPC | API key (`dkey`) | 20 rps / 30 burst | Ethereum, OP Mainnet, Flare, BNB Smart Chain, Gnosis, Unichain, Polygon, Sonic, X Layer, opBNB, zkSync Era, World Chain, HyperEVM (mainnet and testnet), Tempo, MegaETH, Mantle, Base, Arbitrum One, Celo, Etherlink, Avalanche, Ink, Linea, Berachain, Elysium, Scroll, Celo Sepolia, Solana (mainnet and devnet), Tron (mainnet, Shasta, and Nile) |
+| `dwellir` | Dwellir | API key | 15 rps / 20 burst | Ethereum, OP Mainnet, BNB Smart Chain, Unichain, Polygon, Sonic, zkSync Era, World Chain, HyperEVM (mainnet and testnet), Tempo, MegaETH, Mantle, Base, Arbitrum One, Avalanche, Linea, Berachain, Elysium, Scroll, Solana mainnet, Tron mainnet |
 | `thirdweb` | thirdweb | Client ID | 10 rps / 20 burst | Any EVM chain (`eip155:<chainId>`) |
-| `onfinality` | OnFinality | API key | 10 rps / 15 burst | Ethereum, OP Mainnet, BNB Smart Chain, Polygon, HyperEVM mainnet, Base, Arbitrum One, Avalanche |
+| `onfinality` | OnFinality | API key | 10 rps / 15 burst | Ethereum, OP Mainnet, BNB Smart Chain, Unichain, Polygon, Sonic, zkSync Era, HyperEVM mainnet, Base, Arbitrum One, Avalanche, Scroll |
 | `trongrid` | TronGrid | Pro API key (`TRON-PRO-API-KEY`) | 15 rps / 30 burst | Tron (mainnet, Shasta, and Nile) |
 | `definitions` + `keys` | Custom multi-chain | Custom resolver | Configurable | Any custom `ProviderDefinition` registered by name |
 | `custom` | Per-chain URLs | Dedicated URL / headers | Configurable | Any CAIP-2 chain ID (e.g., QuickNode, Chainstack, Helius, or private nodes) |

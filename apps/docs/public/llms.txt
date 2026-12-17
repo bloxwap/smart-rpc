@@ -1,6 +1,6 @@
 # @bloxwap/smart-rpc
 
-> Adaptive, latency-aware multi-chain JSON-RPC router for EVM, Solana, and Tron. One tree-shakeable TypeScript package (`v0.8.0`, MIT) covering 22 built-in chains with zero-config public defaults, keyed provider support, bounded caching, in-flight coalescing, racing, and circuit breakers.
+> Adaptive, latency-aware multi-chain JSON-RPC router for EVM, Solana, and Tron. One tree-shakeable TypeScript package (`v0.8.0`, MIT) covering 32 built-in chains with zero-config public defaults, keyed provider support, bounded caching, in-flight coalescing, racing, and circuit breakers.
 
 ## Install
 
@@ -36,9 +36,9 @@ const tronBlock = await rpc.request({ chainId: "tron:0x2b6653dc", method: "walle
 - `createPoolScope()` / `localStoragePersistence()`: Shared routing scores, caches, budgets, and warm-start snapshots across clients.
 - `asViemTransport(options)` (from `@bloxwap/smart-rpc/ethereum`): Drop-in viem transport adapter backed by the shared pool.
 
-## Supported chains (22)
+## Supported chains (32)
 
-- **EVM (20):** `ethereum` (`eip155:1`), `hyperevm` (`eip155:999`, `eip155:998`), `base` (`eip155:8453`), `arbitrum` (`eip155:42161`), `optimism` (`eip155:10`), `polygon` (`eip155:137`), `bsc` (`eip155:56`), `avalanche` (`eip155:43114`), `monad` (`eip155:143`), `ink` (`eip155:57073`), `mantle` (`eip155:5000`), `gnosis` (`eip155:100`), `celo` (`eip155:42220`), `flare` (`eip155:14`), `xlayer` (`eip155:196`), `opbnb` (`eip155:204`), `arc` (`eip155:5042`), `plasma` (`eip155:9745`), `etherlink` (`eip155:42793`), `robinhood` (`eip155:4663`).
+- **EVM (30):** `ethereum` (`eip155:1`), `hyperevm` (`eip155:999`, `eip155:998`), `base` (`eip155:8453`), `arbitrum` (`eip155:42161`), `optimism` (`eip155:10`), `polygon` (`eip155:137`), `bsc` (`eip155:56`), `avalanche` (`eip155:43114`), `monad` (`eip155:143`), `ink` (`eip155:57073`), `mantle` (`eip155:5000`), `gnosis` (`eip155:100`), `celo` (`eip155:42220`), `flare` (`eip155:14`), `xlayer` (`eip155:196`), `opbnb` (`eip155:204`), `arc` (`eip155:5042`), `plasma` (`eip155:9745`), `etherlink` (`eip155:42793`), `robinhood` (`eip155:4663`), `unichain` (`eip155:130`), `worldchain` (`eip155:480`), `linea` (`eip155:59144`), `tempo` (`eip155:4217`), `sonic` (`eip155:146`), `berachain` (`eip155:80094`), `scroll` (`eip155:534352`), `elysium` (`eip155:99901`), `zksync` (`eip155:324`), `megaeth` (`eip155:4326`).
 - **Solana (1):** `solana` (`solana:mainnet`, `solana:devnet`, `solana:testnet`, plus genesis-hash CAIP-2 IDs).
 - **Tron (1):** `tron` (`tron:0x2b6653dc`, `tron:mainnet`, `tron:shasta`, `tron:nile` — both native `/wallet/*` HTTP API and `/jsonrpc`).
 
@@ -48,7 +48,7 @@ const tronBlock = await rpc.request({ chainId: "tron:0x2b6653dc", method: "walle
 - Overview & Features: https://bloxwap.github.io/smart-rpc/docs/
 - Quick Start: https://bloxwap.github.io/smart-rpc/docs/quick-start/
 - Configuration: https://bloxwap.github.io/smart-rpc/docs/configuration/
-- Transports (22 chains): https://bloxwap.github.io/smart-rpc/docs/transports/
+- Transports (32 chains): https://bloxwap.github.io/smart-rpc/docs/transports/
 - Public RPC Defaults: https://bloxwap.github.io/smart-rpc/docs/public-rpcs/
 - Benchmarks: https://bloxwap.github.io/smart-rpc/docs/benchmarks/
 - Library Reference: https://bloxwap.github.io/smart-rpc/docs/reference/

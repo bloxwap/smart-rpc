@@ -23,7 +23,7 @@ export default function NotFound() {
         <h1>Route not found.</h1>
         <p>
           The page or transport route you requested does not exist on this site. It may have moved,
-          or the URL may be mistyped. Head back to the documentation, or explore all 22 supported
+          or the URL may be mistyped. Head back to the documentation, or explore all 32 supported
           chains on the home page.
         </p>
         <Link href="/docs/" className="hig-button btn" data-intent="primary">

@@ -3,7 +3,7 @@ title: Multi-chain transport contract
 description: Shared runtime guarantees for EVM adapters, covering identity checks, method safety, quotas, caching, and reorgs.
 ---
 
-The [transport roadmap](https://github.com/bloxwap/smart-rpc/issues/21) coordinates twenty EVM adapters. Chain packages compose the canonical Ethereum adapter and the same core pool. Provider routing, scoring, retries, breakers, quotas and cancellation must stay in the core rather than being copied into a chain package.
+The [transport roadmap](https://github.com/bloxwap/smart-rpc/issues/21) coordinates thirty EVM adapters. Chain packages compose the canonical Ethereum adapter and the same core pool. Provider routing, scoring, retries, breakers, quotas and cancellation must stay in the core rather than being copied into a chain package.
 
 The published package uses explicit chain subpaths. Importing the root registers no transport. A request must name a CAIP-2 chain ID; the router rejects an unregistered ID before sending traffic. The transport inventory and supported defaults are documented in the repository README and each chain package.
 

@@ -16,7 +16,7 @@ export const FAMILY_LABELS: Record<ChainFamily, string> = {
   tron: "Tron",
 };
 
-/** All 22 built-in chain subpaths exported by @bloxwap/smart-rpc. */
+/** All 32 built-in chain subpaths exported by @bloxwap/smart-rpc. */
 export const CHAINS: readonly ChainTransportInfo[] = [
   {
     name: "Ethereum",
@@ -197,6 +197,86 @@ export const CHAINS: readonly ChainTransportInfo[] = [
     caip2: "eip155:4663",
     subpath: "@bloxwap/smart-rpc/robinhood",
     href: "/docs/transports/robinhood",
+  },
+  {
+    name: "Unichain",
+    slug: "unichain",
+    family: "evm",
+    caip2: "eip155:130",
+    subpath: "@bloxwap/smart-rpc/unichain",
+    href: "/docs/transports/unichain",
+  },
+  {
+    name: "World Chain",
+    slug: "worldchain",
+    family: "evm",
+    caip2: "eip155:480",
+    subpath: "@bloxwap/smart-rpc/worldchain",
+    href: "/docs/transports/worldchain",
+  },
+  {
+    name: "Linea",
+    slug: "linea",
+    family: "evm",
+    caip2: "eip155:59144",
+    subpath: "@bloxwap/smart-rpc/linea",
+    href: "/docs/transports/linea",
+  },
+  {
+    name: "Tempo",
+    slug: "tempo",
+    family: "evm",
+    caip2: "eip155:4217",
+    subpath: "@bloxwap/smart-rpc/tempo",
+    href: "/docs/transports/tempo",
+  },
+  {
+    name: "Sonic",
+    slug: "sonic",
+    family: "evm",
+    caip2: "eip155:146",
+    subpath: "@bloxwap/smart-rpc/sonic",
+    href: "/docs/transports/sonic",
+  },
+  {
+    name: "Berachain",
+    slug: "berachain",
+    family: "evm",
+    caip2: "eip155:80094",
+    subpath: "@bloxwap/smart-rpc/berachain",
+    href: "/docs/transports/berachain",
+  },
+  {
+    name: "Scroll",
+    slug: "scroll",
+    family: "evm",
+    caip2: "eip155:534352",
+    subpath: "@bloxwap/smart-rpc/scroll",
+    href: "/docs/transports/scroll",
+  },
+  {
+    name: "Elysium",
+    slug: "elysium",
+    family: "evm",
+    caip2: "eip155:99901",
+    subpath: "@bloxwap/smart-rpc/elysium",
+    href: "/docs/transports/elysium",
+  },
+  {
+    name: "zkSync Era",
+    slug: "zksync",
+    family: "evm",
+    caip2: "eip155:324",
+    subpath: "@bloxwap/smart-rpc/zksync",
+    href: "/docs/transports/zksync",
+  },
+  {
+    name: "MegaETH",
+    slug: "megaeth",
+    family: "evm",
+    caip2: "eip155:4326",
+    subpath: "@bloxwap/smart-rpc/megaeth",
+    href: "/docs/transports/megaeth",
   },
 ] as const;
 

@@ -83,6 +83,16 @@ The package also includes these EVM transports. Each factory uses the shared Eth
 | [Gnosis](/docs/transports/gnosis/) | `gnosis` | `eip155:100` |
 | [Mantle](/docs/transports/mantle/) | `mantle` | `eip155:5000` |
 | [Flare](/docs/transports/flare/) | `flare` | `eip155:14` |
+| [Unichain](/docs/transports/unichain/) | `unichain` | `eip155:130` |
+| [World Chain](/docs/transports/worldchain/) | `worldchain` | `eip155:480` |
+| [Linea](/docs/transports/linea/) | `linea` | `eip155:59144` |
+| [Tempo](/docs/transports/tempo/) | `tempo` | `eip155:4217` |
+| [Sonic](/docs/transports/sonic/) | `sonic` | `eip155:146` |
+| [Berachain](/docs/transports/berachain/) | `berachain` | `eip155:80094` |
+| [Scroll](/docs/transports/scroll/) | `scroll` | `eip155:534352` |
+| [Elysium](/docs/transports/elysium/) | `elysium` | `eip155:99901` |
+| [zkSync Era](/docs/transports/zksync/) | `zksync` | `eip155:324` |
+| [MegaETH](/docs/transports/megaeth/) | `megaeth` | `eip155:4326` |
 
 The existing `ethereum`, `hyperevm`, and `solana` subpaths remain available. Public endpoint records expose verified restrictions; undocumented numeric quotas and optional capabilities are not assumed. See each transport's notes before enabling archive, debug/trace, finality tags, HTTP batches, or subscriptions.
 

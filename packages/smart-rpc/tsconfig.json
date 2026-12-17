@@ -78,6 +78,36 @@
       ],
       "@smart-rpc/flare": [
         "../flare/src/index.ts"
+      ],
+      "@smart-rpc/unichain": [
+        "../unichain/src/index.ts"
+      ],
+      "@smart-rpc/worldchain": [
+        "../worldchain/src/index.ts"
+      ],
+      "@smart-rpc/linea": [
+        "../linea/src/index.ts"
+      ],
+      "@smart-rpc/tempo": [
+        "../tempo/src/index.ts"
+      ],
+      "@smart-rpc/sonic": [
+        "../sonic/src/index.ts"
+      ],
+      "@smart-rpc/berachain": [
+        "../berachain/src/index.ts"
+      ],
+      "@smart-rpc/scroll": [
+        "../scroll/src/index.ts"
+      ],
+      "@smart-rpc/elysium": [
+        "../elysium/src/index.ts"
+      ],
+      "@smart-rpc/zksync": [
+        "../zksync/src/index.ts"
+      ],
+      "@smart-rpc/megaeth": [
+        "../megaeth/src/index.ts"
       ]
     }
   },

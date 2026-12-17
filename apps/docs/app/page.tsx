@@ -54,7 +54,7 @@ const GUIDES = [
     "/docs/transports/",
     "02",
     "Transports",
-    "All 22 built-in chains, CAIP-2 IDs, capabilities, and custom pools.",
+    "All 32 built-in chains, CAIP-2 IDs, capabilities, and custom pools.",
   ],
   [
     "/docs/configuration/",

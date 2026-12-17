@@ -4,8 +4,10 @@ import { arbitrum } from "../src/arbitrum.js";
 import { arc } from "../src/arc.js";
 import { avalanche } from "../src/avalanche.js";
 import { base } from "../src/base.js";
+import { berachain } from "../src/berachain.js";
 import { bsc } from "../src/bsc.js";
 import { celo } from "../src/celo.js";
+import { elysium } from "../src/elysium.js";
 import { ethereum } from "../src/ethereum.js";
 import { etherlink } from "../src/etherlink.js";
 import { flare } from "../src/flare.js";
@@ -13,15 +15,23 @@ import { gnosis } from "../src/gnosis.js";
 import { hyperevm } from "../src/hyperevm.js";
 import type { RpcPool } from "../src/index.js";
 import { ink } from "../src/ink.js";
+import { linea } from "../src/linea.js";
 import { mantle } from "../src/mantle.js";
+import { megaeth } from "../src/megaeth.js";
 import { monad } from "../src/monad.js";
 import { opbnb } from "../src/opbnb.js";
 import { optimism } from "../src/optimism.js";
 import { plasma } from "../src/plasma.js";
 import { polygon } from "../src/polygon.js";
 import { robinhood } from "../src/robinhood.js";
+import { scroll } from "../src/scroll.js";
 import { solana } from "../src/solana.js";
+import { sonic } from "../src/sonic.js";
+import { tempo } from "../src/tempo.js";
+import { unichain } from "../src/unichain.js";
+import { worldchain } from "../src/worldchain.js";
 import { xlayer } from "../src/xlayer.js";
+import { zksync } from "../src/zksync.js";
 
 type FetchFn = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
@@ -47,12 +57,14 @@ const evm = (create: (options: Record<string, unknown>) => RpcPool): Factory =>
  */
 const chains: readonly { name: string; maxLag: number; create: Factory; solana?: boolean }[] = [
   { name: "robinhood (100ms)", maxLag: 10, create: evm(robinhood) },
+  { name: "elysium (120ms)", maxLag: 8, create: evm(elysium) },
   { name: "base (200ms)", maxLag: 5, create: evm(base) },
   { name: "arbitrum (250ms)", maxLag: 4, create: evm(arbitrum) },
   { name: "opbnb (250ms)", maxLag: 4, create: evm(opbnb) },
   { name: "monad (300ms)", maxLag: 3, create: evm(monad) },
   { name: "bsc (450ms)", maxLag: 2, create: evm(bsc) },
   { name: "arc (500ms)", maxLag: 2, create: evm(arc) },
+  { name: "tempo (500ms)", maxLag: 2, create: evm(tempo) },
   { name: "avalanche (1s)", maxLag: 1, create: evm(avalanche) },
   { name: "celo (1s)", maxLag: 1, create: evm(celo) },
   { name: "ink (1s)", maxLag: 1, create: evm(ink) },
@@ -60,10 +72,18 @@ const chains: readonly { name: string; maxLag: number; create: Factory; solana?:
   { name: "hyperevm (1s)", maxLag: 1, create: evm((options) => hyperevm({ ...options, chainId: 999 })) },
   { name: "flare (1s)", maxLag: 1, create: evm(flare) },
   { name: "plasma (1s)", maxLag: 1, create: evm(plasma) },
+  { name: "unichain (1s)", maxLag: 1, create: evm(unichain) },
+  { name: "zksync (1s)", maxLag: 1, create: evm(zksync) },
+  { name: "megaeth (1s)", maxLag: 1, create: evm(megaeth) },
   { name: "etherlink (1.2s)", maxLag: 1, create: evm(etherlink) },
+  { name: "sonic (1.5s)", maxLag: 1, create: evm(sonic) },
+  { name: "polygon (1.5s)", maxLag: 1, create: evm(polygon) },
   { name: "optimism (2s)", maxLag: 1, create: evm(optimism) },
   { name: "mantle (2s)", maxLag: 1, create: evm(mantle) },
-  { name: "polygon (1.5s)", maxLag: 1, create: evm(polygon) },
+  { name: "worldchain (2s)", maxLag: 1, create: evm(worldchain) },
+  { name: "linea (2s)", maxLag: 1, create: evm(linea) },
+  { name: "berachain (2s)", maxLag: 1, create: evm(berachain) },
+  { name: "scroll (2s)", maxLag: 1, create: evm(scroll) },
   { name: "gnosis (5s slots)", maxLag: 1, create: evm(gnosis) },
   { name: "ethereum (12s)", maxLag: 1, create: evm(ethereum) },
   { name: "ethereum() on another chain id (no block time)", maxLag: 2, create: evm((options) => ethereum({ ...options, chainId: 5 })) },

@@ -106,6 +106,46 @@
     "./flare": {
       "types": "./dist/flare.d.ts",
       "import": "./dist/flare.js"
+    },
+    "./unichain": {
+      "types": "./dist/unichain.d.ts",
+      "import": "./dist/unichain.js"
+    },
+    "./worldchain": {
+      "types": "./dist/worldchain.d.ts",
+      "import": "./dist/worldchain.js"
+    },
+    "./linea": {
+      "types": "./dist/linea.d.ts",
+      "import": "./dist/linea.js"
+    },
+    "./tempo": {
+      "types": "./dist/tempo.d.ts",
+      "import": "./dist/tempo.js"
+    },
+    "./sonic": {
+      "types": "./dist/sonic.d.ts",
+      "import": "./dist/sonic.js"
+    },
+    "./berachain": {
+      "types": "./dist/berachain.d.ts",
+      "import": "./dist/berachain.js"
+    },
+    "./scroll": {
+      "types": "./dist/scroll.d.ts",
+      "import": "./dist/scroll.js"
+    },
+    "./elysium": {
+      "types": "./dist/elysium.d.ts",
+      "import": "./dist/elysium.js"
+    },
+    "./zksync": {
+      "types": "./dist/zksync.d.ts",
+      "import": "./dist/zksync.js"
+    },
+    "./megaeth": {
+      "types": "./dist/megaeth.d.ts",
+      "import": "./dist/megaeth.js"
     }
   },
   "files": [
@@ -151,6 +191,16 @@
     "@smart-rpc/gnosis": "workspace:*",
     "@smart-rpc/mantle": "workspace:*",
     "@smart-rpc/flare": "workspace:*",
+    "@smart-rpc/unichain": "workspace:*",
+    "@smart-rpc/worldchain": "workspace:*",
+    "@smart-rpc/linea": "workspace:*",
+    "@smart-rpc/tempo": "workspace:*",
+    "@smart-rpc/sonic": "workspace:*",
+    "@smart-rpc/berachain": "workspace:*",
+    "@smart-rpc/scroll": "workspace:*",
+    "@smart-rpc/elysium": "workspace:*",
+    "@smart-rpc/zksync": "workspace:*",
+    "@smart-rpc/megaeth": "workspace:*",
     "esbuild": "^0.28.2"
   }
 }

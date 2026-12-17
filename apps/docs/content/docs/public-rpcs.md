@@ -1,9 +1,9 @@
 ---
 title: Public RPC registry
-description: Built-in keyless HTTPS defaults across 28 networks, covering archive flags, rate limits, and batch policies.
+description: Built-in keyless HTTPS defaults across 38 networks, covering archive flags, rate limits, and batch policies.
 ---
 
-Reviewed on 2026-11-07, re-audited on 2026-11-08, verified for release on 2026-11-17, and performance-refreshed across all chains on 2026-12-08. The built-in transports cover 28 networks with 118 keyless public HTTPS endpoints (including 7 eligible HyperEVM mainnet sources in its rolling ranking file). See the [performance audit](/docs/performance-audit/) for measurements and limitations. Each standard chain registry has at most five defaults; smaller lists are intentional where fewer fast, burst-stable services could be substantiated. The registry is a researched snapshot, not a claim that every public RPC has been found or will remain available.
+Reviewed on 2026-11-07, re-audited on 2026-11-08, verified for release on 2026-11-17, performance-refreshed on 2026-12-08, and expanded with 10 live-verified EVM networks on 2026-12-17. The built-in transports cover 38 networks with 162 keyless public HTTPS endpoints (including 7 eligible HyperEVM mainnet sources in its rolling ranking file). See the [performance audit](/docs/performance-audit/) for measurements and limitations. Each standard chain registry has at most five defaults; smaller lists are intentional where fewer fast, burst-stable services could be substantiated. The registry is a researched snapshot, not a claim that every public RPC has been found or will remain available.
 
 ## How the defaults work
 
@@ -31,9 +31,11 @@ The exact URLs, providers, sources, budgets, capabilities, and method restrictio
 | `@bloxwap/smart-rpc/arc` | `ARC_MAINNET_REGISTRY` | Arc, `eip155:5042` | 5 |
 | `@bloxwap/smart-rpc/avalanche` | `AVALANCHE_MAINNET_REGISTRY` | Avalanche C-Chain, `eip155:43114` | 5 |
 | `@bloxwap/smart-rpc/base` | `BASE_MAINNET_REGISTRY` | Base, `eip155:8453` | 5 |
+| `@bloxwap/smart-rpc/berachain` | `BERACHAIN_MAINNET_REGISTRY` | Berachain, `eip155:80094` | 5 |
 | `@bloxwap/smart-rpc/bsc` | `BSC_MAINNET_REGISTRY` | BNB Smart Chain, `eip155:56` | 5 |
 | `@bloxwap/smart-rpc/celo` | `CELO_MAINNET_REGISTRY` | Celo, `eip155:42220` | 5 |
 | `@bloxwap/smart-rpc/celo` | `CELO_SEPOLIA_REGISTRY` | Celo Sepolia, `eip155:11142220` | 4 |
+| `@bloxwap/smart-rpc/elysium` | `ELYSIUM_MAINNET_REGISTRY` | Elysium, `eip155:99901` | 3 |
 | `@bloxwap/smart-rpc/ethereum` | `ETHEREUM_MAINNET_REGISTRY` | Ethereum, `eip155:1` | 5 |
 | `@bloxwap/smart-rpc/etherlink` | `ETHERLINK_MAINNET_REGISTRY` | Etherlink, `eip155:42793` | 3 |
 | `@bloxwap/smart-rpc/flare` | `FLARE_MAINNET_REGISTRY` | Flare, `eip155:14` | 5 |
@@ -41,20 +43,28 @@ The exact URLs, providers, sources, budgets, capabilities, and method restrictio
 | `@bloxwap/smart-rpc/hyperevm` | `HYPEREVM_MAINNET_REGISTRY` | HyperEVM, `eip155:999` | 7 |
 | `@bloxwap/smart-rpc/hyperevm` | `HYPEREVM_TESTNET_REGISTRY` | HyperEVM testnet, `eip155:998` | 2 |
 | `@bloxwap/smart-rpc/ink` | `INK_MAINNET_REGISTRY` | Ink, `eip155:57073` | 5 |
+| `@bloxwap/smart-rpc/linea` | `LINEA_MAINNET_REGISTRY` | Linea, `eip155:59144` | 5 |
 | `@bloxwap/smart-rpc/mantle` | `MANTLE_MAINNET_REGISTRY` | Mantle, `eip155:5000` | 4 |
+| `@bloxwap/smart-rpc/megaeth` | `MEGAETH_MAINNET_REGISTRY` | MegaETH, `eip155:4326` | 5 |
 | `@bloxwap/smart-rpc/monad` | `MONAD_MAINNET_REGISTRY` | Monad, `eip155:143` | 5 |
 | `@bloxwap/smart-rpc/opbnb` | `OPBNB_MAINNET_REGISTRY` | opBNB, `eip155:204` | 4 |
 | `@bloxwap/smart-rpc/optimism` | `OPTIMISM_MAINNET_REGISTRY` | OP Mainnet, `eip155:10` | 5 |
 | `@bloxwap/smart-rpc/plasma` | `PLASMA_MAINNET_REGISTRY` | Plasma, `eip155:9745` | 3 |
 | `@bloxwap/smart-rpc/polygon` | `POLYGON_MAINNET_REGISTRY` | Polygon, `eip155:137` | 5 |
 | `@bloxwap/smart-rpc/robinhood` | `ROBINHOOD_MAINNET_REGISTRY` | Robinhood Chain, `eip155:4663` | 5 |
+| `@bloxwap/smart-rpc/scroll` | `SCROLL_MAINNET_REGISTRY` | Scroll, `eip155:534352` | 5 |
 | `@bloxwap/smart-rpc/solana` | `MAINNET_REGISTRY` | Solana mainnet | 4 |
 | `@bloxwap/smart-rpc/solana` | `DEVNET_REGISTRY` | Solana devnet | 1 |
 | `@bloxwap/smart-rpc/solana` | `TESTNET_REGISTRY` | Solana testnet | 2 |
+| `@bloxwap/smart-rpc/sonic` | `SONIC_MAINNET_REGISTRY` | Sonic, `eip155:146` | 5 |
+| `@bloxwap/smart-rpc/tempo` | `TEMPO_MAINNET_REGISTRY` | Tempo, `eip155:4217` | 4 |
 | `@bloxwap/smart-rpc/tron` | `TRON_MAINNET_REGISTRY` | Tron mainnet, `tron:0x2b6653dc` | 5 |
 | `@bloxwap/smart-rpc/tron` | `TRON_SHASTA_REGISTRY` | Tron Shasta testnet, `tron:0x94a9059e` | 2 |
 | `@bloxwap/smart-rpc/tron` | `TRON_NILE_REGISTRY` | Tron Nile testnet, `tron:0xcd8690dc` | 3 |
+| `@bloxwap/smart-rpc/unichain` | `UNICHAIN_MAINNET_REGISTRY` | Unichain, `eip155:130` | 5 |
+| `@bloxwap/smart-rpc/worldchain` | `WORLDCHAIN_MAINNET_REGISTRY` | World Chain, `eip155:480` | 2 |
 | `@bloxwap/smart-rpc/xlayer` | `XLAYER_MAINNET_REGISTRY` | X Layer, `eip155:196` | 4 |
+| `@bloxwap/smart-rpc/zksync` | `ZKSYNC_MAINNET_REGISTRY` | zkSync Era, `eip155:324` | 5 |
 
 The corresponding `*_ENDPOINTS` exports retain the existing public APIs. Ethereum and most EVM chains export URL arrays; Solana exports endpoint configuration arrays including labels and budgets. Use a registry when its metadata must be retained.
 
@@ -77,16 +87,17 @@ Lag tolerance follows each chain's block time. A transport that declares `blockT
 | Network | Block time | Default `maxLag` |
 | --- | ---: | ---: |
 | Robinhood Chain | 100ms | 10 |
+| Elysium | 120ms | 8 |
 | Base | 200ms | 5 |
 | Solana (all clusters) | 220ms slots | 5 |
 | Arbitrum One, opBNB | 250ms | 4 |
 | Monad | 300ms | 3 |
 | BNB Smart Chain | 450ms | 2 |
-| Arc | 500ms | 2 |
-| Avalanche C-Chain, Celo, Ink, X Layer, HyperEVM, Flare, Plasma | 1s | 1 |
+| Arc, Tempo | 500ms | 2 |
+| Avalanche C-Chain, Celo, Ink, X Layer, HyperEVM, Flare, Plasma, Unichain, zkSync Era, MegaETH | 1s | 1 |
 | Etherlink | 1.2s | 1 |
-| Polygon | 1.5s | 1 |
-| OP Mainnet, Mantle | 2s | 1 |
+| Polygon, Sonic | 1.5s | 1 |
+| OP Mainnet, Mantle, World Chain, Linea, Berachain, Scroll | 2s | 1 |
 | Gnosis | 5s slots | 1 |
 | Ethereum | 12s slots | 1 |
 

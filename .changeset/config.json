@@ -31,6 +31,16 @@
     "@smart-rpc/celo",
     "@smart-rpc/gnosis",
     "@smart-rpc/mantle",
-    "@smart-rpc/flare"
+    "@smart-rpc/flare",
+    "@smart-rpc/unichain",
+    "@smart-rpc/worldchain",
+    "@smart-rpc/linea",
+    "@smart-rpc/tempo",
+    "@smart-rpc/sonic",
+    "@smart-rpc/berachain",
+    "@smart-rpc/scroll",
+    "@smart-rpc/elysium",
+    "@smart-rpc/zksync",
+    "@smart-rpc/megaeth"
   ]
 }
