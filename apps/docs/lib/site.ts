@@ -7,7 +7,7 @@ export const siteDescription =
   "Adaptive, latency-aware multi-chain JSON-RPC routing across 32 chains (EVM, Solana, and Tron) with zero-config public defaults, bounded caching, in-flight coalescing, racing, and circuit breakers.";
 export const productName = "Smart RPC";
 export const packageName = "@bloxwap/smart-rpc";
-export const packageVersion = "0.8.0";
+export const packageVersion = "0.9.0";
 
 /** Prefix static asset paths with basePath. Next.js <Link> applies basePath automatically. */
 export function assetUrl(path: string): string {

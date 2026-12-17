@@ -1,5 +1,15 @@
 # @bloxwap/smart-rpc
 
+## 0.9.0
+
+### Minor Changes
+
+- e03b87c: Add 10 built-in EVM chain transports, expand keyed providers, and lock tree-shaking guarantees across all 32 subpaths.
+
+  - **10 new EVM chain subpaths** (bringing the package to 32 built-in chains / 38 networks): `@bloxwap/smart-rpc/unichain` (`eip155:130`), `/worldchain` (`eip155:480`), `/linea` (`eip155:59144`), `/tempo` (`eip155:4217`), `/sonic` (`eip155:146`), `/berachain` (`eip155:80094`), `/scroll` (`eip155:534352`), `/elysium` (`eip155:99901`), `/zksync` (`eip155:324`), and `/megaeth` (`eip155:4326`), each backed by live-verified keyless public RPC registries with measured capabilities and block cadences.
+  - **Keyed provider expansion (`createProviders`)**: Added live-verified Alchemy, dRPC, and Dwellir endpoints for all 10 new chains and OnFinality endpoints for Unichain, Sonic, zkSync Era, and Scroll.
+  - **Tree-shaking hardening & verification**: Kept all new registries side-effect free with `/* @__PURE__ */` URL derivation so constant-only imports drop registries, pools, and `viem`, and expanded esbuild bundle tests verifying every subpath (`ethereum`..`megaeth`, `solana`, `tron`, root `createSmartRpc`, root `createProviders`, and selective multi-chain bundles) excludes unused chains and registries.
+
 ## 0.8.0
 
 ### Minor Changes

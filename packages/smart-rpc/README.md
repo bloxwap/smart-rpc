@@ -32,7 +32,7 @@ HTTP requests use `fetch` on every chain. The EVM transports load the included `
 
 ## Release status
 
-[Version 0.8.0 on npm](https://www.npmjs.com/package/@bloxwap/smart-rpc/v/0.8.0) lets warmup return after the first endpoint verifies its chain and speeds up EVM probes. Expect breaking changes before `1.0`. See the [changelog](https://github.com/bloxwap/smart-rpc/blob/main/packages/smart-rpc/CHANGELOG.md) before upgrading.
+[Version 0.9.0 on npm](https://www.npmjs.com/package/@bloxwap/smart-rpc/v/0.9.0) adds 10 built-in EVM chain transports (32 chains total), expands keyed-provider coverage, and verifies per-subpath tree-shaking across every entrypoint. Expect breaking changes before `1.0`. See the [changelog](https://github.com/bloxwap/smart-rpc/blob/main/packages/smart-rpc/CHANGELOG.md) before upgrading.
 
 ## Usage
 
