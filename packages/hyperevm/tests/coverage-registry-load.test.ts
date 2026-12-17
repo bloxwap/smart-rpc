@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 
 import liveRanking from "../registry/mainnet.json" with { type: "json" };
 import type { MainnetRegistryFile, MainnetRegistryRow } from "../src/registry/data.js";
+import { MAX_ELIGIBLE_MEDIAN_LAG } from "../src/registry/policy.js";
 
 const RANKING_MODULE = "../registry/mainnet.json";
 const SOURCE_URLS = [
@@ -89,6 +90,37 @@ describe("HyperEVM registry loading", () => {
   test("refuses to load a ranking that swaps a source endpoint for an unknown URL", async () => {
     await expect(loadWith(ranking([...SOURCE_URLS.slice(0, 7), "https://unknown.example/evm"].map(offline))))
       .rejects.toThrow("HyperEVM ranking data is missing https://hyperevm.rpc.sentio.xyz.");
+  });
+
+  test("disqualifies an endpoint whose medianLag exceeds MAX_ELIGIBLE_MEDIAN_LAG", async () => {
+    const lagging: MainnetRegistryRow = {
+      url: SOURCE_URLS[0],
+      eligible: true,
+      weight: 1,
+      rank: 1,
+      stats: {
+        observations: 6,
+        successes: 6,
+        uptime: 1,
+        latencyMs: 120,
+        tailMs: 200,
+        medianLag: MAX_ELIGIBLE_MEDIAN_LAG + 1,
+        established: true,
+        precompileOk: true,
+      },
+    };
+    const registry = await loadWith(ranking([
+      lagging,
+      ranked(SOURCE_URLS[1], 2, 1),
+      ...SOURCE_URLS.slice(2).map(offline),
+    ]));
+    expect(registry.HYPEREVM_MAINNET_ENDPOINTS).toEqual([SOURCE_URLS[1]]);
+    expect(registry.HYPEREVM_MAINNET_REGISTRY[0]).toMatchObject({ url: SOURCE_URLS[1], rank: 1, eligible: true, weight: 1 });
+    expect(registry.HYPEREVM_MAINNET_REGISTRY.find(({ url }) => url === SOURCE_URLS[0])).toMatchObject({
+      eligible: false,
+      weight: 0,
+      rank: null,
+    });
   });
 
   test("refuses to load a ranking document that fails validation", async () => {
