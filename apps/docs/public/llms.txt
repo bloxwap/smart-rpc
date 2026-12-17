@@ -1,6 +1,6 @@
 # @bloxwap/smart-rpc
 
-> Adaptive, latency-aware multi-chain JSON-RPC router for EVM, SVM, Tron, Bitcoin, TON, and XRPL. One tree-shakeable TypeScript package (`v0.9.0`, MIT) covering 57 built-in chains with zero-config public defaults, keyed provider support, bounded caching, in-flight coalescing, racing, and circuit breakers.
+> Adaptive, latency-aware multi-chain JSON-RPC router for EVM, SVM, Tron, Bitcoin, TON, and XRPL. One tree-shakeable TypeScript package (`v0.10.0`, MIT) covering 57 built-in chains with zero-config public defaults, keyed provider support, bounded caching, in-flight coalescing, racing, and circuit breakers.
 
 ## Install
 

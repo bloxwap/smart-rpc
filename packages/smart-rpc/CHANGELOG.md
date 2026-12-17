@@ -1,5 +1,21 @@
 # @bloxwap/smart-rpc
 
+## 0.10.0
+
+### Minor Changes
+
+- 63271c3: Add 25 built-in chain transports (21 EVM + Eclipse, Bitcoin, TON, and XRPL), expand keyed providers and request scoping, and verify per-subpath tree-shaking across all 57 subpaths.
+
+  - **12 Tier 2b EVM chain subpaths** (Relay + LI.FI): `@bloxwap/smart-rpc/soneium` (`eip155:1868`), `/katana` (`eip155:747474`), `/plume` (`eip155:98866`), `/cronos` (`eip155:25`), `/ronin` (`eip155:2020`), `/apechain` (`eip155:33139`), `/flow` (`eip155:747`), `/metis` (`eip155:1088`), `/morph` (`eip155:2818`), `/mode` (`eip155:34443`), `/somnia` (`eip155:5031`), and `/stable` (`eip155:988`).
+  - **9 Tier 2c EVM chain subpaths** (Relay): `@bloxwap/smart-rpc/bob` (`eip155:60808`), `/boba` (`eip155:288`), `/doma` (`eip155:97477`), `/gensyn` (`eip155:685689`), `/manta` (`eip155:169`), `/shape` (`eip155:360`), `/zora` (`eip155:7777777`), `/mythos` (`eip155:42018`), and `/zircuit` (`eip155:48900`).
+  - **4 multi-provider non-EVM chain subpaths** (bringing the package to 57 built-in chains / 68 networks / 240 keyless public endpoints):
+    - `@bloxwap/smart-rpc/eclipse` (`solana:eclipse`, `solana:eclipse-testnet`): SVM transport composing the extracted `@smart-rpc/solana/svm` core so Eclipse bundles exclude Solana's public registries.
+    - `@bloxwap/smart-rpc/bitcoin` (`bip122:000000000019d6689c085ae165831e93`, `bitcoin:mainnet`, `bitcoin:testnet`, `bitcoin:testnet4`): hybrid Bitcoin Core JSON-RPC + Esplora REST pool with genesis-hash identity verification.
+    - `@bloxwap/smart-rpc/ton` (`ton:mainnet`, `ton:-239`, `ton:testnet`, `ton:-3`): TON HTTP API v2 JSON-RPC transport with canonical zero-state `init.root_hash` identity verification.
+    - `@bloxwap/smart-rpc/xrpl` (`xrpl:0`, `xrpl:mainnet`, `xrpl:1`, `xrpl:testnet`): XRPL `rippled` JSON-RPC transport with `server_info` `network_id` verification.
+  - **Request scoping & keyed providers**: Added `BITCOIN_CATEGORY_METHODS`, `TON_CATEGORY_METHODS`, and `XRPL_CATEGORY_METHODS` scopes in `@bloxwap/smart-rpc` and expanded `createProviders()` across Alchemy, dRPC, Dwellir, and OnFinality (including Bitcoin, TON, and XRPL).
+  - **Tree-shaking verification**: Verified all 57 chain subpaths, root imports, and constant-only imports bundle cleanly with zero cross-chain leakage and zero `viem` leakage on non-EVM or root imports.
+
 ## 0.9.0
 
 ### Minor Changes

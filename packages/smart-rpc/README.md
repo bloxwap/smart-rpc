@@ -32,7 +32,7 @@ HTTP requests use `fetch` on every chain. The EVM transports load the included `
 
 ## Release status
 
-[Version 0.9.0 on npm](https://www.npmjs.com/package/@bloxwap/smart-rpc/v/0.9.0) adds 10 built-in EVM chain transports (32 chains total), expands keyed-provider coverage, and verifies per-subpath tree-shaking across every entrypoint. Expect breaking changes before `1.0`. See the [changelog](https://github.com/bloxwap/smart-rpc/blob/main/packages/smart-rpc/CHANGELOG.md) before upgrading.
+[Version 0.10.0 on npm](https://www.npmjs.com/package/@bloxwap/smart-rpc/v/0.10.0) adds 25 built-in chain transports — 21 EVM chains plus Eclipse (SVM), Bitcoin (JSON-RPC + Esplora REST), TON (HTTP API v2), and XRPL (`rippled` JSON-RPC) — bringing the package to 57 chains (68 networks) with expanded keyed-provider coverage, request scopes, and per-subpath tree-shaking verification. Expect breaking changes before `1.0`. See the [changelog](https://github.com/bloxwap/smart-rpc/blob/main/packages/smart-rpc/CHANGELOG.md) before upgrading.
 
 ## Usage
 
