@@ -28,7 +28,7 @@ jobs:
   security:
     # Release scan, parallel with check. Skipped on PRs.
     if: github.event_name != 'pull_request'
-    uses: bloxwap/.github/.github/workflows/security-scan.yml@feb5b214459108e01d572d2f93115a6fe3533f3f # v1.1.1
+    uses: bloxwap/.github/.github/workflows/security-scan.yml@c5218cfdc6193c34372bf94d48c9a89c0e75c9c9 # v1.2.0
     permissions:
       contents: read
     with:
@@ -39,9 +39,8 @@ jobs:
       SLACK_WEBHOOK_URL: ${{ secrets.SLACK_SECURITY_WEBHOOK_URL }}
 
   check:
-    # Fork guard: never run fork PR code on self-hosted minis
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, macOS, ARM64]
+    # GitHub-hosted ubuntu-24.04 is free on public repos and provides 1 Gbps Pages upload + native GNU tar.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -61,31 +60,13 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "24"
+          cache: pnpm
 
       - name: Install
         run: pnpm install --frozen-lockfile --prefer-offline --filter @bloxwap/smart-rpc-docs
 
       - name: Typecheck and build static site
         run: pnpm --filter @bloxwap/smart-rpc-docs check && pnpm --filter @bloxwap/smart-rpc-docs build
-
-      # Deploy only runs on main/workflow_dispatch; PRs skip Pages artifact packaging.
-      # upload-pages-artifact invokes `gtar` on macOS.
-      - name: Check GNU tar
-        if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
-        run: |
-          if ! command -v gtar >/dev/null 2>&1; then
-            for prefix in /opt/homebrew /usr/local; do
-              if [ -x "$prefix/bin/gtar" ]; then
-                echo "$prefix/bin" >> "$GITHUB_PATH"
-                export PATH="$prefix/bin:$PATH"
-                break
-              fi
-            done
-          fi
-          if ! command -v gtar >/dev/null 2>&1; then
-            echo '::error::gtar (GNU tar) is required for actions/upload-pages-artifact on macOS. Install with: brew install gnu-tar'
-            exit 1
-          fi
 
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
@@ -95,7 +76,7 @@ jobs:
   deploy:
     needs: [check, security]
     if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
-    runs-on: [self-hosted, macOS, ARM64]
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     concurrency:
       group: github-pages
