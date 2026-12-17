@@ -185,20 +185,30 @@ export {
 } from "./race.js";
 export { createSmartRpc, type SmartRpc } from "./router.js";
 export {
+  BITCOIN_CATEGORY_METHODS,
   categorizeRpcMethod,
+  compileBitcoinRequestScope,
   compileEvmRequestScope,
   compileRequestScope,
   compileSolanaRequestScope,
+  compileTonRequestScope,
   compileTronRequestScope,
+  compileXrplRequestScope,
   EVM_CATEGORY_METHODS,
   SOLANA_CATEGORY_METHODS,
+  TON_CATEGORY_METHODS,
   TRON_CATEGORY_METHODS,
+  XRPL_CATEGORY_METHODS,
   validateRequestScope,
+  type BitcoinRequestCategory,
   type EvmRequestCategory,
   type RequestCategory,
   type RequestScope,
+  type ScopeProtocol,
   type SolanaRequestCategory,
+  type TonRequestCategory,
   type TronRequestCategory,
+  type XrplRequestCategory,
 } from "./scope.js";
 export type { PublicRpcEndpoint } from "./registry.js";
 export {

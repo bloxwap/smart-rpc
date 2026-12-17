@@ -12,9 +12,13 @@ const EVM_CHAINS = {
   opbnb: 204, arc: 5042, etherlink: 42793, avalanche: 43114, celo: 42220,
   gnosis: 100, mantle: 5000, flare: 14, unichain: 130, worldchain: 480,
   linea: 59144, tempo: 4217, sonic: 146, berachain: 80094, scroll: 534352,
-  elysium: 99901, zksync: 324, megaeth: 4326,
+  elysium: 99901, zksync: 324, megaeth: 4326, soneium: 1868, katana: 747474,
+  plume: 98866, cronos: 25, ronin: 2020, apechain: 33139, flow: 747,
+  metis: 1088, morph: 2818, mode: 34443, somnia: 5031, stable: 988,
+  bob: 60808, boba: 288, doma: 97477, gensyn: 685689, manta: 169,
+  shape: 360, zora: 7777777, mythos: 42018, zircuit: 48900,
 };
-const PROTOCOLS = ["ethereum", "hyperevm", "solana", ...Object.keys(EVM_CHAINS)];
+const PROTOCOLS = ["ethereum", "hyperevm", "solana", "eclipse", ...Object.keys(EVM_CHAINS)];
 
 const HELP = `Usage: node scripts/check-rpcs.mjs [options]
 
@@ -119,6 +123,21 @@ export async function loadRegistries(protocol, importModule = (specifier) => imp
       identity: solana[`${network.toUpperCase()}_GENESIS_HASH`],
       entries: solana[`${network.toUpperCase()}_REGISTRY`],
     })));
+  }
+  if (!protocol || protocol === "eclipse") {
+    const eclipse = await importModule("../packages/smart-rpc/dist/eclipse.js");
+    groups.push(
+      {
+        protocol: "eclipse", network: "mainnet", chainId: "solana:eclipse",
+        identity: eclipse.ECLIPSE_MAINNET_GENESIS_HASH,
+        entries: eclipse.ECLIPSE_MAINNET_REGISTRY,
+      },
+      {
+        protocol: "eclipse", network: "testnet", chainId: "solana:eclipse-testnet",
+        identity: eclipse.ECLIPSE_TESTNET_GENESIS_HASH,
+        entries: eclipse.ECLIPSE_TESTNET_REGISTRY,
+      },
+    );
   }
   for (const [name, identity] of Object.entries(EVM_CHAINS)) {
     if (protocol && protocol !== name) continue;
@@ -269,7 +288,10 @@ export function latencySummary(checks) {
 
 export async function checkEndpoint(group, entry, options, pace) {
   const started = performance.now();
-  const isSolana = group.protocol === "solana";
+  const isSolana = group.protocol === "solana" || group.protocol === "eclipse";
+  const callTarget = group.protocol === "flow"
+    ? "0x000000000000000000000000000000000000dEaD"
+    : "0x0000000000000000000000000000000000000000";
   const checks = [];
   const reads = [
     { method: isSolana ? "getSlot" : "eth_blockNumber", params: isSolana ? [{ commitment: "processed" }] : [] },
@@ -279,7 +301,7 @@ export async function checkEndpoint(group, entry, options, pace) {
         : ["0x0000000000000000000000000000000000000000", "latest"],
     }] : []),
     ...(options.state && !isSolana ? [{
-      method: "eth_call", params: [{ to: "0x0000000000000000000000000000000000000000", data: "0x" }, "latest"],
+      method: "eth_call", params: [{ to: callTarget, data: "0x" }, "latest"],
     }] : []),
   ];
   const methods = [

@@ -6,21 +6,11 @@
  * @module
  */
 
-import { createCorePool } from "@smart-rpc/core/pool";
 import type { RpcProviders } from "@smart-rpc/core/providers";
 import type { RequestScope } from "@smart-rpc/core/scope-common";
-import { compileSolanaRequestScope } from "@smart-rpc/core/scope-solana";
 import type { PoolOptions, RpcPool } from "@smart-rpc/core/types";
 
-import { jsonRpcCaller, type FetchLike } from "./client.js";
-import {
-  compileSafeSolanaMethod,
-  isHeadSensitiveSolanaMethod,
-  isSolanaRateLimit,
-  isSolanaRebroadcast,
-  parseSlot,
-  solanaCachePolicy,
-} from "./methods.js";
+import type { FetchLike } from "./client.js";
 import {
   defaultChainIds,
   defaultEndpoints,
@@ -28,6 +18,7 @@ import {
   type SolanaCluster,
   type SolanaEndpointConfig,
 } from "./registry.js";
+import { svmTransport } from "./svm.js";
 
 export interface SolanaOptions extends Omit<PoolOptions, "endpoints" | "policy"> {
   /** Cluster whose default endpoints and genesis hash are used. Default: `"mainnet"`. */
@@ -75,75 +66,22 @@ export function solana(options: SolanaOptions = {}): RpcPool {
     chainIds: _chainIds,
     endpoints: _endpoints,
     providers: _providers,
-    scope,
     genesisHash: _genesisHash,
-    commitment,
-    fetchFn,
-    nonSafeMethods,
-    safeMethods,
     slotTimeMs,
-    ...poolOptions
+    ...rest
   } = options;
-  void _chainIds;
-  void _genesisHash;
   void _cluster;
+  void _chainIds;
   void _endpoints;
   void _providers;
-  const identityMethod = options.verifyIdentity !== false ? "getGenesisHash" : undefined;
-  const poolScope = compileSolanaRequestScope(scope, identityMethod);
-  const isSafeMethod = compileSafeSolanaMethod(nonSafeMethods, safeMethods);
-  return createCorePool({
-    ...poolOptions,
-    endpoints: endpoints.map((input) => {
-      const config = typeof input === "string" ? { url: input } : input;
-      const unsupported = new Set(config.unsupportedMethods ?? []);
-      const endpointScope = compileSolanaRequestScope(config.scope, identityMethod);
-      return {
-        id: config.label,
-        url: config.publicUrl ?? config.url,
-        weight: config.weight,
-        weighting: config.weighting,
-        tier: config.tier,
-        transport: config.transport,
-        rps: config.rps,
-        burst: config.burst,
-        credentials: solanaCredentialKey(config.headers, config.publicUrl !== undefined ? config.url : undefined),
-        providerGroup: config.providerGroup,
-        providerBudget: config.providerBudget,
-        crossChainBudget: config.crossChainBudget,
-        call: jsonRpcCaller(config.url, fetchFn, config.headers, config.publicUrl),
-        supports: (method: string): boolean =>
-          !unsupported.has(method) && (!poolScope || poolScope(method)) && (!endpointScope || endpointScope(method)),
-      };
-    }),
-    policy: {
-      chainIds,
-      probeMethod: "getSlot",
-      probeParams: [{ commitment: commitment ?? "processed" }],
-      parseHead: parseSlot,
-      identityMethod: "getGenesisHash",
-      identityParams: [],
-      expectedIdentity: genesis,
-      parseIdentity: (result: unknown): string | null =>
-        typeof result === "string" && result.length > 0 ? result : null,
-      isSafeMethod,
-      shareId: JSON.stringify({
-        cluster,
-        commitment: commitment ?? "processed",
-        genesis,
-        nonSafeMethods: nonSafeMethods ?? [],
-        safeMethods: safeMethods ?? [],
-        slotTimeMs: slotTimeMs ?? SOLANA_SLOT_TIME_MS,
-        fetch: functionId(fetchFn),
-        scope: scope ?? null,
-      }),
-      isRebroadcastMethod: isSolanaRebroadcast,
-      isHeadSensitive: isHeadSensitiveSolanaMethod,
-      isRateLimited: isSolanaRateLimit,
-      cachePolicy: solanaCachePolicy(),
-      pin: false,
-      blockTimeMs: slotTimeMs ?? SOLANA_SLOT_TIME_MS,
-    },
+  void _genesisHash;
+  return svmTransport({
+    ...rest,
+    clusterKey: cluster,
+    genesisHash: genesis,
+    chainIds,
+    endpoints,
+    slotTimeMs: slotTimeMs ?? SOLANA_SLOT_TIME_MS,
   });
 }
 
@@ -174,19 +112,6 @@ function mergeSolanaProviders(
   return providers.includePublicDefaults ? [...keyed, ...baseEndpoints] : keyed;
 }
 
-function solanaCredentialKey(
-  headers: Readonly<Record<string, string>> | undefined,
-  secretUrl?: string | undefined,
-): string | undefined {
-  const entries = headers
-    ? Object.entries(headers)
-        .map(([name, value]) => [name.toLowerCase(), value] as const)
-        .sort(([left], [right]) => left.localeCompare(right))
-    : [];
-  if (entries.length === 0 && secretUrl === undefined) return undefined;
-  return secretUrl === undefined ? JSON.stringify(entries) : JSON.stringify([entries, secretUrl]);
-}
-
 function assertSolanaChainIds(
   cluster: SolanaCluster,
   chainIds: readonly string[],
@@ -206,18 +131,4 @@ function assertSolanaChainIds(
   throw new Error(
     `solana() chainIds must be ${alias} and ${genesisId} unless endpoints and genesisHash are both set and the genesis id is included. Got ${chainIds.join(", ")}.`,
   );
-}
-
-const functionIds = new WeakMap<object, number>();
-let nextFunctionId = 1;
-
-function functionId(value: object | undefined): string {
-  if (!value) return "";
-  let id = functionIds.get(value);
-  if (id === undefined) {
-    id = nextFunctionId;
-    nextFunctionId += 1;
-    functionIds.set(value, id);
-  }
-  return String(id);
 }

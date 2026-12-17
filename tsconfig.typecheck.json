@@ -10,6 +10,7 @@
       "@bloxwap/smart-rpc/*": ["./packages/smart-rpc/src/*.ts"],
       "@smart-rpc/core/*": ["./packages/core/src/*.ts"],
       "@smart-rpc/ethereum/*": ["./packages/ethereum/src/*.ts"],
+      "@smart-rpc/solana/*": ["./packages/solana/src/*.ts"],
       "@smart-rpc/*": ["./packages/*/src/index.ts"]
     }
   },

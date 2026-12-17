@@ -12,7 +12,7 @@
 
 ## Features
 
-- **Multi-chain routing.** Route requests by CAIP-2 chain ID across 32 built-in EVM, Solana, and Tron transports.
+- **Multi-chain routing.** Route requests by CAIP-2 chain ID across 57 built-in EVM, SVM, Tron, Bitcoin, TON, and XRPL transports.
 - **Adaptive endpoint selection.** Per-method latency scoring, safe-read racing, failover, bounded retries, circuit breakers, and chain-identity checks.
 - **Bounded caching.** Freshness-aware reads, in-flight coalescing, rolling log indexes, reorg invalidation, and optional warm-start score persistence.
 - **Provider-aware traffic control.** Endpoint and provider-group budgets, rate-limit cooldowns, head-lag awareness, and capability-aware routing.
@@ -26,7 +26,7 @@
 npm install @bloxwap/smart-rpc
 ```
 
-Node.js `>=22.12.0` is required. The package is ESM-only (`sideEffects: false`) and includes all 32 built-in transports. HTTP requests use `fetch`. The EVM transports load the included `viem` dependency when a WebSocket connection is needed.
+Node.js `>=22.12.0` is required. The package is ESM-only (`sideEffects: false`) and includes all 57 built-in transports. HTTP requests use `fetch`. The EVM transports load the included `viem` dependency when a WebSocket connection is needed.
 
 ## Release status
 

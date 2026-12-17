@@ -12,7 +12,7 @@
 
 ## Features
 
-- **Multi-chain routing.** Route requests by CAIP-2 chain ID across 32 built-in EVM, Solana, and Tron transports.
+- **Multi-chain routing.** Route requests by CAIP-2 chain ID across 57 built-in EVM, SVM, Tron, Bitcoin, TON, and XRPL transports.
 - **Adaptive endpoint selection.** Per-method latency scoring, safe-read racing, failover, bounded retries, circuit breakers, and chain-identity checks.
 - **Bounded caching.** Freshness-aware reads, in-flight coalescing, rolling log indexes, reorg invalidation, and optional warm-start score persistence.
 - **Provider-aware traffic control.** Endpoint and provider-group budgets, rate-limit cooldowns, head-lag awareness, and capability-aware routing.
@@ -94,8 +94,33 @@ Import each transport factory from its subpath of `@bloxwap/smart-rpc`:
 | [Elysium](https://bloxwap.github.io/smart-rpc/docs/transports/elysium/) | `elysium` | `eip155:99901` |
 | [zkSync Era](https://bloxwap.github.io/smart-rpc/docs/transports/zksync/) | `zksync` | `eip155:324` |
 | [MegaETH](https://bloxwap.github.io/smart-rpc/docs/transports/megaeth/) | `megaeth` | `eip155:4326` |
+| [Soneium](https://bloxwap.github.io/smart-rpc/docs/transports/soneium/) | `soneium` | `eip155:1868` |
+| [Katana](https://bloxwap.github.io/smart-rpc/docs/transports/katana/) | `katana` | `eip155:747474` |
+| [Plume](https://bloxwap.github.io/smart-rpc/docs/transports/plume/) | `plume` | `eip155:98866` |
+| [Cronos](https://bloxwap.github.io/smart-rpc/docs/transports/cronos/) | `cronos` | `eip155:25` |
+| [Ronin](https://bloxwap.github.io/smart-rpc/docs/transports/ronin/) | `ronin` | `eip155:2020` |
+| [ApeChain](https://bloxwap.github.io/smart-rpc/docs/transports/apechain/) | `apechain` | `eip155:33139` |
+| [Flow EVM](https://bloxwap.github.io/smart-rpc/docs/transports/flow/) | `flow` | `eip155:747` |
+| [Metis](https://bloxwap.github.io/smart-rpc/docs/transports/metis/) | `metis` | `eip155:1088` |
+| [Morph](https://bloxwap.github.io/smart-rpc/docs/transports/morph/) | `morph` | `eip155:2818` |
+| [Mode](https://bloxwap.github.io/smart-rpc/docs/transports/mode/) | `mode` | `eip155:34443` |
+| [Somnia](https://bloxwap.github.io/smart-rpc/docs/transports/somnia/) | `somnia` | `eip155:5031` |
+| [Stable](https://bloxwap.github.io/smart-rpc/docs/transports/stable/) | `stable` | `eip155:988` |
+| [BOB](https://bloxwap.github.io/smart-rpc/docs/transports/bob/) | `bob` | `eip155:60808` |
+| [Boba Network](https://bloxwap.github.io/smart-rpc/docs/transports/boba/) | `boba` | `eip155:288` |
+| [Doma](https://bloxwap.github.io/smart-rpc/docs/transports/doma/) | `doma` | `eip155:97477` |
+| [Gensyn](https://bloxwap.github.io/smart-rpc/docs/transports/gensyn/) | `gensyn` | `eip155:685689` |
+| [Manta Pacific](https://bloxwap.github.io/smart-rpc/docs/transports/manta/) | `manta` | `eip155:169` |
+| [Shape](https://bloxwap.github.io/smart-rpc/docs/transports/shape/) | `shape` | `eip155:360` |
+| [Zora](https://bloxwap.github.io/smart-rpc/docs/transports/zora/) | `zora` | `eip155:7777777` |
+| [Mythos](https://bloxwap.github.io/smart-rpc/docs/transports/mythos/) | `mythos` | `eip155:42018` |
+| [Zircuit](https://bloxwap.github.io/smart-rpc/docs/transports/zircuit/) | `zircuit` | `eip155:48900` |
+| [Eclipse](https://bloxwap.github.io/smart-rpc/docs/transports/eclipse/) | `eclipse` | `solana:eclipse`, `solana:eclipse-testnet` (plus genesis-hash IDs) |
+| [Bitcoin](https://bloxwap.github.io/smart-rpc/docs/transports/bitcoin/) | `bitcoin` | `bip122:000000000019d6689c085ae165831e93`, `bitcoin:mainnet` (plus testnet & testnet4) |
+| [TON](https://bloxwap.github.io/smart-rpc/docs/transports/ton/) | `ton` | `ton:mainnet`, `ton:-239` (plus testnet `ton:-3`) |
+| [XRP Ledger](https://bloxwap.github.io/smart-rpc/docs/transports/xrpl/) | `xrpl` | `xrpl:0`, `xrpl:mainnet` (plus testnet `xrpl:1`) |
 
-For example, import `{ base }` from `"@bloxwap/smart-rpc/base"` and register `base()`. The 28 additional EVM factories share the same EVM adapter and policies. Each factory verifies its own network identity. Endpoint options support dedicated URLs, HTTP headers, provider quotas, and explicit capabilities. Unknown or disabled archive, finality, batching, trace/debug, and subscription support should be checked with the provider before enabling it. Chain-specific restrictions are documented in the linked notes.
+For example, import `{ base }` from `"@bloxwap/smart-rpc/base"` and register `base()`. The 49 additional EVM factories share the same EVM adapter and policies. Each factory verifies its own network identity. Endpoint options support dedicated URLs, HTTP headers, provider quotas, and explicit capabilities. Unknown or disabled archive, finality, batching, trace/debug, and subscription support should be checked with the provider before enabling it. Chain-specific restrictions are documented in the linked notes.
 
 ### Public defaults and registries
 

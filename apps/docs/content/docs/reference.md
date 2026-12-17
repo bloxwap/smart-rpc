@@ -93,6 +93,31 @@ The package also includes these EVM transports. Each factory uses the shared Eth
 | [Elysium](/docs/transports/elysium/) | `elysium` | `eip155:99901` |
 | [zkSync Era](/docs/transports/zksync/) | `zksync` | `eip155:324` |
 | [MegaETH](/docs/transports/megaeth/) | `megaeth` | `eip155:4326` |
+| [Soneium](/docs/transports/soneium/) | `soneium` | `eip155:1868` |
+| [Katana](/docs/transports/katana/) | `katana` | `eip155:747474` |
+| [Plume](/docs/transports/plume/) | `plume` | `eip155:98866` |
+| [Cronos](/docs/transports/cronos/) | `cronos` | `eip155:25` |
+| [Ronin](/docs/transports/ronin/) | `ronin` | `eip155:2020` |
+| [ApeChain](/docs/transports/apechain/) | `apechain` | `eip155:33139` |
+| [Flow EVM](/docs/transports/flow/) | `flow` | `eip155:747` |
+| [Metis](/docs/transports/metis/) | `metis` | `eip155:1088` |
+| [Morph](/docs/transports/morph/) | `morph` | `eip155:2818` |
+| [Mode](/docs/transports/mode/) | `mode` | `eip155:34443` |
+| [Somnia](/docs/transports/somnia/) | `somnia` | `eip155:5031` |
+| [Stable](/docs/transports/stable/) | `stable` | `eip155:988` |
+| [BOB](/docs/transports/bob/) | `bob` | `eip155:60808` |
+| [Boba Network](/docs/transports/boba/) | `boba` | `eip155:288` |
+| [Doma](/docs/transports/doma/) | `doma` | `eip155:97477` |
+| [Gensyn](/docs/transports/gensyn/) | `gensyn` | `eip155:685689` |
+| [Manta Pacific](/docs/transports/manta/) | `manta` | `eip155:169` |
+| [Shape](/docs/transports/shape/) | `shape` | `eip155:360` |
+| [Zora](/docs/transports/zora/) | `zora` | `eip155:7777777` |
+| [Mythos](/docs/transports/mythos/) | `mythos` | `eip155:42018` |
+| [Zircuit](/docs/transports/zircuit/) | `zircuit` | `eip155:48900` |
+| [Eclipse](/docs/transports/eclipse/) | `eclipse` | `solana:eclipse`, `solana:eclipse-testnet` |
+| [Bitcoin](/docs/transports/bitcoin/) | `bitcoin` | `bip122:000000000019d6689c085ae165831e93`, `bitcoin:mainnet` |
+| [TON](/docs/transports/ton/) | `ton` | `ton:mainnet`, `ton:-239` |
+| [XRP Ledger](/docs/transports/xrpl/) | `xrpl` | `xrpl:0`, `xrpl:mainnet` |
 
 The existing `ethereum`, `hyperevm`, and `solana` subpaths remain available. Public endpoint records expose verified restrictions; undocumented numeric quotas and optional capabilities are not assumed. See each transport's notes before enabling archive, debug/trace, finality tags, HTTP batches, or subscriptions.
 

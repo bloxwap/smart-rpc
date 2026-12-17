@@ -1,13 +1,16 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import {
+  BITCOIN_CATEGORY_METHODS,
   categorizeRpcMethod,
   compileRequestScope,
   createPool,
   createPoolScope,
   EVM_CATEGORY_METHODS,
   SOLANA_CATEGORY_METHODS,
+  TON_CATEGORY_METHODS,
   TRON_CATEGORY_METHODS,
+  XRPL_CATEGORY_METHODS,
   validateRequestScope,
   type RequestCategory,
 } from "../src/index.js";
@@ -49,6 +52,31 @@ describe("request scoping", () => {
     expect(categorizeRpcMethod("eth_getBalance", "tron")).toBe("state");
     expect(categorizeRpcMethod("eth_getLogs", "tron")).toBe("logs");
     expect(categorizeRpcMethod("wallet/unknown", "tron")).toBeUndefined();
+
+    expect(Object.keys(BITCOIN_CATEGORY_METHODS)).toContain("writes");
+    expect(categorizeRpcMethod("getblockcount", "bitcoin")).toBe("blocks");
+    expect(categorizeRpcMethod("sendrawtransaction", "bitcoin")).toBe("writes");
+    expect(categorizeRpcMethod("estimatesmartfee", "bitcoin")).toBe("gas");
+    expect(categorizeRpcMethod("/tx", "bitcoin")).toBe("writes");
+    expect(categorizeRpcMethod("/tx/abc", "bitcoin")).toBe("transactions");
+    expect(categorizeRpcMethod("/address/bc1qtest", "bitcoin")).toBe("state");
+    expect(categorizeRpcMethod("/blocks/tip/height", "bitcoin")).toBe("blocks");
+    expect(categorizeRpcMethod("/fee-estimates", "bitcoin")).toBe("gas");
+    expect(categorizeRpcMethod("/mempool", "bitcoin")).toBe("state");
+    expect(categorizeRpcMethod("/unknown/path", "bitcoin")).toBeUndefined();
+    expect(categorizeRpcMethod("unknown_btc", "bitcoin")).toBeUndefined();
+
+    expect(Object.keys(TON_CATEGORY_METHODS)).toContain("writes");
+    expect(categorizeRpcMethod("getAddressBalance", "ton")).toBe("state");
+    expect(categorizeRpcMethod("getMasterchainInfo", "ton")).toBe("blocks");
+    expect(categorizeRpcMethod("sendBoc", "ton")).toBe("writes");
+    expect(categorizeRpcMethod("unknownTon", "ton")).toBeUndefined();
+
+    expect(Object.keys(XRPL_CATEGORY_METHODS)).toContain("writes");
+    expect(categorizeRpcMethod("account_info", "xrpl")).toBe("state");
+    expect(categorizeRpcMethod("ledger_closed", "xrpl")).toBe("blocks");
+    expect(categorizeRpcMethod("submit", "xrpl")).toBe("writes");
+    expect(categorizeRpcMethod("unknownXrpl", "xrpl")).toBeUndefined();
   });
 
   test("compiles allowlists, denylists, exact method overrides, and identity exemptions", () => {
@@ -97,6 +125,22 @@ describe("request scoping", () => {
     expect(tronScope("/wallet/getaccount")).toBe(true);
     expect(tronScope("eth_chainId")).toBe(true);
     expect(tronScope("/wallet/broadcasttransaction")).toBe(false);
+
+    // Bitcoin, TON, and XRPL scopes compiled via generic compileRequestScope entry.
+    const btcScope = compileRequestScope(["blocks"], "bitcoin", "getblockhash")!;
+    expect(btcScope("getblockcount")).toBe(true);
+    expect(btcScope("getblockhash")).toBe(true);
+    expect(btcScope("sendrawtransaction")).toBe(false);
+
+    const tonScope = compileRequestScope(["state"], "ton", "getMasterchainInfo")!;
+    expect(tonScope("getAddressBalance")).toBe(true);
+    expect(tonScope("getMasterchainInfo")).toBe(true);
+    expect(tonScope("sendBoc")).toBe(false);
+
+    const xrplScope = compileRequestScope(["state"], "xrpl", "server_info")!;
+    expect(xrplScope("account_info")).toBe(true);
+    expect(xrplScope("server_info")).toBe(true);
+    expect(xrplScope("submit")).toBe(false);
   });
 
   test("rejects unknown categories in allow or deny", () => {

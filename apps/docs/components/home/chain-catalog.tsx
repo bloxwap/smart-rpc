@@ -10,14 +10,20 @@ type FamilyFilter = "all" | ChainFamily;
 const FILTERS: readonly { value: FamilyFilter; label: string; count: number }[] = [
   { value: "all", label: "All", count: CHAIN_COUNTS.all },
   { value: "evm", label: "EVM", count: CHAIN_COUNTS.evm },
-  { value: "solana", label: "Solana", count: CHAIN_COUNTS.solana },
+  { value: "solana", label: "SVM", count: CHAIN_COUNTS.solana },
   { value: "tron", label: "Tron", count: CHAIN_COUNTS.tron },
+  { value: "bitcoin", label: "Bitcoin", count: CHAIN_COUNTS.bitcoin },
+  { value: "ton", label: "TON", count: CHAIN_COUNTS.ton },
+  { value: "xrpl", label: "XRPL", count: CHAIN_COUNTS.xrpl },
 ];
 
 const FAMILY_TONE: Record<ChainFamily, "info" | "positive" | "negative"> = {
   evm: "info",
   solana: "positive",
   tron: "negative",
+  bitcoin: "positive",
+  ton: "info",
+  xrpl: "info",
 };
 
 export function ChainCatalog() {

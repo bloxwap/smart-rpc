@@ -1,9 +1,9 @@
 ---
 title: Public RPC registry
-description: Built-in keyless HTTPS defaults across 38 networks, covering archive flags, rate limits, and batch policies.
+description: Built-in keyless HTTPS defaults across 68 networks, covering archive flags, rate limits, and batch policies.
 ---
 
-Reviewed on 2026-11-07, re-audited on 2026-11-08, verified for release on 2026-11-17, performance-refreshed on 2026-12-08, and expanded with 10 live-verified EVM networks on 2026-12-17. The built-in transports cover 38 networks with 162 keyless public HTTPS endpoints (including 7 eligible HyperEVM mainnet sources in its rolling ranking file). See the [performance audit](/docs/performance-audit/) for measurements and limitations. Each standard chain registry has at most five defaults; smaller lists are intentional where fewer fast, burst-stable services could be substantiated. The registry is a researched snapshot, not a claim that every public RPC has been found or will remain available.
+Reviewed on 2026-11-07, re-audited on 2026-11-08, verified for release on 2026-11-17, performance-refreshed on 2026-12-08, and expanded across 35 additional live-verified EVM and non-EVM chains on 2026-12-17. The built-in transports cover 68 networks with 240 keyless public HTTPS endpoints (including 7 eligible HyperEVM mainnet sources in its rolling ranking file). See the [performance audit](/docs/performance-audit/) for measurements and limitations. Each standard chain registry has at most five defaults; smaller lists are intentional where fewer fast, burst-stable services could be substantiated. The registry is a researched snapshot, not a claim that every public RPC has been found or will remain available.
 
 ## How the defaults work
 
@@ -65,6 +65,36 @@ The exact URLs, providers, sources, budgets, capabilities, and method restrictio
 | `@bloxwap/smart-rpc/worldchain` | `WORLDCHAIN_MAINNET_REGISTRY` | World Chain, `eip155:480` | 2 |
 | `@bloxwap/smart-rpc/xlayer` | `XLAYER_MAINNET_REGISTRY` | X Layer, `eip155:196` | 4 |
 | `@bloxwap/smart-rpc/zksync` | `ZKSYNC_MAINNET_REGISTRY` | zkSync Era, `eip155:324` | 5 |
+| `@bloxwap/smart-rpc/apechain` | `APECHAIN_MAINNET_REGISTRY` | ApeChain, `eip155:33139` | 3 |
+| `@bloxwap/smart-rpc/bitcoin` | `BITCOIN_MAINNET_REGISTRY` | Bitcoin mainnet, `bip122:000000000019d6689c085ae165831e93` | 3 |
+| `@bloxwap/smart-rpc/bitcoin` | `BITCOIN_TESTNET_REGISTRY` | Bitcoin testnet3, `bitcoin:testnet` | 2 |
+| `@bloxwap/smart-rpc/bitcoin` | `BITCOIN_TESTNET4_REGISTRY` | Bitcoin testnet4, `bitcoin:testnet4` | 1 |
+| `@bloxwap/smart-rpc/bob` | `BOB_MAINNET_REGISTRY` | BOB, `eip155:60808` | 4 |
+| `@bloxwap/smart-rpc/boba` | `BOBA_MAINNET_REGISTRY` | Boba Network, `eip155:288` | 3 |
+| `@bloxwap/smart-rpc/cronos` | `CRONOS_MAINNET_REGISTRY` | Cronos, `eip155:25` | 4 |
+| `@bloxwap/smart-rpc/doma` | `DOMA_MAINNET_REGISTRY` | Doma, `eip155:97477` | 2 |
+| `@bloxwap/smart-rpc/eclipse` | `ECLIPSE_MAINNET_REGISTRY` | Eclipse mainnet, `solana:eclipse` | 1 |
+| `@bloxwap/smart-rpc/eclipse` | `ECLIPSE_TESTNET_REGISTRY` | Eclipse testnet, `solana:eclipse-testnet` | 1 |
+| `@bloxwap/smart-rpc/flow` | `FLOW_MAINNET_REGISTRY` | Flow EVM, `eip155:747` | 1 |
+| `@bloxwap/smart-rpc/gensyn` | `GENSYN_MAINNET_REGISTRY` | Gensyn, `eip155:685689` | 2 |
+| `@bloxwap/smart-rpc/katana` | `KATANA_MAINNET_REGISTRY` | Katana, `eip155:747474` | 4 |
+| `@bloxwap/smart-rpc/manta` | `MANTA_MAINNET_REGISTRY` | Manta Pacific, `eip155:169` | 4 |
+| `@bloxwap/smart-rpc/metis` | `METIS_MAINNET_REGISTRY` | Metis, `eip155:1088` | 5 |
+| `@bloxwap/smart-rpc/mode` | `MODE_MAINNET_REGISTRY` | Mode, `eip155:34443` | 2 |
+| `@bloxwap/smart-rpc/morph` | `MORPH_MAINNET_REGISTRY` | Morph, `eip155:2818` | 4 |
+| `@bloxwap/smart-rpc/mythos` | `MYTHOS_MAINNET_REGISTRY` | Mythos, `eip155:42018` | 1 |
+| `@bloxwap/smart-rpc/plume` | `PLUME_MAINNET_REGISTRY` | Plume, `eip155:98866` | 2 |
+| `@bloxwap/smart-rpc/ronin` | `RONIN_MAINNET_REGISTRY` | Ronin, `eip155:2020` | 3 |
+| `@bloxwap/smart-rpc/shape` | `SHAPE_MAINNET_REGISTRY` | Shape, `eip155:360` | 2 |
+| `@bloxwap/smart-rpc/somnia` | `SOMNIA_MAINNET_REGISTRY` | Somnia, `eip155:5031` | 3 |
+| `@bloxwap/smart-rpc/soneium` | `SONEIUM_MAINNET_REGISTRY` | Soneium, `eip155:1868` | 5 |
+| `@bloxwap/smart-rpc/stable` | `STABLE_MAINNET_REGISTRY` | Stable, `eip155:988` | 4 |
+| `@bloxwap/smart-rpc/ton` | `TON_MAINNET_REGISTRY` | TON mainnet, `ton:mainnet` | 1 |
+| `@bloxwap/smart-rpc/ton` | `TON_TESTNET_REGISTRY` | TON testnet, `ton:testnet` | 1 |
+| `@bloxwap/smart-rpc/xrpl` | `XRPL_MAINNET_REGISTRY` | XRPL mainnet, `xrpl:0` | 4 |
+| `@bloxwap/smart-rpc/xrpl` | `XRPL_TESTNET_REGISTRY` | XRPL testnet, `xrpl:1` | 2 |
+| `@bloxwap/smart-rpc/zircuit` | `ZIRCUIT_MAINNET_REGISTRY` | Zircuit, `eip155:48900` | 2 |
+| `@bloxwap/smart-rpc/zora` | `ZORA_MAINNET_REGISTRY` | Zora, `eip155:7777777` | 2 |
 
 The corresponding `*_ENDPOINTS` exports retain the existing public APIs. Ethereum and most EVM chains export URL arrays; Solana exports endpoint configuration arrays including labels and budgets. Use a registry when its metadata must be retained.
 

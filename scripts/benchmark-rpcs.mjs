@@ -11,7 +11,11 @@ const EVM_CHAINS = {
   opbnb: 204, arc: 5042, etherlink: 42793, avalanche: 43114, celo: 42220,
   gnosis: 100, mantle: 5000, flare: 14, hyperevm: 999, unichain: 130,
   worldchain: 480, linea: 59144, tempo: 4217, sonic: 146, berachain: 80094,
-  scroll: 534352, elysium: 99901, zksync: 324, megaeth: 4326,
+  scroll: 534352, elysium: 99901, zksync: 324, megaeth: 4326, soneium: 1868,
+  katana: 747474, plume: 98866, cronos: 25, ronin: 2020, apechain: 33139,
+  flow: 747, metis: 1088, morph: 2818, mode: 34443, somnia: 5031, stable: 988,
+  bob: 60808, boba: 288, doma: 97477, gensyn: 685689, manta: 169, shape: 360,
+  zora: 7777777, mythos: 42018, zircuit: 48900,
 };
 const PROTOCOLS = [...Object.keys(EVM_CHAINS), "solana"];
 

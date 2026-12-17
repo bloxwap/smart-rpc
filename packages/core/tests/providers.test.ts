@@ -258,4 +258,28 @@ describe("createProviders", () => {
       }
     }
   });
+
+  test("expands keyed providers across Tier 2b/2c EVM chains and Bitcoin, TON, and XRPL", () => {
+    const providers = createProviders({
+      alchemy: "alc-k",
+      drpc: "drpc-k",
+      dwellir: "dw-k",
+      onfinality: "onf-k",
+    });
+
+    expect(providers.endpointsFor("eip155:1868").map((e) => e.provider)).toEqual(["alchemy", "drpc"]);
+    expect(providers.endpointsFor("eip155:25").map((e) => e.provider)).toEqual(["alchemy", "drpc", "dwellir"]);
+    expect(providers.endpointsFor("eip155:1088").map((e) => e.provider)).toEqual(["alchemy", "drpc", "onfinality"]);
+    expect(providers.endpointsFor("eip155:169").map((e) => e.provider)).toEqual(["drpc", "dwellir"]);
+    expect(providers.endpointsFor("eip155:747").map((e) => e.provider)).toEqual(["alchemy"]);
+    expect(providers.endpointsFor("eip155:7777777").map((e) => e.provider)).toEqual(["alchemy", "drpc", "dwellir"]);
+
+    expect(providers.endpointsFor("bitcoin:mainnet").map((e) => e.provider)).toEqual(["alchemy", "drpc", "dwellir"]);
+    expect(providers.endpointsFor("bip122:000000000019d6689c085ae165831e93").map((e) => e.provider)).toEqual(["alchemy", "drpc", "dwellir"]);
+    expect(providers.endpointsFor("bitcoin:testnet").map((e) => e.provider)).toEqual(["drpc"]);
+    expect(providers.endpointsFor("ton:mainnet").map((e) => e.provider)).toEqual(["alchemy", "drpc"]);
+    expect(providers.endpointsFor("ton:testnet").map((e) => e.provider)).toEqual(["drpc"]);
+    expect(providers.endpointsFor("xrpl:0").map((e) => e.provider)).toEqual(["drpc"]);
+    expect(providers.endpointsFor("xrpl:mainnet").map((e) => e.provider)).toEqual(["drpc"]);
+  });
 });

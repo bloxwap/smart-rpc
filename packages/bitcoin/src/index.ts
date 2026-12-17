@@ -1,0 +1,29 @@
+export {
+  bitcoin,
+  BITCOIN_BLOCK_TIME_MS,
+  type BitcoinOptions,
+} from "./transport.js";
+export {
+  BITCOIN_MAINNET_ALIAS_CAIP,
+  BITCOIN_MAINNET_CAIP,
+  BITCOIN_MAINNET_ENDPOINTS,
+  BITCOIN_MAINNET_GENESIS_HASH,
+  BITCOIN_MAINNET_REGISTRY,
+  BITCOIN_NATIVE_CURRENCY,
+  BITCOIN_RPC_URL,
+  BITCOIN_TESTNET4_ALIAS_CAIP,
+  BITCOIN_TESTNET4_CAIP,
+  BITCOIN_TESTNET4_ENDPOINTS,
+  BITCOIN_TESTNET4_GENESIS_HASH,
+  BITCOIN_TESTNET4_REGISTRY,
+  BITCOIN_TESTNET_ALIAS_CAIP,
+  BITCOIN_TESTNET_CAIP,
+  BITCOIN_TESTNET_ENDPOINTS,
+  BITCOIN_TESTNET_GENESIS_HASH,
+  BITCOIN_TESTNET_REGISTRY,
+  type BitcoinEndpointCapabilities,
+  type BitcoinEndpointConfig,
+  type BitcoinNetwork,
+  type BitcoinPublicRpcEndpoint,
+} from "./registry.js";
+export { bitcoinCaller, type BitcoinCallerOptions, type FetchLike } from "./client.js";

@@ -34,8 +34,41 @@ export type TronRequestCategory =
   | "logs"
   | "meta";
 
-/** Union of EVM, Solana, and Tron request categories, safe to share across multi-chain providers. */
-export type RequestCategory = EvmRequestCategory | SolanaRequestCategory | TronRequestCategory;
+/** High-level Bitcoin request categories covering JSON-RPC and Esplora REST paths. */
+export type BitcoinRequestCategory =
+  | "state"
+  | "gas"
+  | "writes"
+  | "blocks"
+  | "transactions"
+  | "meta";
+
+/** High-level TON HTTP API v2 JSON-RPC request categories. */
+export type TonRequestCategory =
+  | "state"
+  | "gas"
+  | "writes"
+  | "blocks"
+  | "transactions"
+  | "meta";
+
+/** High-level XRPL JSON-RPC request categories. */
+export type XrplRequestCategory =
+  | "state"
+  | "gas"
+  | "writes"
+  | "blocks"
+  | "transactions"
+  | "meta";
+
+/** Union of EVM, Solana, Tron, Bitcoin, TON, and XRPL request categories, safe to share across multi-chain providers. */
+export type RequestCategory =
+  | EvmRequestCategory
+  | SolanaRequestCategory
+  | TronRequestCategory
+  | BitcoinRequestCategory
+  | TonRequestCategory
+  | XrplRequestCategory;
 
 export interface RequestScopeConfig {
   /** Allow only methods in these categories (plus `allowMethods` when set). */

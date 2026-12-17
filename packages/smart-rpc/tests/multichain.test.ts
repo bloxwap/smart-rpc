@@ -15,7 +15,15 @@ const chains = [
   ["unichain", 130], ["worldchain", 480], ["linea", 59144], ["tempo", 4217],
   ["sonic", 146], ["berachain", 80094], ["scroll", 534352], ["elysium", 99901],
   ["zksync", 324], ["megaeth", 4326],
+  ["soneium", 1868], ["katana", 747474], ["plume", 98866], ["cronos", 25],
+  ["ronin", 2020], ["apechain", 33139], ["flow", 747], ["metis", 1088],
+  ["morph", 2818], ["mode", 34443], ["somnia", 5031], ["stable", 988],
+  ["bob", 60808], ["boba", 288], ["doma", 97477], ["gensyn", 685689],
+  ["manta", 169], ["shape", 360], ["zora", 7777777], ["mythos", 42018],
+  ["zircuit", 48900],
 ] as const;
+
+const nonEvmChains = ["solana", "tron", "eclipse", "bitcoin", "ton", "xrpl"] as const;
 
 const directory = fileURLToPath(new URL("../", import.meta.url));
 const factory = async (name: string): Promise<(options: Record<string, unknown>) => RpcPool> => {
@@ -55,11 +63,36 @@ const canaries: Readonly<Record<string, string>> = {
   elysium: "rpc.elysium.kinetiq.xyz",
   zksync: "mainnet.era.zksync.io",
   megaeth: "mainnet.megaeth.com",
+  soneium: "rpc.soneium.org",
+  katana: "rpc.katana.network",
+  plume: "rpc.plume.org",
+  cronos: "evm.cronos.org",
+  ronin: "api.roninchain.com",
+  apechain: "rpc.apechain.com",
+  flow: "mainnet.evm.nodes.onflow.org",
+  metis: "andromeda.metis.io",
+  morph: "rpc.morph.network",
+  mode: "mainnet.mode.network",
+  somnia: "api.infra.mainnet.somnia.network",
+  stable: "rpc.stable.xyz",
+  bob: "rpc.gobob.xyz",
+  boba: "mainnet.boba.network",
+  doma: "rpc.doma.xyz",
+  gensyn: "rpc-gensyn-mainnet.t.conduit.xyz",
+  manta: "pacific-rpc.manta.network",
+  shape: "mainnet.shape.network",
+  zora: "rpc.zora.energy",
+  mythos: "mythos-mainnet.g.alchemy.com",
+  zircuit: "mainnet.zircuit.com",
 };
 
 const nonEvmCanaries: Readonly<Record<string, string>> = {
   solana: "api.mainnet.solana.com",
   tron: "tron-rpc.publicnode.com",
+  eclipse: "mainnetbeta-rpc.eclipse.xyz",
+  bitcoin: "bitcoin-rpc.publicnode.com",
+  ton: "toncenter.com/api/v2/jsonRPC",
+  xrpl: "s1.ripple.com:51234",
 };
 
 const pureConstantCases = [
@@ -73,10 +106,35 @@ const pureConstantCases = [
   ["elysium", "ELYSIUM_CHAIN_ID"],
   ["zksync", "ZKSYNC_CHAIN_ID"],
   ["megaeth", "MEGAETH_CHAIN_ID"],
+  ["soneium", "SONEIUM_CHAIN_ID"],
+  ["katana", "KATANA_CHAIN_ID"],
+  ["plume", "PLUME_CHAIN_ID"],
+  ["cronos", "CRONOS_CHAIN_ID"],
+  ["ronin", "RONIN_CHAIN_ID"],
+  ["apechain", "APECHAIN_CHAIN_ID"],
+  ["flow", "FLOW_CHAIN_ID"],
+  ["metis", "METIS_CHAIN_ID"],
+  ["morph", "MORPH_CHAIN_ID"],
+  ["mode", "MODE_CHAIN_ID"],
+  ["somnia", "SOMNIA_CHAIN_ID"],
+  ["stable", "STABLE_CHAIN_ID"],
+  ["bob", "BOB_CHAIN_ID"],
+  ["boba", "BOBA_CHAIN_ID"],
+  ["doma", "DOMA_CHAIN_ID"],
+  ["gensyn", "GENSYN_CHAIN_ID"],
+  ["manta", "MANTA_CHAIN_ID"],
+  ["shape", "SHAPE_CHAIN_ID"],
+  ["zora", "ZORA_CHAIN_ID"],
+  ["mythos", "MYTHOS_CHAIN_ID"],
+  ["zircuit", "ZIRCUIT_CHAIN_ID"],
+  ["eclipse", "ECLIPSE_MAINNET_CAIP"],
+  ["bitcoin", "BITCOIN_MAINNET_CAIP"],
+  ["ton", "TON_MAINNET_CAIP"],
+  ["xrpl", "XRPL_MAINNET_CAIP"],
 ] as const;
 
-describe("all published EVM transports", () => {
-  test("routes thirty registered chains without leaking a call to another chain", async () => {
+describe("all published transports", () => {
+  test("routes fifty-one registered EVM chains without leaking a call to another chain", async () => {
     const calls: string[] = [];
     const transports = await Promise.all(chains.map(async ([name, chainId]) => {
       const create = await factory(name);
@@ -114,7 +172,7 @@ describe("all published EVM transports", () => {
 
   test("every subpath is exported with bundled declarations and no private package dependency", () => {
     const manifest = JSON.parse(readFileSync(`${directory}/package.json`, "utf8"));
-    for (const [name] of chains) {
+    for (const name of [...chains.map(([n]) => n), ...nonEvmChains]) {
       expect(manifest.exports[`./${name}`]).toEqual({ types: `./dist/${name}.d.ts`, import: `./dist/${name}.js` });
       expect(readFileSync(`${directory}/dist/${name}.d.ts`, "utf8")).not.toMatch(/from ["']@smart-rpc\//);
     }
@@ -136,15 +194,15 @@ describe("all published EVM transports", () => {
       if (other !== name && other !== "ethereum") expect(output).not.toMatch(new RegExp(`function ${other}\\(`));
       if (other !== name) expect(output).not.toContain(canaries[other]!);
     }
-    expect(output).not.toMatch(/function solana\(/);
-    expect(output).not.toMatch(/function tron\(/);
-    expect(output).not.toContain(nonEvmCanaries.solana!);
-    expect(output).not.toContain(nonEvmCanaries.tron!);
+    for (const nonEvm of nonEvmChains) {
+      expect(output).not.toMatch(new RegExp(`function ${nonEvm}\\(`));
+      expect(output).not.toContain(nonEvmCanaries[nonEvm]!);
+    }
     expect(output).not.toContain("g.alchemy.com/v2");
     expect(output).not.toContain("n.dwellir.com");
   });
 
-  test.concurrent.each(["solana", "tron"] as const)("bundling %s excludes all EVM transports, viem, keyed providers, and sibling non-EVM chains", async (name) => {
+  test.concurrent.each(nonEvmChains)("bundling %s excludes all EVM transports, viem, keyed providers, and sibling non-EVM chains", async (name) => {
     const result = await build({
       stdin: { contents: `export { ${name} } from "./dist/${name}.js";`, resolveDir: directory },
       bundle: true, write: false, format: "esm", platform: "node", external: ["viem"], treeShaking: true, logLevel: "error",
@@ -156,9 +214,11 @@ describe("all published EVM transports", () => {
       expect(output).not.toMatch(new RegExp(`function ${evm}\\(`));
       expect(output).not.toContain(canaries[evm]!);
     }
-    const sibling = name === "solana" ? "tron" : "solana";
-    expect(output).not.toMatch(new RegExp(`function ${sibling}\\(`));
-    expect(output).not.toContain(nonEvmCanaries[sibling]!);
+    for (const sibling of nonEvmChains) {
+      if (sibling === name) continue;
+      expect(output).not.toMatch(new RegExp(`function ${sibling}\\(`));
+      expect(output).not.toContain(nonEvmCanaries[sibling]!);
+    }
     expect(output).not.toContain("g.alchemy.com/v2");
     expect(output).not.toContain("n.dwellir.com");
   });
@@ -169,7 +229,8 @@ describe("all published EVM transports", () => {
         contents: [
           'export { createSmartRpc } from "./dist/index.js";',
           'export { base } from "./dist/base.js";',
-          'export { unichain } from "./dist/unichain.js";',
+          'export { bitcoin } from "./dist/bitcoin.js";',
+          'export { soneium } from "./dist/soneium.js";',
         ].join("\n"),
         resolveDir: directory,
       },
@@ -177,15 +238,17 @@ describe("all published EVM transports", () => {
     });
     const output = result.outputFiles[0]!.text;
     expect(output).toContain(canaries.base!);
-    expect(output).toContain(canaries.unichain!);
+    expect(output).toContain(canaries.soneium!);
+    expect(output).toContain(nonEvmCanaries.bitcoin!);
     for (const [other] of chains) {
-      if (other !== "base" && other !== "unichain") {
+      if (other !== "base" && other !== "soneium") {
         expect(output).not.toContain(canaries[other]!);
         if (other !== "ethereum") expect(output).not.toMatch(new RegExp(`function ${other}\\(`));
       }
     }
-    expect(output).not.toContain(nonEvmCanaries.solana!);
-    expect(output).not.toContain(nonEvmCanaries.tron!);
+    for (const nonEvm of nonEvmChains) {
+      if (nonEvm !== "bitcoin") expect(output).not.toContain(nonEvmCanaries[nonEvm]!);
+    }
     expect(output).not.toContain("g.alchemy.com/v2");
     expect(output).not.toContain("n.dwellir.com");
   });
@@ -197,7 +260,7 @@ describe("all published EVM transports", () => {
     });
     const output = result.outputFiles[0]!.text;
     expect(output.length).toBeLessThan(200);
-    expect(output).not.toContain(canaries[name]!);
+    expect(output).not.toContain(canaries[name] ?? nonEvmCanaries[name]!);
     expect(output).not.toContain("viem");
   });
 
@@ -209,8 +272,7 @@ describe("all published EVM transports", () => {
     const output = result.outputFiles[0]!.text;
     expect(output).not.toMatch(/from ["']viem/);
     expect(output).not.toContain("g.alchemy.com/v2");
-    expect(output).not.toMatch(/function solana\(/);
-    expect(output).not.toMatch(/function tron\(/);
+    for (const nonEvm of nonEvmChains) expect(output).not.toMatch(new RegExp(`function ${nonEvm}\\(`));
     for (const [name] of chains) expect(output).not.toMatch(new RegExp(`function ${name}\\(`));
   });
 
@@ -222,10 +284,10 @@ describe("all published EVM transports", () => {
     const output = result.outputFiles[0]!.text;
     expect(output).toContain("g.alchemy.com/v2");
     expect(output).not.toMatch(/from ["']viem/);
-    expect(output).not.toMatch(/function solana\(/);
-    expect(output).not.toMatch(/function tron\(/);
-    expect(output).not.toContain(nonEvmCanaries.solana!);
-    expect(output).not.toContain(nonEvmCanaries.tron!);
+    for (const nonEvm of nonEvmChains) {
+      expect(output).not.toMatch(new RegExp(`function ${nonEvm}\\(`));
+      expect(output).not.toContain(nonEvmCanaries[nonEvm]!);
+    }
     for (const [name] of chains) {
       expect(output).not.toMatch(new RegExp(`function ${name}\\(`));
       expect(output).not.toContain(canaries[name]!);
@@ -239,8 +301,7 @@ describe("all published EVM transports", () => {
     });
     const output = result.outputFiles[0]!.text;
     expect(output).not.toMatch(/from ["']viem/);
-    expect(output).not.toMatch(/function solana\(/);
-    expect(output).not.toMatch(/function tron\(/);
+    for (const nonEvm of nonEvmChains) expect(output).not.toMatch(new RegExp(`function ${nonEvm}\\(`));
     for (const [name] of chains) expect(output).not.toMatch(new RegExp(`function ${name}\\(`));
   });
 });

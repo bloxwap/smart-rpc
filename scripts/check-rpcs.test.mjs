@@ -240,10 +240,13 @@ test("providerPacer paces shared provider groups and honors conservative budgets
 
 test("loadRegistries loads built registries and validateGroups rejects malformed exports", async () => {
   const all = await loadRegistries();
-  assert.ok(all.length >= 32);
+  assert.ok(all.length >= 55);
   assert.ok(all.some((g) => g.protocol === "ethereum"));
   assert.ok(all.some((g) => g.protocol === "unichain"));
   assert.ok(all.some((g) => g.protocol === "megaeth"));
+  assert.ok(all.some((g) => g.protocol === "soneium"));
+  assert.ok(all.some((g) => g.protocol === "zircuit"));
+  assert.ok(all.some((g) => g.protocol === "eclipse" && g.network === "mainnet"));
   assert.ok(all.some((g) => g.protocol === "hyperevm" && g.network === "testnet"));
   assert.ok(all.some((g) => g.protocol === "solana" && g.network === "devnet"));
   assert.ok(all.some((g) => g.protocol === "celo" && g.network === "sepolia"));

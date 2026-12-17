@@ -57,16 +57,23 @@ export {
 } from "@smart-rpc/core/providers";
 export { createSmartRpc, type SmartRpc } from "@smart-rpc/core/router";
 export {
+  BITCOIN_CATEGORY_METHODS,
   EVM_CATEGORY_METHODS,
   SOLANA_CATEGORY_METHODS,
+  TON_CATEGORY_METHODS,
   TRON_CATEGORY_METHODS,
+  XRPL_CATEGORY_METHODS,
   categorizeRpcMethod,
   compileRequestScope,
+  type BitcoinRequestCategory,
   type EvmRequestCategory,
   type RequestCategory,
   type RequestScope,
+  type ScopeProtocol,
   type SolanaRequestCategory,
+  type TonRequestCategory,
   type TronRequestCategory,
+  type XrplRequestCategory,
 } from "@smart-rpc/core/scope";
 export { defaultScoreConfig } from "@smart-rpc/core/score";
 export { createPoolScope } from "@smart-rpc/core/share";

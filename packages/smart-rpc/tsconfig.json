@@ -22,6 +22,9 @@
       "@smart-rpc/solana": [
         "../solana/src/index.ts"
       ],
+      "@smart-rpc/solana/*": [
+        "../solana/src/*.ts"
+      ],
       "@smart-rpc/tron": [
         "../tron/src/index.ts"
       ],
@@ -108,6 +111,81 @@
       ],
       "@smart-rpc/megaeth": [
         "../megaeth/src/index.ts"
+      ],
+      "@smart-rpc/soneium": [
+        "../soneium/src/index.ts"
+      ],
+      "@smart-rpc/katana": [
+        "../katana/src/index.ts"
+      ],
+      "@smart-rpc/plume": [
+        "../plume/src/index.ts"
+      ],
+      "@smart-rpc/cronos": [
+        "../cronos/src/index.ts"
+      ],
+      "@smart-rpc/ronin": [
+        "../ronin/src/index.ts"
+      ],
+      "@smart-rpc/apechain": [
+        "../apechain/src/index.ts"
+      ],
+      "@smart-rpc/flow": [
+        "../flow/src/index.ts"
+      ],
+      "@smart-rpc/metis": [
+        "../metis/src/index.ts"
+      ],
+      "@smart-rpc/morph": [
+        "../morph/src/index.ts"
+      ],
+      "@smart-rpc/mode": [
+        "../mode/src/index.ts"
+      ],
+      "@smart-rpc/somnia": [
+        "../somnia/src/index.ts"
+      ],
+      "@smart-rpc/stable": [
+        "../stable/src/index.ts"
+      ],
+      "@smart-rpc/bob": [
+        "../bob/src/index.ts"
+      ],
+      "@smart-rpc/boba": [
+        "../boba/src/index.ts"
+      ],
+      "@smart-rpc/doma": [
+        "../doma/src/index.ts"
+      ],
+      "@smart-rpc/gensyn": [
+        "../gensyn/src/index.ts"
+      ],
+      "@smart-rpc/manta": [
+        "../manta/src/index.ts"
+      ],
+      "@smart-rpc/shape": [
+        "../shape/src/index.ts"
+      ],
+      "@smart-rpc/zora": [
+        "../zora/src/index.ts"
+      ],
+      "@smart-rpc/mythos": [
+        "../mythos/src/index.ts"
+      ],
+      "@smart-rpc/zircuit": [
+        "../zircuit/src/index.ts"
+      ],
+      "@smart-rpc/eclipse": [
+        "../eclipse/src/index.ts"
+      ],
+      "@smart-rpc/bitcoin": [
+        "../bitcoin/src/index.ts"
+      ],
+      "@smart-rpc/ton": [
+        "../ton/src/index.ts"
+      ],
+      "@smart-rpc/xrpl": [
+        "../xrpl/src/index.ts"
       ]
     }
   },

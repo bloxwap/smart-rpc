@@ -146,6 +146,106 @@
     "./megaeth": {
       "types": "./dist/megaeth.d.ts",
       "import": "./dist/megaeth.js"
+    },
+    "./soneium": {
+      "types": "./dist/soneium.d.ts",
+      "import": "./dist/soneium.js"
+    },
+    "./katana": {
+      "types": "./dist/katana.d.ts",
+      "import": "./dist/katana.js"
+    },
+    "./plume": {
+      "types": "./dist/plume.d.ts",
+      "import": "./dist/plume.js"
+    },
+    "./cronos": {
+      "types": "./dist/cronos.d.ts",
+      "import": "./dist/cronos.js"
+    },
+    "./ronin": {
+      "types": "./dist/ronin.d.ts",
+      "import": "./dist/ronin.js"
+    },
+    "./apechain": {
+      "types": "./dist/apechain.d.ts",
+      "import": "./dist/apechain.js"
+    },
+    "./flow": {
+      "types": "./dist/flow.d.ts",
+      "import": "./dist/flow.js"
+    },
+    "./metis": {
+      "types": "./dist/metis.d.ts",
+      "import": "./dist/metis.js"
+    },
+    "./morph": {
+      "types": "./dist/morph.d.ts",
+      "import": "./dist/morph.js"
+    },
+    "./mode": {
+      "types": "./dist/mode.d.ts",
+      "import": "./dist/mode.js"
+    },
+    "./somnia": {
+      "types": "./dist/somnia.d.ts",
+      "import": "./dist/somnia.js"
+    },
+    "./stable": {
+      "types": "./dist/stable.d.ts",
+      "import": "./dist/stable.js"
+    },
+    "./bob": {
+      "types": "./dist/bob.d.ts",
+      "import": "./dist/bob.js"
+    },
+    "./boba": {
+      "types": "./dist/boba.d.ts",
+      "import": "./dist/boba.js"
+    },
+    "./doma": {
+      "types": "./dist/doma.d.ts",
+      "import": "./dist/doma.js"
+    },
+    "./gensyn": {
+      "types": "./dist/gensyn.d.ts",
+      "import": "./dist/gensyn.js"
+    },
+    "./manta": {
+      "types": "./dist/manta.d.ts",
+      "import": "./dist/manta.js"
+    },
+    "./shape": {
+      "types": "./dist/shape.d.ts",
+      "import": "./dist/shape.js"
+    },
+    "./zora": {
+      "types": "./dist/zora.d.ts",
+      "import": "./dist/zora.js"
+    },
+    "./mythos": {
+      "types": "./dist/mythos.d.ts",
+      "import": "./dist/mythos.js"
+    },
+    "./zircuit": {
+      "types": "./dist/zircuit.d.ts",
+      "import": "./dist/zircuit.js"
+    },
+    "./eclipse": {
+      "types": "./dist/eclipse.d.ts",
+      "import": "./dist/eclipse.js"
+    },
+    "./bitcoin": {
+      "types": "./dist/bitcoin.d.ts",
+      "import": "./dist/bitcoin.js"
+    },
+    "./ton": {
+      "types": "./dist/ton.d.ts",
+      "import": "./dist/ton.js"
+    },
+    "./xrpl": {
+      "types": "./dist/xrpl.d.ts",
+      "import": "./dist/xrpl.js"
     }
   },
   "files": [
@@ -201,6 +301,31 @@
     "@smart-rpc/elysium": "workspace:*",
     "@smart-rpc/zksync": "workspace:*",
     "@smart-rpc/megaeth": "workspace:*",
+    "@smart-rpc/soneium": "workspace:*",
+    "@smart-rpc/katana": "workspace:*",
+    "@smart-rpc/plume": "workspace:*",
+    "@smart-rpc/cronos": "workspace:*",
+    "@smart-rpc/ronin": "workspace:*",
+    "@smart-rpc/apechain": "workspace:*",
+    "@smart-rpc/flow": "workspace:*",
+    "@smart-rpc/metis": "workspace:*",
+    "@smart-rpc/morph": "workspace:*",
+    "@smart-rpc/mode": "workspace:*",
+    "@smart-rpc/somnia": "workspace:*",
+    "@smart-rpc/stable": "workspace:*",
+    "@smart-rpc/bob": "workspace:*",
+    "@smart-rpc/boba": "workspace:*",
+    "@smart-rpc/doma": "workspace:*",
+    "@smart-rpc/gensyn": "workspace:*",
+    "@smart-rpc/manta": "workspace:*",
+    "@smart-rpc/shape": "workspace:*",
+    "@smart-rpc/zora": "workspace:*",
+    "@smart-rpc/mythos": "workspace:*",
+    "@smart-rpc/zircuit": "workspace:*",
+    "@smart-rpc/eclipse": "workspace:*",
+    "@smart-rpc/bitcoin": "workspace:*",
+    "@smart-rpc/ton": "workspace:*",
+    "@smart-rpc/xrpl": "workspace:*",
     "esbuild": "^0.28.2"
   }
 }

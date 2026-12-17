@@ -84,6 +84,25 @@ importers:
         specifier: workspace:*
         version: link:../../packages/smart-rpc
 
+  packages/apechain:
+    dependencies:
+      '@smart-rpc/core':
+        specifier: workspace:*
+        version: link:../core
+      '@smart-rpc/ethereum':
+        specifier: workspace:*
+        version: link:../ethereum
+    devDependencies:
+      tsup:
+        specifier: ^8.5.0
+        version: 8.5.1(jiti@2.7.0)(postcss@8.5.32)(typescript@5.9.3)(yaml@2.9.1)
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.20.5)(@vitest/coverage-v8@4.1.12)(vite@7.3.8(@types/node@22.20.5)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
+
   packages/arbitrum:
     dependencies:
       '@smart-rpc/core':
@@ -179,6 +198,60 @@ importers:
         specifier: ^4.1.12
         version: 4.1.12(@types/node@22.20.5)(@vitest/coverage-v8@4.1.12)(vite@7.3.8(@types/node@22.20.5)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
 
+  packages/bitcoin:
+    dependencies:
+      '@smart-rpc/core':
+        specifier: workspace:*
+        version: link:../core
+    devDependencies:
+      tsup:
+        specifier: ^8.5.0
+        version: 8.5.1(jiti@2.7.0)(postcss@8.5.32)(typescript@5.9.3)(yaml@2.9.1)
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.20.5)(@vitest/coverage-v8@4.1.12)(vite@7.3.8(@types/node@22.20.5)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
+
+  packages/bob:
+    dependencies:
+      '@smart-rpc/core':
+        specifier: workspace:*
+        version: link:../core
+      '@smart-rpc/ethereum':
+        specifier: workspace:*
+        version: link:../ethereum
+    devDependencies:
+      tsup:
+        specifier: ^8.5.0
+        version: 8.5.1(jiti@2.7.0)(postcss@8.5.32)(typescript@5.9.3)(yaml@2.9.1)
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.20.5)(@vitest/coverage-v8@4.1.12)(vite@7.3.8(@types/node@22.20.5)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
+
+  packages/boba:
+    dependencies:
+      '@smart-rpc/core':
+        specifier: workspace:*
+        version: link:../core
+      '@smart-rpc/ethereum':
+        specifier: workspace:*
+        version: link:../ethereum
+    devDependencies:
+      tsup:
+        specifier: ^8.5.0
+        version: 8.5.1(jiti@2.7.0)(postcss@8.5.32)(typescript@5.9.3)(yaml@2.9.1)
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.20.5)(@vitest/coverage-v8@4.1.12)(vite@7.3.8(@types/node@22.20.5)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
+
   packages/bsc:
     dependencies:
       '@smart-rpc/core':
@@ -218,6 +291,63 @@ importers:
         version: 4.1.12(@types/node@22.20.5)(@vitest/coverage-v8@4.1.12)(vite@7.3.8(@types/node@22.20.5)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
 
   packages/core:
+    devDependencies:
+      tsup:
+        specifier: ^8.5.0
+        version: 8.5.1(jiti@2.7.0)(postcss@8.5.32)(typescript@5.9.3)(yaml@2.9.1)
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.20.5)(@vitest/coverage-v8@4.1.12)(vite@7.3.8(@types/node@22.20.5)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
+
+  packages/cronos:
+    dependencies:
+      '@smart-rpc/core':
+        specifier: workspace:*
+        version: link:../core
+      '@smart-rpc/ethereum':
+        specifier: workspace:*
+        version: link:../ethereum
+    devDependencies:
+      tsup:
+        specifier: ^8.5.0
+        version: 8.5.1(jiti@2.7.0)(postcss@8.5.32)(typescript@5.9.3)(yaml@2.9.1)
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.20.5)(@vitest/coverage-v8@4.1.12)(vite@7.3.8(@types/node@22.20.5)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
+
+  packages/doma:
+    dependencies:
+      '@smart-rpc/core':
+        specifier: workspace:*
+        version: link:../core
+      '@smart-rpc/ethereum':
+        specifier: workspace:*
+        version: link:../ethereum
+    devDependencies:
+      tsup:
+        specifier: ^8.5.0
+        version: 8.5.1(jiti@2.7.0)(postcss@8.5.32)(typescript@5.9.3)(yaml@2.9.1)
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.20.5)(@vitest/coverage-v8@4.1.12)(vite@7.3.8(@types/node@22.20.5)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
+
+  packages/eclipse:
+    dependencies:
+      '@smart-rpc/core':
+        specifier: workspace:*
+        version: link:../core
+      '@smart-rpc/solana':
+        specifier: workspace:*
+        version: link:../solana
     devDependencies:
       tsup:
         specifier: ^8.5.0
@@ -305,6 +435,44 @@ importers:
         specifier: ^4.1.12
         version: 4.1.12(@types/node@22.20.5)(@vitest/coverage-v8@4.1.12)(vite@7.3.8(@types/node@22.20.5)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
 
+  packages/flow:
+    dependencies:
+      '@smart-rpc/core':
+        specifier: workspace:*
+        version: link:../core
+      '@smart-rpc/ethereum':
+        specifier: workspace:*
+        version: link:../ethereum
+    devDependencies:
+      tsup:
+        specifier: ^8.5.0
+        version: 8.5.1(jiti@2.7.0)(postcss@8.5.32)(typescript@5.9.3)(yaml@2.9.1)
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.20.5)(@vitest/coverage-v8@4.1.12)(vite@7.3.8(@types/node@22.20.5)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
+
+  packages/gensyn:
+    dependencies:
+      '@smart-rpc/core':
+        specifier: workspace:*
+        version: link:../core
+      '@smart-rpc/ethereum':
+        specifier: workspace:*
+        version: link:../ethereum
+    devDependencies:
+      tsup:
+        specifier: ^8.5.0
+        version: 8.5.1(jiti@2.7.0)(postcss@8.5.32)(typescript@5.9.3)(yaml@2.9.1)
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.20.5)(@vitest/coverage-v8@4.1.12)(vite@7.3.8(@types/node@22.20.5)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
+
   packages/gnosis:
     dependencies:
       '@smart-rpc/core':
@@ -362,7 +530,45 @@ importers:
         specifier: ^4.1.12
         version: 4.1.12(@types/node@22.20.5)(@vitest/coverage-v8@4.1.12)(vite@7.3.8(@types/node@22.20.5)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
 
+  packages/katana:
+    dependencies:
+      '@smart-rpc/core':
+        specifier: workspace:*
+        version: link:../core
+      '@smart-rpc/ethereum':
+        specifier: workspace:*
+        version: link:../ethereum
+    devDependencies:
+      tsup:
+        specifier: ^8.5.0
+        version: 8.5.1(jiti@2.7.0)(postcss@8.5.32)(typescript@5.9.3)(yaml@2.9.1)
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.20.5)(@vitest/coverage-v8@4.1.12)(vite@7.3.8(@types/node@22.20.5)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
+
   packages/linea:
+    dependencies:
+      '@smart-rpc/core':
+        specifier: workspace:*
+        version: link:../core
+      '@smart-rpc/ethereum':
+        specifier: workspace:*
+        version: link:../ethereum
+    devDependencies:
+      tsup:
+        specifier: ^8.5.0
+        version: 8.5.1(jiti@2.7.0)(postcss@8.5.32)(typescript@5.9.3)(yaml@2.9.1)
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.20.5)(@vitest/coverage-v8@4.1.12)(vite@7.3.8(@types/node@22.20.5)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
+
+  packages/manta:
     dependencies:
       '@smart-rpc/core':
         specifier: workspace:*
@@ -419,7 +625,83 @@ importers:
         specifier: ^4.1.12
         version: 4.1.12(@types/node@22.20.5)(@vitest/coverage-v8@4.1.12)(vite@7.3.8(@types/node@22.20.5)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
 
+  packages/metis:
+    dependencies:
+      '@smart-rpc/core':
+        specifier: workspace:*
+        version: link:../core
+      '@smart-rpc/ethereum':
+        specifier: workspace:*
+        version: link:../ethereum
+    devDependencies:
+      tsup:
+        specifier: ^8.5.0
+        version: 8.5.1(jiti@2.7.0)(postcss@8.5.32)(typescript@5.9.3)(yaml@2.9.1)
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.20.5)(@vitest/coverage-v8@4.1.12)(vite@7.3.8(@types/node@22.20.5)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
+
+  packages/mode:
+    dependencies:
+      '@smart-rpc/core':
+        specifier: workspace:*
+        version: link:../core
+      '@smart-rpc/ethereum':
+        specifier: workspace:*
+        version: link:../ethereum
+    devDependencies:
+      tsup:
+        specifier: ^8.5.0
+        version: 8.5.1(jiti@2.7.0)(postcss@8.5.32)(typescript@5.9.3)(yaml@2.9.1)
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.20.5)(@vitest/coverage-v8@4.1.12)(vite@7.3.8(@types/node@22.20.5)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
+
   packages/monad:
+    dependencies:
+      '@smart-rpc/core':
+        specifier: workspace:*
+        version: link:../core
+      '@smart-rpc/ethereum':
+        specifier: workspace:*
+        version: link:../ethereum
+    devDependencies:
+      tsup:
+        specifier: ^8.5.0
+        version: 8.5.1(jiti@2.7.0)(postcss@8.5.32)(typescript@5.9.3)(yaml@2.9.1)
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.20.5)(@vitest/coverage-v8@4.1.12)(vite@7.3.8(@types/node@22.20.5)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
+
+  packages/morph:
+    dependencies:
+      '@smart-rpc/core':
+        specifier: workspace:*
+        version: link:../core
+      '@smart-rpc/ethereum':
+        specifier: workspace:*
+        version: link:../ethereum
+    devDependencies:
+      tsup:
+        specifier: ^8.5.0
+        version: 8.5.1(jiti@2.7.0)(postcss@8.5.32)(typescript@5.9.3)(yaml@2.9.1)
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.20.5)(@vitest/coverage-v8@4.1.12)(vite@7.3.8(@types/node@22.20.5)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
+
+  packages/mythos:
     dependencies:
       '@smart-rpc/core':
         specifier: workspace:*
@@ -495,6 +777,25 @@ importers:
         specifier: ^4.1.12
         version: 4.1.12(@types/node@22.20.5)(@vitest/coverage-v8@4.1.12)(vite@7.3.8(@types/node@22.20.5)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
 
+  packages/plume:
+    dependencies:
+      '@smart-rpc/core':
+        specifier: workspace:*
+        version: link:../core
+      '@smart-rpc/ethereum':
+        specifier: workspace:*
+        version: link:../ethereum
+    devDependencies:
+      tsup:
+        specifier: ^8.5.0
+        version: 8.5.1(jiti@2.7.0)(postcss@8.5.32)(typescript@5.9.3)(yaml@2.9.1)
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.20.5)(@vitest/coverage-v8@4.1.12)(vite@7.3.8(@types/node@22.20.5)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
+
   packages/polygon:
     dependencies:
       '@smart-rpc/core':
@@ -533,7 +834,45 @@ importers:
         specifier: ^4.1.12
         version: 4.1.12(@types/node@22.20.5)(@vitest/coverage-v8@4.1.12)(vite@7.3.8(@types/node@22.20.5)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
 
+  packages/ronin:
+    dependencies:
+      '@smart-rpc/core':
+        specifier: workspace:*
+        version: link:../core
+      '@smart-rpc/ethereum':
+        specifier: workspace:*
+        version: link:../ethereum
+    devDependencies:
+      tsup:
+        specifier: ^8.5.0
+        version: 8.5.1(jiti@2.7.0)(postcss@8.5.32)(typescript@5.9.3)(yaml@2.9.1)
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.20.5)(@vitest/coverage-v8@4.1.12)(vite@7.3.8(@types/node@22.20.5)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
+
   packages/scroll:
+    dependencies:
+      '@smart-rpc/core':
+        specifier: workspace:*
+        version: link:../core
+      '@smart-rpc/ethereum':
+        specifier: workspace:*
+        version: link:../ethereum
+    devDependencies:
+      tsup:
+        specifier: ^8.5.0
+        version: 8.5.1(jiti@2.7.0)(postcss@8.5.32)(typescript@5.9.3)(yaml@2.9.1)
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.20.5)(@vitest/coverage-v8@4.1.12)(vite@7.3.8(@types/node@22.20.5)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
+
+  packages/shape:
     dependencies:
       '@smart-rpc/core':
         specifier: workspace:*
@@ -558,6 +897,9 @@ importers:
         specifier: ^2.57.20
         version: 2.57.20(typescript@5.9.3)(zod@4.6.7)
     devDependencies:
+      '@smart-rpc/apechain':
+        specifier: workspace:*
+        version: link:../apechain
       '@smart-rpc/arbitrum':
         specifier: workspace:*
         version: link:../arbitrum
@@ -573,6 +915,15 @@ importers:
       '@smart-rpc/berachain':
         specifier: workspace:*
         version: link:../berachain
+      '@smart-rpc/bitcoin':
+        specifier: workspace:*
+        version: link:../bitcoin
+      '@smart-rpc/bob':
+        specifier: workspace:*
+        version: link:../bob
+      '@smart-rpc/boba':
+        specifier: workspace:*
+        version: link:../boba
       '@smart-rpc/bsc':
         specifier: workspace:*
         version: link:../bsc
@@ -582,6 +933,15 @@ importers:
       '@smart-rpc/core':
         specifier: workspace:*
         version: link:../core
+      '@smart-rpc/cronos':
+        specifier: workspace:*
+        version: link:../cronos
+      '@smart-rpc/doma':
+        specifier: workspace:*
+        version: link:../doma
+      '@smart-rpc/eclipse':
+        specifier: workspace:*
+        version: link:../eclipse
       '@smart-rpc/elysium':
         specifier: workspace:*
         version: link:../elysium
@@ -594,6 +954,12 @@ importers:
       '@smart-rpc/flare':
         specifier: workspace:*
         version: link:../flare
+      '@smart-rpc/flow':
+        specifier: workspace:*
+        version: link:../flow
+      '@smart-rpc/gensyn':
+        specifier: workspace:*
+        version: link:../gensyn
       '@smart-rpc/gnosis':
         specifier: workspace:*
         version: link:../gnosis
@@ -603,18 +969,36 @@ importers:
       '@smart-rpc/ink':
         specifier: workspace:*
         version: link:../ink
+      '@smart-rpc/katana':
+        specifier: workspace:*
+        version: link:../katana
       '@smart-rpc/linea':
         specifier: workspace:*
         version: link:../linea
+      '@smart-rpc/manta':
+        specifier: workspace:*
+        version: link:../manta
       '@smart-rpc/mantle':
         specifier: workspace:*
         version: link:../mantle
       '@smart-rpc/megaeth':
         specifier: workspace:*
         version: link:../megaeth
+      '@smart-rpc/metis':
+        specifier: workspace:*
+        version: link:../metis
+      '@smart-rpc/mode':
+        specifier: workspace:*
+        version: link:../mode
       '@smart-rpc/monad':
         specifier: workspace:*
         version: link:../monad
+      '@smart-rpc/morph':
+        specifier: workspace:*
+        version: link:../morph
+      '@smart-rpc/mythos':
+        specifier: workspace:*
+        version: link:../mythos
       '@smart-rpc/opbnb':
         specifier: workspace:*
         version: link:../opbnb
@@ -624,24 +1008,45 @@ importers:
       '@smart-rpc/plasma':
         specifier: workspace:*
         version: link:../plasma
+      '@smart-rpc/plume':
+        specifier: workspace:*
+        version: link:../plume
       '@smart-rpc/polygon':
         specifier: workspace:*
         version: link:../polygon
       '@smart-rpc/robinhood':
         specifier: workspace:*
         version: link:../robinhood
+      '@smart-rpc/ronin':
+        specifier: workspace:*
+        version: link:../ronin
       '@smart-rpc/scroll':
         specifier: workspace:*
         version: link:../scroll
+      '@smart-rpc/shape':
+        specifier: workspace:*
+        version: link:../shape
       '@smart-rpc/solana':
         specifier: workspace:*
         version: link:../solana
+      '@smart-rpc/somnia':
+        specifier: workspace:*
+        version: link:../somnia
+      '@smart-rpc/soneium':
+        specifier: workspace:*
+        version: link:../soneium
       '@smart-rpc/sonic':
         specifier: workspace:*
         version: link:../sonic
+      '@smart-rpc/stable':
+        specifier: workspace:*
+        version: link:../stable
       '@smart-rpc/tempo':
         specifier: workspace:*
         version: link:../tempo
+      '@smart-rpc/ton':
+        specifier: workspace:*
+        version: link:../ton
       '@smart-rpc/tron':
         specifier: workspace:*
         version: link:../tron
@@ -654,9 +1059,18 @@ importers:
       '@smart-rpc/xlayer':
         specifier: workspace:*
         version: link:../xlayer
+      '@smart-rpc/xrpl':
+        specifier: workspace:*
+        version: link:../xrpl
+      '@smart-rpc/zircuit':
+        specifier: workspace:*
+        version: link:../zircuit
       '@smart-rpc/zksync':
         specifier: workspace:*
         version: link:../zksync
+      '@smart-rpc/zora':
+        specifier: workspace:*
+        version: link:../zora
       esbuild:
         specifier: '>=0.28.1'
         version: 0.28.2
@@ -675,6 +1089,44 @@ importers:
       '@smart-rpc/core':
         specifier: workspace:*
         version: link:../core
+    devDependencies:
+      tsup:
+        specifier: ^8.5.0
+        version: 8.5.1(jiti@2.7.0)(postcss@8.5.32)(typescript@5.9.3)(yaml@2.9.1)
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.20.5)(@vitest/coverage-v8@4.1.12)(vite@7.3.8(@types/node@22.20.5)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
+
+  packages/somnia:
+    dependencies:
+      '@smart-rpc/core':
+        specifier: workspace:*
+        version: link:../core
+      '@smart-rpc/ethereum':
+        specifier: workspace:*
+        version: link:../ethereum
+    devDependencies:
+      tsup:
+        specifier: ^8.5.0
+        version: 8.5.1(jiti@2.7.0)(postcss@8.5.32)(typescript@5.9.3)(yaml@2.9.1)
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.20.5)(@vitest/coverage-v8@4.1.12)(vite@7.3.8(@types/node@22.20.5)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
+
+  packages/soneium:
+    dependencies:
+      '@smart-rpc/core':
+        specifier: workspace:*
+        version: link:../core
+      '@smart-rpc/ethereum':
+        specifier: workspace:*
+        version: link:../ethereum
     devDependencies:
       tsup:
         specifier: ^8.5.0
@@ -705,6 +1157,25 @@ importers:
         specifier: ^4.1.12
         version: 4.1.12(@types/node@22.20.5)(@vitest/coverage-v8@4.1.12)(vite@7.3.8(@types/node@22.20.5)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
 
+  packages/stable:
+    dependencies:
+      '@smart-rpc/core':
+        specifier: workspace:*
+        version: link:../core
+      '@smart-rpc/ethereum':
+        specifier: workspace:*
+        version: link:../ethereum
+    devDependencies:
+      tsup:
+        specifier: ^8.5.0
+        version: 8.5.1(jiti@2.7.0)(postcss@8.5.32)(typescript@5.9.3)(yaml@2.9.1)
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.20.5)(@vitest/coverage-v8@4.1.12)(vite@7.3.8(@types/node@22.20.5)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
+
   packages/tempo:
     dependencies:
       '@smart-rpc/core':
@@ -713,6 +1184,22 @@ importers:
       '@smart-rpc/ethereum':
         specifier: workspace:*
         version: link:../ethereum
+    devDependencies:
+      tsup:
+        specifier: ^8.5.0
+        version: 8.5.1(jiti@2.7.0)(postcss@8.5.32)(typescript@5.9.3)(yaml@2.9.1)
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.20.5)(@vitest/coverage-v8@4.1.12)(vite@7.3.8(@types/node@22.20.5)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
+
+  packages/ton:
+    dependencies:
+      '@smart-rpc/core':
+        specifier: workspace:*
+        version: link:../core
     devDependencies:
       tsup:
         specifier: ^8.5.0
@@ -797,7 +1284,61 @@ importers:
         specifier: ^4.1.12
         version: 4.1.12(@types/node@22.20.5)(@vitest/coverage-v8@4.1.12)(vite@7.3.8(@types/node@22.20.5)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
 
+  packages/xrpl:
+    dependencies:
+      '@smart-rpc/core':
+        specifier: workspace:*
+        version: link:../core
+    devDependencies:
+      tsup:
+        specifier: ^8.5.0
+        version: 8.5.1(jiti@2.7.0)(postcss@8.5.32)(typescript@5.9.3)(yaml@2.9.1)
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.20.5)(@vitest/coverage-v8@4.1.12)(vite@7.3.8(@types/node@22.20.5)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
+
+  packages/zircuit:
+    dependencies:
+      '@smart-rpc/core':
+        specifier: workspace:*
+        version: link:../core
+      '@smart-rpc/ethereum':
+        specifier: workspace:*
+        version: link:../ethereum
+    devDependencies:
+      tsup:
+        specifier: ^8.5.0
+        version: 8.5.1(jiti@2.7.0)(postcss@8.5.32)(typescript@5.9.3)(yaml@2.9.1)
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.20.5)(@vitest/coverage-v8@4.1.12)(vite@7.3.8(@types/node@22.20.5)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
+
   packages/zksync:
+    dependencies:
+      '@smart-rpc/core':
+        specifier: workspace:*
+        version: link:../core
+      '@smart-rpc/ethereum':
+        specifier: workspace:*
+        version: link:../ethereum
+    devDependencies:
+      tsup:
+        specifier: ^8.5.0
+        version: 8.5.1(jiti@2.7.0)(postcss@8.5.32)(typescript@5.9.3)(yaml@2.9.1)
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.20.5)(@vitest/coverage-v8@4.1.12)(vite@7.3.8(@types/node@22.20.5)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
+
+  packages/zora:
     dependencies:
       '@smart-rpc/core':
         specifier: workspace:*
