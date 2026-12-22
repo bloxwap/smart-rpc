@@ -1456,7 +1456,11 @@ function buildPool(
       const operation = batchOperation ?? new Operation(options.operationBudget, timeout, caller);
       const signal = batchOperation && caller ? AbortSignal.any([operation.signal, caller]) : operation.signal;
       operations.set(signal, operation);
-      try { return await send(method, params, signal, idempotent, rebroadcast, barred, progress, background, priority); }
+      try {
+        const result = await send(method, params, signal, idempotent, rebroadcast, barred, progress, background, priority);
+        cache?.answered(result);
+        return result;
+      }
       catch (error) {
         // The starter's own deadline or attempt ceiling ended this run, not the request itself. Likewise a
         // background refresh, which spends spare tokens only, refused for budget: a caller may wait for a refill.

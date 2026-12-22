@@ -1,4 +1,5 @@
 import { coalesceKey, normalizedFilterKey } from "./coalesce.js";
+import { LruMap } from "./lru.js";
 import { parseQuantity, toHexQuantity } from "./quantity.js";
 
 /** Blocks retained by each rolling filter index. */
@@ -131,6 +132,16 @@ interface Entry {
   updatedAt: number;
 }
 
+/** What the first fill of a shared upstream answer produced, for the callers that fill with the same answer. */
+interface SharedFill {
+  readonly key: string;
+  readonly from: number;
+  readonly to: number;
+  readonly incoming: StoredLog[];
+  /** The index entry this answer was last merged into. While it is current, merging again changes nothing. */
+  entry: Entry | undefined;
+}
+
 interface ParsedLog extends StoredLog {
   fingerprint: string | undefined;
 }
@@ -236,8 +247,8 @@ export function resolveLogRange(plan: RollingLogQueryPlan, head: number | undefi
  */
 export class LogIndex {
   readonly #config: LogIndexConfig;
-  readonly #entries = new Map<string, Entry>();
-  #newestKey: string | undefined;
+  readonly #entries = new LruMap<Entry>();
+  readonly #answers = new WeakMap<object, SharedFill | undefined>();
   #bytes = 0;
   #logs = 0;
   #generation = 0;
@@ -251,7 +262,7 @@ export class LogIndex {
   }
 
   metadata(key: string): LogIndexMetadata | undefined {
-    const entry = this.#entries.get(key);
+    const entry = this.#entries.peek(key);
     if (!entry) return undefined;
     return {
       key,
@@ -273,7 +284,7 @@ export class LogIndex {
     const now = context.now ?? Date.now();
     const maxStale = context.maxStaleBlocks ?? 0;
     const maxAge = context.maxAgeMs ?? Number.POSITIVE_INFINITY;
-    const entry = this.#get(plan.key);
+    const entry = this.#entries.use(plan.key);
 
     if (entry) {
       const startsCovered = range.from >= entry.from && range.from <= entry.to;
@@ -326,9 +337,13 @@ export class LogIndex {
   invalidate(): void {
     this.#generation += 1;
     this.#entries.clear();
-    this.#newestKey = undefined;
     this.#bytes = 0;
     this.#logs = 0;
+  }
+
+  /** Note a new upstream answer, so callers that fill with the same object parse and merge it once. */
+  answered(result: object): void {
+    this.#answers.set(result, undefined);
   }
 
   reset(): void {
@@ -337,25 +352,13 @@ export class LogIndex {
 
   /** Evict least-recently-used indexes until both supplied shared-cache allowances are met. */
   trim(maxEntries: number, maxBytes: number): void {
-    if (this.#entries.size <= maxEntries && this.#bytes <= maxBytes) return;
-    for (const [oldest, old] of this.#entries) {
-      if (this.#entries.size <= maxEntries && this.#bytes <= maxBytes) break;
-      this.#entries.delete(oldest);
-      this.#newestKey = undefined;
+    while (this.#entries.size > maxEntries || this.#bytes > maxBytes) {
+      const old = this.#entries.evict();
+      /* v8 ignore next -- @preserve an empty index holds no bytes, so it is within every non-negative allowance */
+      if (old === undefined) return;
       this.#bytes -= old.bytes;
       this.#logs -= old.logs.length;
     }
-  }
-
-  #get(key: string): Entry | undefined {
-    const entry = this.#entries.get(key);
-    if (!entry) return undefined;
-    if (this.#newestKey !== key) {
-      this.#entries.delete(key);
-      this.#entries.set(key, entry);
-      this.#newestKey = key;
-    }
-    return entry;
   }
 
   #merge(
@@ -369,10 +372,20 @@ export class LogIndex {
     filter: LogFilter,
   ): boolean {
     if (generation !== this.#generation) return false;
-    const base = this.#entries.get(key);
+    const base = this.#entries.peek(key);
     // A replaced base makes a tail stale. Concurrent first seeds may still merge into the base created by a sibling.
     if (expected !== undefined && base !== expected) return false;
-    const incoming = parseLogs(result, from, to, this.#config.copyResults, filter);
+    const answer = typeof result === "object" && result !== null && this.#answers.has(result) ? result : undefined;
+    const known = answer && this.#answers.get(answer);
+    const shared = known && known.key === key && known.from === from && known.to === to ? known : undefined;
+    if (shared && base && shared.entry === base) {
+      // This answer already produced the current entry: only its age and recency change.
+      const entry: Entry = { ...base, updatedAt };
+      this.#set(key, entry);
+      shared.entry = entry;
+      return true;
+    }
+    const incoming = shared?.incoming ?? parseLogs(result, from, to, this.#config.copyResults, filter);
     if (!incoming) return false;
 
     let low = from;
@@ -404,18 +417,17 @@ export class LogIndex {
 
     const entry: Entry = { from: low, to: high, logs, bytes: entryBytes(key, logs), updatedAt };
     this.#set(key, entry);
+    if (answer) this.#answers.set(answer, { key, from, to, incoming, entry });
     return true;
   }
 
   #set(key: string, entry: Entry): void {
-    const previous = this.#entries.get(key);
+    const previous = this.#entries.peek(key);
     if (previous) {
       this.#bytes -= previous.bytes;
       this.#logs -= previous.logs.length;
-      this.#entries.delete(key);
     }
     this.#entries.set(key, entry);
-    this.#newestKey = key;
     this.#bytes += entry.bytes;
     this.#logs += entry.logs.length;
     this.trim(this.#config.maxEntries, this.#config.maxBytes);

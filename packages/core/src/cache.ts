@@ -16,6 +16,7 @@ import type {
   LogValue,
   RollingLogQueryPlan,
 } from "./log-index.js";
+import { LruMap } from "./lru.js";
 import { parseQuantity, toHexQuantity } from "./quantity.js";
 
 /** Freshness units a cached `"latest"` answer may trail the newest head. */
@@ -222,6 +223,12 @@ interface Stored {
   bytes: number;
 }
 
+/** A cached result and its approximate size. Never mutated: hits copy it again. */
+interface StoredCopy {
+  readonly result: unknown;
+  readonly bytes: number;
+}
+
 export interface CacheLookupContext {
   now: number;
   /** Newest trusted head, when the pool has one. */
@@ -271,12 +278,12 @@ export class ReadCache {
   readonly #config: CacheConfig;
   readonly #policy: CachePolicy;
   readonly #source: CacheSource | undefined;
-  readonly #entries = new Map<string, Stored>();
-  /** A consecutive hit is already newest; avoid rebuilding the Map's insertion order. */
-  #newestKey: string | undefined;
+  readonly #entries = new LruMap<Stored>();
   readonly #hot = new Map<string, HotKey>();
   #newestHotKey: string | undefined;
-  readonly #reads = new Map<string, number>();
+  readonly #reads = new LruMap<number>();
+  /** Upstream answers handed to several callers, with the copy the first of their fills made. */
+  readonly #answers = new WeakMap<object, StoredCopy | undefined>();
   readonly #plans = new WeakMap<object, Map<string, CachePlan | null>>();
   readonly #logSupport: CacheLogSupport | undefined;
   readonly #logIndex: LogIndex | undefined;
@@ -313,10 +320,20 @@ export class ReadCache {
     this.#generation += 1;
     this.#entries.clear();
     this.#reads.clear();
-    this.#newestKey = undefined;
     this.#logIndex?.invalidate();
     this.#bytes = 0;
     this.#servedHead = -1;
+  }
+
+  /**
+   * Note a new upstream answer before its callers receive it. Every caller that shared the request fills with this
+   * same object, so its first fill is copied and measured once and the rest reuse that copy. A later answer that
+   * happens to be the same object is noted again, and is copied afresh.
+   */
+  answered(result: unknown): void {
+    if (typeof result !== "object" || result === null) return;
+    this.#answers.set(result, undefined);
+    this.#logIndex?.answered(result);
   }
 
   stats(): CacheStats {
@@ -551,13 +568,10 @@ export class ReadCache {
       this.#entries.size + logs.entries > this.#config.maxEntries ||
       this.#bytes + logs.bytes > this.#config.maxBytes
     ) {
-      const oldest = this.#entries.keys().next().value;
+      const evicted = this.#entries.evict();
       /* v8 ignore next -- @preserve the index trims itself to the same limits, so entries remain */
-      if (oldest === undefined) break;
-      const entry = this.#entries.get(oldest)!;
-      this.#entries.delete(oldest);
-      this.#newestKey = undefined;
-      this.#bytes -= entry.bytes;
+      if (evicted === undefined) break;
+      this.#bytes -= evicted.bytes;
     }
   }
 
@@ -590,13 +604,13 @@ export class ReadCache {
       if (now - latest.at > this.#config.maxAgeMs) return undefined;
       return this.#freshHit(latest, plan, method, context, supplied);
     }
-    const entry = this.#entries.get(plan.exact);
+    const entry = this.#entries.peek(plan.exact);
     if (entry?.kind === "immutable") {
-      this.#promote(plan.exact, entry);
+      this.#entries.use(plan.exact);
       return { hit: true, result: this.#copy(entry.result), stale: 0 };
     }
     if (entry?.kind !== "number") return undefined;
-    this.#promote(plan.exact, entry);
+    this.#entries.use(plan.exact);
     if (now - entry.at > this.#config.maxAgeMs) return undefined;
     return this.#freshHit(entry, plan, method, context, supplied);
   }
@@ -707,13 +721,10 @@ export class ReadCache {
       return existing;
     }
     if (this.#config.hotMinReads > 1) {
-      const reads = (this.#reads.get(plan.key) ?? 0) + 1;
+      const reads = (this.#reads.peek(plan.key) ?? 0) + 1;
       if (reads < this.#config.hotMinReads) {
-        this.#reads.delete(plan.key);
         this.#reads.set(plan.key, reads);
-        if (this.#reads.size > this.#config.maxEntries) {
-          this.#reads.delete(this.#reads.keys().next().value as string);
-        }
+        if (this.#reads.size > this.#config.maxEntries) this.#reads.evict();
         return undefined;
       }
       this.#reads.delete(plan.key);
@@ -849,19 +860,10 @@ export class ReadCache {
     return this.#source?.head(method) ?? context?.head;
   }
 
-  #promote(key: string, entry: Stored): void {
-    if (this.#newestKey !== key) {
-      this.#entries.delete(key);
-      this.#entries.set(key, entry);
-      this.#newestKey = key;
-    }
-  }
-
   #value(key: string, kind: Stored["kind"]): Stored | undefined {
-    const entry = this.#entries.get(key);
+    const entry = this.#entries.peek(key);
     if (entry?.kind !== kind) return undefined;
-    this.#promote(key, entry);
-    return entry;
+    return this.#entries.use(key);
   }
 
   #set(key: string, entry: Omit<Stored, "wallAt">): void {
@@ -871,21 +873,12 @@ export class ReadCache {
       hot.pending = false;
       this.touch();
     }
-    const previous = this.#entries.get(key);
-    if (previous) {
-      this.#bytes -= previous.bytes;
-      this.#entries.delete(key);
-    }
+    const previous = this.#entries.peek(key);
+    if (previous) this.#bytes -= previous.bytes;
     this.#entries.set(key, { ...entry, wallAt: entry.kind === "timed" ? Date.now() : 0 });
-    this.#newestKey = key;
     this.#bytes += entry.bytes;
-    if (this.#entries.size > this.#config.maxEntries || this.#bytes > this.#config.maxBytes) {
-      for (const [oldest, old] of this.#entries) {
-        if (this.#entries.size <= this.#config.maxEntries && this.#bytes <= this.#config.maxBytes) break;
-        this.#entries.delete(oldest);
-        this.#newestKey = undefined;
-        this.#bytes -= old.bytes;
-      }
+    while (this.#entries.size > this.#config.maxEntries || this.#bytes > this.#config.maxBytes) {
+      this.#bytes -= this.#entries.evict()!.bytes;
     }
     this.#logIndex?.trim(
       Math.max(0, this.#config.maxEntries - this.#entries.size),
@@ -893,8 +886,13 @@ export class ReadCache {
     );
   }
 
-  #store(value: unknown): { result: unknown; bytes: number } {
-    return this.#config.copyResults ? copyWithSize(value) : { result: value, bytes: sizeOf(value) };
+  #store(value: unknown): StoredCopy {
+    const answer = typeof value === "object" && value !== null && this.#answers.has(value) ? value : undefined;
+    const known = answer && this.#answers.get(answer);
+    if (known) return known;
+    const stored = this.#config.copyResults ? copyWithSize(value) : { result: value, bytes: sizeOf(value) };
+    if (answer) this.#answers.set(answer, stored);
+    return stored;
   }
 
   #copy(value: unknown): unknown {
@@ -949,7 +947,7 @@ function walkCopyWithSize(item: unknown, state: { bytes: number }): unknown {
   return item;
 }
 
-function copyWithSize(value: unknown): { result: unknown; bytes: number } {
+function copyWithSize(value: unknown): StoredCopy {
   if (typeof value === "string") return { result: value, bytes: 16 + value.length * 2 };
   const state = { bytes: 0 };
   return { result: walkCopyWithSize(value, state), bytes: state.bytes };
