@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   rank:
-    runs-on: [self-hosted, macOS, ARM64]
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: write
@@ -26,10 +26,6 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
-          clean: false
-
-      - name: Selective clean (preserve node_modules)
-        run: git clean -ffdx -e node_modules -e '**/node_modules'
 
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
         with:
@@ -40,7 +36,7 @@ jobs:
           node-version: "24"
 
       - name: Install
-        run: pnpm install --frozen-lockfile --prefer-offline --filter @smart-rpc/hyperevm...
+        run: pnpm install --frozen-lockfile --filter @smart-rpc/hyperevm...
 
       - name: Probe and rank rolling history
         run: pnpm rank:hyperevm

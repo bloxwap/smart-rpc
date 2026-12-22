@@ -36,6 +36,8 @@ export interface SolanaOptions extends Omit<PoolOptions, "endpoints" | "policy">
   /** Commitment sent with `getSlot` probes. Default: `"processed"`, matching smart-solana. */
   commitment?: "processed" | "confirmed" | "finalized" | undefined;
   fetchFn?: FetchLike | undefined;
+  /** Maximum HTTP response body size in bytes before aborting and failing over. Default: 16 MiB. */
+  maxResponseBytes?: number | undefined;
   /** Extra methods that must not be raced or retried. */
   nonSafeMethods?: readonly string[] | undefined;
   /**

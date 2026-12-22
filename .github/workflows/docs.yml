@@ -58,12 +58,18 @@ jobs:
           version: 10.18.2
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: github.event_name == 'pull_request'
         with:
           node-version: "24"
           cache: pnpm
 
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: github.event_name != 'pull_request'
+        with:
+          node-version: "24"
+
       - name: Install
-        run: pnpm install --frozen-lockfile --prefer-offline --filter @bloxwap/smart-rpc-docs
+        run: pnpm install --frozen-lockfile --filter @bloxwap/smart-rpc-docs
 
       - name: Typecheck and build static site
         run: pnpm --filter @bloxwap/smart-rpc-docs check && pnpm --filter @bloxwap/smart-rpc-docs build

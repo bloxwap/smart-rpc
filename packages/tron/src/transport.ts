@@ -8,6 +8,12 @@
  * @module
  */
 
+import {
+  credentialKey,
+  objectIdentity,
+  resolveMaxResponseBytes,
+  resolvePublicUrl,
+} from "@smart-rpc/core/http-util";
 import { createCorePool } from "@smart-rpc/core/pool";
 import type { RpcProviders } from "@smart-rpc/core/providers";
 import { parseQuantity } from "@smart-rpc/core/quantity";
@@ -19,6 +25,7 @@ import { tronCaller, type FetchLike } from "./client.js";
 import {
   compileSafeTronMethod,
   isHeadSensitiveTronMethod,
+  isMalformedTronHttpMethod,
   isTronAlreadyKnown,
   isTronHttpMethod,
   isTronRateLimit,
@@ -57,6 +64,8 @@ export interface TronOptions extends Omit<PoolOptions, "endpoints" | "policy"> {
   readonly scope?: RequestScope | undefined;
   /** Custom `fetch` implementation. */
   readonly fetchFn?: FetchLike | undefined;
+  /** Maximum HTTP response body size in bytes before aborting and failing over. Default: 16 MiB. */
+  readonly maxResponseBytes?: number | undefined;
   /** Extra methods that must not be raced, coalesced, or retried. */
   readonly nonSafeMethods?: readonly string[] | undefined;
   /** Extra read methods safe to race and retry. Mutating/broadcast methods are ignored. */
@@ -84,6 +93,7 @@ export function tron(options: TronOptions = {}): RpcPool {
     providers: _providers,
     scope,
     fetchFn,
+    maxResponseBytes,
     nonSafeMethods,
     safeMethods,
     blockTimeMs,
@@ -95,21 +105,38 @@ export function tron(options: TronOptions = {}): RpcPool {
   void _endpoints;
   void _providers;
 
+  const resolvedMaxResponseBytes = resolveMaxResponseBytes(maxResponseBytes, "tron() maxResponseBytes");
   const identityMethod = options.verifyIdentity !== false ? "eth_chainId" : undefined;
   const poolScope = compileTronRequestScope(scope, identityMethod);
   const isSafeMethod = compileSafeTronMethod(nonSafeMethods, safeMethods);
   const resolvedBlockTimeMs = blockTimeMs ?? TRON_BLOCK_TIME_MS;
 
+  const endpointConfigs: TronEndpointConfig[] = endpoints.map((input) => {
+    const config: TronEndpointConfig = typeof input === "string" ? { url: input } : input;
+    if (config.url.trim() === "") throw new Error("tron() endpoint url must not be empty.");
+    return config;
+  });
+  const endpointShareMetadata = endpointConfigs.map((config) => ({
+    scope: config.scope ?? null,
+    unsupportedMethods: (config.unsupportedMethods ?? []).map(normalizeTronMethod).sort(),
+    capabilities: {
+      httpApi: config.capabilities?.httpApi !== false,
+      jsonRpc: config.capabilities?.jsonRpc !== false,
+    },
+    jsonRpcUrl: config.jsonRpcUrl ?? null,
+  }));
+
   return createCorePool({
     ...poolOptions,
-    endpoints: endpoints.map((input) => {
-      const config: TronEndpointConfig = typeof input === "string" ? { url: input } : input;
-      if (config.url.trim() === "") throw new Error("tron() endpoint url must not be empty.");
+    endpoints: endpointConfigs.map((config) => {
       const httpApi = config.capabilities?.httpApi !== false;
       const jsonRpc = config.capabilities?.jsonRpc !== false;
       const unsupported = new Set((config.unsupportedMethods ?? []).map(normalizeTronMethod));
       const endpointScope = compileTronRequestScope(config.scope, identityMethod);
+      const effectivePublicUrl = resolvePublicUrl(config.url, config.publicUrl);
+      const secretUrl = effectivePublicUrl !== config.url ? config.url : undefined;
       const allows = (method: string): boolean => {
+        if (isMalformedTronHttpMethod(method)) return false;
         const normalized = normalizeTronMethod(method);
         if (unsupported.has(normalized)) return false;
         if (isTronHttpMethod(method)) {
@@ -121,22 +148,23 @@ export function tron(options: TronOptions = {}): RpcPool {
       };
       return {
         id: config.label,
-        url: config.publicUrl ?? config.url,
+        url: effectivePublicUrl,
         weight: config.weight,
         weighting: config.weighting,
         tier: config.tier,
         transport: config.transport,
         rps: config.rps,
         burst: config.burst,
-        credentials: tronCredentialKey(config.headers, config.publicUrl !== undefined ? config.url : undefined),
+        credentials: credentialKey(config.headers, secretUrl),
         providerGroup: config.providerGroup,
         providerBudget: config.providerBudget,
         crossChainBudget: config.crossChainBudget,
         call: tronCaller({
           url: config.url,
           jsonRpcUrl: config.jsonRpcUrl,
-          publicUrl: config.publicUrl,
+          publicUrl: effectivePublicUrl,
           fetchFn,
+          maxResponseBytes: resolvedMaxResponseBytes,
           headers: config.headers,
           jsonRpcSupported: jsonRpc,
         }),
@@ -170,8 +198,10 @@ export function tron(options: TronOptions = {}): RpcPool {
         nonSafeMethods: nonSafeMethods ?? [],
         safeMethods: safeMethods ?? [],
         blockTimeMs: resolvedBlockTimeMs,
-        fetch: functionId(fetchFn),
+        fetch: objectIdentity(fetchFn),
+        maxResponseBytes: resolvedMaxResponseBytes,
         scope: scope ?? null,
+        endpoints: endpointShareMetadata,
       }),
     },
   });
@@ -241,31 +271,4 @@ function assertTronChainIds(
       throw new Error(`tron() chainId ${chainId} does not match network ${network} (0x${expectedChainId.toString(16)}).`);
     }
   }
-}
-
-function tronCredentialKey(
-  headers: Readonly<Record<string, string>> | undefined,
-  secretUrl?: string | undefined,
-): string | undefined {
-  const entries = headers
-    ? Object.entries(headers)
-        .map(([name, value]) => [name.toLowerCase(), value] as const)
-        .sort(([left], [right]) => left.localeCompare(right))
-    : [];
-  if (entries.length === 0 && secretUrl === undefined) return undefined;
-  return secretUrl === undefined ? JSON.stringify(entries) : JSON.stringify([entries, secretUrl]);
-}
-
-const functionIds = new WeakMap<object, number>();
-let nextFunctionId = 1;
-
-function functionId(value: object | undefined): string {
-  if (!value) return "";
-  let id = functionIds.get(value);
-  if (id === undefined) {
-    id = nextFunctionId;
-    nextFunctionId += 1;
-    functionIds.set(value, id);
-  }
-  return String(id);
 }

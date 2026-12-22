@@ -289,4 +289,24 @@ describe("head lag adjustment", () => {
     const right = observation("https://right.example/evm", 1_000, "2026-10-30T00:00:00.000Z");
     expect(assignLags([wrong, right]).map((row) => row.lag)).toEqual([null, 0]);
   });
+
+  test.each([50, 1_000])("rejects a Byzantine endpoint inflating eth_blockNumber by +%i blocks", (inflation) => {
+    const ts = "2026-10-30T00:00:00.000Z";
+    const honest = Array.from({ length: 7 }, (_, i) => observation(`https://honest-${i}.example/evm`, 1_000_000, ts));
+    const rogue = observation("https://rogue.example/evm", 1_000_000 + inflation, ts);
+    const assigned = assignLags([...honest, rogue]);
+    for (let i = 0; i < 7; i += 1) {
+      expect(assigned[i]).toMatchObject({ ok: true, lag: 0 });
+    }
+    expect(assigned[7]).toMatchObject({ ok: false, lag: null });
+  });
+
+  test("does not penalize an honest peer when only two endpoints disagree past maxAhead", () => {
+    const ts = "2026-10-30T00:00:00.000Z";
+    const honest = observation("https://honest.example/evm", 1_000_000, ts);
+    const rogue = observation("https://rogue.example/evm", 1_000_050, ts);
+    const assigned = assignLags([honest, rogue]);
+    expect(assigned[0]).toMatchObject({ ok: true, lag: null });
+    expect(assigned[1]).toMatchObject({ ok: false, lag: null });
+  });
 });

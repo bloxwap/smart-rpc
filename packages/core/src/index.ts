@@ -102,6 +102,20 @@ export {
 } from "./constants.js";
 export { abortError, isAbortError, toError } from "./error-util.js";
 export {
+  credentialKey,
+  DEFAULT_MAX_RESPONSE_BYTES,
+  defaultPublicUrl,
+  joinSafeSubpath,
+  objectIdentity,
+  readResponseText,
+  redactError,
+  redactToError,
+  resolveMaxResponseBytes,
+  resolvePublicUrl,
+  urlRedactionPairs,
+  type RedactionPair,
+} from "./http-util.js";
+export {
   AllEndpointsFailedError,
   BudgetExhaustedError,
   EndpointCapabilityError,

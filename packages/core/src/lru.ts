@@ -70,6 +70,13 @@ export class LruMap<V> {
     this.#newest = undefined;
   }
 
+  /** Iterate `[key, value]` pairs without changing recency order. */
+  *entries(): IterableIterator<[string, V]> {
+    for (const [key, node] of this.#nodes) {
+      yield [key, node.value];
+    }
+  }
+
   #promote(node: Node<V>): void {
     if (node === this.#newest) return;
     this.#unlink(node);

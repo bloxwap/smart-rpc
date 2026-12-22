@@ -7,10 +7,11 @@
 
 import type { WebSocketTransport, WebSocketTransportConfig } from "viem";
 
+import { defaultPublicUrl, redactError as coreRedactError, urlRedactionPairs } from "@smart-rpc/core/http-util";
 import { parseQuantity } from "@smart-rpc/core/quantity";
 import type { EndpointCall } from "@smart-rpc/core/types";
 
-import { createHttpConnection, redactError } from "./http-client.js";
+import { createHttpConnection } from "./http-client.js";
 
 type WebSocketInstance = ReturnType<WebSocketTransport>;
 type SocketValue = NonNullable<WebSocketInstance["value"]>;
@@ -23,6 +24,8 @@ export interface ViemConnectionOptions {
   publicUrl?: string | undefined;
   batch?: boolean | { batchSize?: number; wait?: number } | undefined;
   fetchFn?: ((input: string | URL | Request, init?: RequestInit) => Promise<Response>) | undefined;
+  /** Maximum HTTP response body size in bytes before aborting and failing over. Default: 16 MiB. */
+  maxResponseBytes?: number | undefined;
   headers?: Readonly<Record<string, string>> | undefined;
   /** Required for a dedicated subscription session, verified on its own connection. */
   expectedChainId?: number | undefined;
@@ -74,6 +77,12 @@ export function connectViem(url: string, options: ViemConnectionOptions): ViemCo
   };
 
   const subscriptions = new Set<EthereumSubscription>();
+  const effectivePublicUrl = options.publicUrl ?? defaultPublicUrl(url);
+  const redactionPairs = effectivePublicUrl !== undefined && effectivePublicUrl !== url
+    ? urlRedactionPairs(url, effectivePublicUrl)
+    : [];
+  const redact = (error: unknown): unknown =>
+    redactionPairs.length > 0 ? coreRedactError(error, redactionPairs) : error;
   let closed = false;
   let identityVerified = false;
   let identityPending: Promise<void> | undefined;
@@ -117,7 +126,12 @@ export function connectViem(url: string, options: ViemConnectionOptions): ViemCo
       if (options.expectedChainId === undefined) {
         throw new Error("Subscriptions require expectedChainId for connection identity verification.");
       }
-      const instance = await getInstance();
+      let instance: WebSocketInstance;
+      try {
+        instance = await getInstance();
+      } catch (error) {
+        throw redact(error);
+      }
       if (closed) throw new Error("Connection is closed.");
       const value = instance.value;
       if (!value || !("subscribe" in value)) {
@@ -125,7 +139,11 @@ export function connectViem(url: string, options: ViemConnectionOptions): ViemCo
       }
       watcher ??= watchSocket(value, resetIdentity);
       watcher.check();
-      await ensureIdentity(instance);
+      try {
+        await ensureIdentity(instance);
+      } catch (error) {
+        throw redact(error);
+      }
       if (closed) throw new Error("Connection is closed.");
       watcher.acquire();
       let released = false;
@@ -133,6 +151,13 @@ export function connectViem(url: string, options: ViemConnectionOptions): ViemCo
       try {
         upstream = await value.subscribe({
           ...args,
+          ...(args.onError
+            ? {
+                onError: (error: Parameters<NonNullable<EthereumSubscriptionOptions["onError"]>>[0]) => {
+                  args.onError!(redact(error) as Parameters<NonNullable<EthereumSubscriptionOptions["onError"]>>[0]);
+                },
+              }
+            : {}),
           onData: (...params: Parameters<EthereumSubscriptionOptions["onData"]>) => {
             if (released || closed) return;
             watcher?.check();
@@ -149,7 +174,7 @@ export function connectViem(url: string, options: ViemConnectionOptions): ViemCo
       } catch (error) {
         released = true;
         watcher.release();
-        throw error;
+        throw redact(error);
       }
       const owned: EthereumSubscription = {
         get subscriptionId() { return upstream.subscriptionId; },
@@ -180,8 +205,7 @@ export function connectViem(url: string, options: ViemConnectionOptions): ViemCo
           { signal: callOptions?.signal ?? new AbortController().signal },
         );
       } catch (error) {
-        if (options.publicUrl && options.publicUrl !== url) redactError(error, url, options.publicUrl);
-        throw error;
+        throw redact(error);
       }
     },
   };

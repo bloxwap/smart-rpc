@@ -104,8 +104,13 @@ export async function probeEndpoint(url: string, options: ProbeOptions = {}): Pr
 
 /** HyperEVM's roughly one-second blocks adjust heads sampled at different times. */
 const BLOCK_MS = 1_000;
+/** Maximum blocks a single endpoint's time-projected head may lead the peer median before outlier rejection. */
+export const MAX_RANK_HEAD_AHEAD = 20;
 
-export function assignLags(observations: readonly ProbeObservation[]): ProbeObservation[] {
+export function assignLags(
+  observations: readonly ProbeObservation[],
+  maxAhead: number = MAX_RANK_HEAD_AHEAD,
+): ProbeObservation[] {
   const usable = observations.filter((observation) => observation.head !== null && observation.chainIdOk);
   const times = usable.map((observation) => Date.parse(observation.headAt ?? observation.at)).filter(Number.isFinite);
   const referenceMs = times.length === 0 ? null : Math.max(...times);
@@ -116,10 +121,37 @@ export function assignLags(observations: readonly ProbeObservation[]): ProbeObse
     const elapsed = Number.isFinite(at) ? Math.max(0, referenceMs - at) : 0;
     return observation.head + elapsed / BLOCK_MS;
   };
-  const heads = usable.map(projected).filter((head): head is number => head !== null);
-  const best = heads.length === 0 ? null : Math.max(...heads);
+  const projectedByObs = new Map<ProbeObservation, number>();
+  for (const observation of usable) {
+    const value = projected(observation);
+    if (value !== null) projectedByObs.set(observation, value);
+  }
+  const outliers = new Set<ProbeObservation>();
+  if (projectedByObs.size >= 2) {
+    const entries = [...projectedByObs.entries()];
+    for (let i = 0; i < entries.length; i += 1) {
+      const [obs, head] = entries[i]!;
+      const others: number[] = [];
+      for (let j = 0; j < entries.length; j += 1) {
+        if (j !== i) others.push(entries[j]![1]);
+      }
+      others.sort((a, b) => a - b);
+      const peerMedian = others[others.length >>> 1]!;
+      if (head > peerMedian + maxAhead) outliers.add(obs);
+    }
+  }
+  let best: number | null = null;
+  if (!(projectedByObs.size === 2 && outliers.size > 0)) {
+    for (const [obs, head] of projectedByObs) {
+      if (outliers.has(obs)) continue;
+      if (best === null || head > best) best = head;
+    }
+  }
   return observations.map((observation) => {
-    const head = projected(observation);
+    if (outliers.has(observation)) {
+      return { ...observation, ok: false, lag: null };
+    }
+    const head = projectedByObs.get(observation) ?? null;
     if (head === null || best === null || !observation.chainIdOk) return { ...observation, lag: null };
     const behind = best - head;
     return { ...observation, lag: behind <= 0 ? 0 : Math.round(behind) };

@@ -117,23 +117,27 @@ export function compileWithCategorizer(
   scope: RequestScope | undefined,
   categorize: (method: string) => RequestCategory | undefined,
   identityMethod?: string,
+  normalize?: (method: string) => string,
 ): ((method: string) => boolean) | undefined {
   if (scope === undefined) return undefined;
   validateRequestScope(scope);
   const spec: RequestScopeConfig = Array.isArray(scope) ? { allow: scope } : (scope as RequestScopeConfig);
+  const norm = normalize ?? ((value: string): string => value);
   const allowCategories = spec.allow ? new Set<string>(spec.allow) : undefined;
   const denyCategories = spec.deny ? new Set<string>(spec.deny) : undefined;
-  const allowMethods = spec.allowMethods ? new Set<string>(spec.allowMethods) : undefined;
-  const denyMethods = spec.denyMethods ? new Set<string>(spec.denyMethods) : undefined;
+  const allowMethods = spec.allowMethods ? new Set<string>(spec.allowMethods.map(norm)) : undefined;
+  const denyMethods = spec.denyMethods ? new Set<string>(spec.denyMethods.map(norm)) : undefined;
+  const canonicalIdentity = identityMethod !== undefined ? norm(identityMethod) : undefined;
   const allowlistMode = allowCategories !== undefined || allowMethods !== undefined;
 
   return (method: string): boolean => {
-    if (denyMethods?.has(method)) return false;
-    if (identityMethod !== undefined && method === identityMethod) return true;
-    const category = categorize(method);
+    const canonical = norm(method);
+    if (denyMethods?.has(canonical)) return false;
+    if (canonicalIdentity !== undefined && canonical === canonicalIdentity) return true;
+    const category = categorize(canonical);
     if (category !== undefined && denyCategories?.has(category)) return false;
     if (!allowlistMode) return true;
-    if (allowMethods?.has(method)) return true;
+    if (allowMethods?.has(canonical)) return true;
     return category !== undefined && allowCategories?.has(category) === true;
   };
 }

@@ -17,6 +17,12 @@ import {
   NON_IDEMPOTENT_METHODS,
   shouldFailover,
 } from "@smart-rpc/core/evm-methods";
+import {
+  credentialKey,
+  objectIdentity,
+  resolveMaxResponseBytes,
+  resolvePublicUrl,
+} from "@smart-rpc/core/http-util";
 import type { PinLatestOptions } from "@smart-rpc/core/pin";
 import type { EndpointTier, EndpointTransport } from "@smart-rpc/core/priority";
 import type { RpcProviders } from "@smart-rpc/core/providers";
@@ -74,7 +80,7 @@ export type EthereumEndpoint = string | EthereumEndpointConfig;
 
 export interface EthereumOptions
   extends Omit<PoolOptions, "endpoints" | "policy">,
-    Pick<ViemConnectionOptions, "fetchFn"> {
+    Pick<ViemConnectionOptions, "fetchFn" | "maxResponseBytes"> {
   /**
    * HTTP JSON-RPC wire batching. Pass `"auto"` to enable `{ batchSize: min(maxBatchSize ?? 10, 10), wait: 2 }`
    * only on endpoints whose `capabilities.batch === true`.
@@ -173,8 +179,10 @@ export function createEvmTransport(
     blockHashProbeTop,
     batch,
     fetchFn,
+    maxResponseBytes,
     ...poolOptions
   } = options;
+  const resolvedMaxResponseBytes = resolveMaxResponseBytes(maxResponseBytes, "ethereum() maxResponseBytes");
   const resolvedBlockTimeMs = blockTimeMs ?? (chainId === 1 ? ETHEREUM_BLOCK_TIME_MS : undefined);
   const identityMethod = options.verifyIdentity !== false ? "eth_chainId" : undefined;
   const poolScope = compileEvmRequestScope(scope, identityMethod);
@@ -192,19 +200,28 @@ export function createEvmTransport(
   void _endpoints;
   void _providers;
   void _skip;
+  const endpointConfigs = endpoints.map(endpointConfig);
+  const endpointShareMetadata = endpointConfigs.map((config) => ({
+    scope: config.scope ?? null,
+    supportedMethods: config.supportedMethods ? [...config.supportedMethods].sort() : null,
+    unsupportedMethods: config.unsupportedMethods ? [...config.unsupportedMethods].sort() : [],
+    capabilities: config.capabilities ?? null,
+  }));
   return createPool({
     ...poolOptions,
     timeout,
-    endpoints: endpoints.map((input, index) => {
-      const config = endpointConfig(input);
+    endpoints: endpointConfigs.map((config) => {
       const caps = config.capabilities;
       validateCapabilities(caps);
       const wireBatch = endpointBatch(batch, caps);
+      const effectivePublicUrl = resolvePublicUrl(config.url, config.publicUrl);
+      const secretUrl = effectivePublicUrl !== config.url ? config.url : undefined;
       const connection = connectViem(config.url, {
         timeout,
-        publicUrl: config.publicUrl,
+        publicUrl: secretUrl !== undefined ? effectivePublicUrl : undefined,
         batch: wireBatch,
         fetchFn,
+        maxResponseBytes: resolvedMaxResponseBytes,
         headers: config.headers,
         expectedChainId: chainId,
         isBatchable: isSafeMethod,
@@ -220,15 +237,15 @@ export function createEvmTransport(
         throw new Error("ethereum() endpoints must support eth_chainId verification. Use a separate submission connection for write-only sequencers.");
       }
       return {
-        id: config.label ?? publicId(config.publicUrl ?? config.url, index),
-        url: config.publicUrl ?? config.url,
+        id: config.label,
+        url: effectivePublicUrl,
         weight: config.weight,
         weighting: config.weighting,
         tier: config.tier,
         transport: config.transport ?? connection.kind,
         rps: config.rps,
         burst: config.burst,
-        credentials: credentialKey(config.headers, config.publicUrl !== undefined ? config.url : undefined),
+        credentials: credentialKey(config.headers, secretUrl),
         providerGroup: config.providerGroup,
         providerBudget: config.providerBudget,
         crossChainBudget: config.crossChainBudget,
@@ -268,10 +285,12 @@ export function createEvmTransport(
         maxUnitsPerSecond: maxUnitsPerSecond ?? null,
         blockTimeMs: resolvedBlockTimeMs ?? null,
         fetchFn,
+        maxResponseBytes: resolvedMaxResponseBytes,
         batch: batch ?? null,
         blockHashProbe: blockHashProbe === true,
         cachePolicy,
         scope: scope ?? null,
+        endpoints: endpointShareMetadata,
       }),
       statefulMethods: {
         create: ["eth_newFilter", "eth_newBlockFilter", "eth_newPendingTransactionFilter", "eth_newFinalizedHeaderFilter"],
@@ -345,17 +364,6 @@ function endpointBatch(
   return { ...config, batchSize: Math.min(config.batchSize ?? maximum, maximum) };
 }
 
-function publicId(url: string, index: number): string {
-  try {
-    const parsed = new URL(url);
-    if (parsed.username !== "" || parsed.password !== "" || parsed.search !== "") return parsed.origin;
-    return url;
-  } catch {
-    /* v8 ignore next -- @preserve connectViem rejects an unparseable URL first */
-    return `endpoint:${index}`;
-  }
-}
-
 function resolveEvmPin(
   value: boolean | PinLatestOptions | undefined,
   skipPrecompiles: boolean,
@@ -388,33 +396,6 @@ function acceptedSafeMethod(method: string): boolean {
   return !UNSAFE_EXTENSION.test(method) && !WRITE_PREFIX.test(method) && !DEFAULT_NON_IDEMPOTENT_SET.has(method);
 }
 
-function credentialKey(
-  headers: Readonly<Record<string, string>> | undefined,
-  secretUrl?: string | undefined,
-): string | undefined {
-  const entries = headers
-    ? Object.entries(headers)
-        .map(([name, value]) => [name.toLowerCase(), value] as const)
-        .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
-    : [];
-  if (entries.length === 0 && secretUrl === undefined) return undefined;
-  return secretUrl === undefined ? JSON.stringify(entries) : JSON.stringify([entries, secretUrl]);
-}
-
-const functionIds = new WeakMap<object, number>();
-let nextFunctionId = 1;
-
-function functionId(value: object | undefined): string {
-  if (!value) return "";
-  let id = functionIds.get(value);
-  if (id === undefined) {
-    id = nextFunctionId;
-    nextFunctionId += 1;
-    functionIds.set(value, id);
-  }
-  return String(id);
-}
-
 function ethereumShareId(input: {
   safeMethods: readonly string[];
   nonIdempotentMethods: readonly string[];
@@ -424,10 +405,12 @@ function ethereumShareId(input: {
   maxUnitsPerSecond: number | null;
   blockTimeMs: number | null;
   fetchFn: EthereumOptions["fetchFn"];
+  maxResponseBytes: number;
   batch: EthereumOptions["batch"] | null;
   blockHashProbe: boolean;
   cachePolicy: EthereumOptions["cachePolicy"];
   scope: RequestScope | null;
+  endpoints: readonly unknown[];
 }): string {
   return JSON.stringify({
     safeMethods: input.safeMethods,
@@ -437,11 +420,13 @@ function ethereumShareId(input: {
     pinLatest: input.pinLatest,
     maxUnitsPerSecond: input.maxUnitsPerSecond,
     blockTimeMs: input.blockTimeMs,
-    fetch: functionId(input.fetchFn),
+    fetch: objectIdentity(input.fetchFn),
+    maxResponseBytes: input.maxResponseBytes,
     batch: input.batch,
     blockHashProbe: input.blockHashProbe,
-    cachePolicy: functionId(input.cachePolicy),
+    cachePolicy: objectIdentity(input.cachePolicy),
     scope: input.scope,
+    endpoints: input.endpoints,
   });
 }
 

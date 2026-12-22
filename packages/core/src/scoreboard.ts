@@ -12,6 +12,7 @@
  */
 
 import { DEFAULT_MAX_AHEAD, DEFAULT_MAX_UNITS_PER_SECOND } from "./constants.js";
+import { LruMap } from "./lru.js";
 import { unitRandom } from "./retry.js";
 import type { EndpointSnapshot } from "./events.js";
 import {
@@ -63,8 +64,11 @@ interface EndpointState extends Omit<ScoreboardEndpoint, "tier" | "transport"> {
   /** Recent head samples, oldest first, used as time-aligned lag references for peers. */
   history: HeadSample[];
   global: MethodStat;
-  methods: Map<string, MethodStat>;
+  methods: LruMap<MethodStat>;
 }
+
+/** Maximum distinct per-method stat books retained per endpoint before LRU eviction falls back to `global`. */
+const MAX_METHOD_BOOKS = 256;
 
 export interface ScoreboardOptions {
   perMethod: boolean;
@@ -116,7 +120,7 @@ export class Scoreboard {
       headAt: 0,
       history: [],
       global: emptyStat(),
-      methods: new Map(),
+      methods: new LruMap(),
     }));
     this.#byId = new Map(this.#endpoints.map((endpoint) => [endpoint.id, endpoint]));
     this.#options = options;
@@ -267,7 +271,7 @@ export class Scoreboard {
   /** Every book with samples. `at` is set on a seeded book no live sample has replaced yet. */
   books(): { id: string; method: string; stat: MethodStat; at: number | undefined }[] {
     return this.#endpoints.flatMap((endpoint) =>
-      [["*", endpoint.global] as const, ...endpoint.methods]
+      [["*", endpoint.global] as const, ...endpoint.methods.entries()]
         .filter(([, stat]) => stat.n > 0)
         .map(([method, stat]) => ({ id: endpoint.id, method, stat: copyStat(stat), at: this.#priors.get(stat) })),
     );
@@ -390,7 +394,7 @@ export class Scoreboard {
    */
   hedgeDelay(id: string, method: string, minDelay: number, multiplier: number): number {
     const endpoint = this.#require(id);
-    const stat = endpoint.methods.get(method) ?? endpoint.global;
+    const stat = endpoint.methods.peek(method) ?? endpoint.global;
     if (stat.n < 3) return minDelay;
     const tail = stat.tail > 0 ? stat.tail : stat.ewma;
     const scaled = tail * multiplier;
@@ -430,8 +434,9 @@ export class Scoreboard {
   }
 
   #method(endpoint: EndpointState, method: string): MethodStat {
-    const existing = endpoint.methods.get(method);
+    const existing = endpoint.methods.use(method);
     if (existing) return existing;
+    if (endpoint.methods.size >= MAX_METHOD_BOOKS) endpoint.methods.evict();
     const created = emptyStat();
     endpoint.methods.set(method, created);
     return created;
@@ -458,7 +463,7 @@ export class Scoreboard {
   ): number {
     return computeEndpointScore(
       endpoint.global,
-      endpoint.methods.get(method),
+      endpoint.methods.peek(method),
       this.#options.perMethod,
       this.#inflight(endpoint, now),
       this.#lagPenaltyWith(endpoint, now, view, config),

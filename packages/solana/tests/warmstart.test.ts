@@ -41,18 +41,22 @@ describe("Solana warm-start labels", () => {
     expect(labels).toHaveLength(2);
     expect(new Set(labels).size).toBe(2);
     for (const label of labels) expect(label).toMatch(/^endpoint:[0-9a-f]{16}$/);
-    expect(transport.endpoints.map((endpoint) => endpoint.id)).toEqual(urls);
+    expect(transport.endpoints.map((endpoint) => endpoint.id)).toEqual(labels);
+    expect(transport.endpoints.map((endpoint) => endpoint.url)).toEqual(["https://same.example", "https://same.example"]);
     transport.close();
     expect(saved).toHaveLength(1);
-    for (const text of [JSON.stringify(snapshot), JSON.stringify(saved)]) {
-      for (const secret of [...urls, "SOLANA_SECRET", "QUERY_", "same.example", "private", "PATH_", "api-key"]) {
+    for (const text of [JSON.stringify(snapshot), JSON.stringify(saved), JSON.stringify(transport.endpoints)]) {
+      for (const secret of [...urls, "SOLANA_SECRET", "QUERY_", "private", "PATH_", "api-key"]) {
         expect(text).not.toContain(secret);
       }
+    }
+    for (const text of [JSON.stringify(snapshot), JSON.stringify(saved)]) {
+      expect(text).not.toContain("same.example");
     }
 
     const restored = solana(options);
     expect(restored.restoreScores(JSON.stringify(snapshot))).toBe(true);
     expect(Object.keys(restored.scores().endpoints)).toEqual(labels);
-    expect(restored.endpoints.map((endpoint) => endpoint.id)).toEqual(urls);
+    expect(restored.endpoints.map((endpoint) => endpoint.id)).toEqual(labels);
   });
 });

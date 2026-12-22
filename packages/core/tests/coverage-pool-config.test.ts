@@ -173,7 +173,8 @@ describe("stateful handles", () => {
     }
     expect(a.calls).toEqual([]);
     const handle = await client.request({ method: "eth_newFilter", params: [{}] });
-    expect(handle).toBe("0x1");
+    expect(handle).toMatch(/^0x[0-9a-f]{32}$/);
+    expect(handle).not.toBe("0x1");
     await expect(client.request({ method: "eth_getFilterChanges", params: [handle] })).resolves.toBe("0xupstream");
     client.close();
   });

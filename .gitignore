@@ -11,6 +11,10 @@ out
 *.log
 .pnpm-store
 .bench/
+.env
+.env.*
+*.pem
+*.key
 
 # Nested agent worktrees are independent checkouts.
 .claude/worktrees/

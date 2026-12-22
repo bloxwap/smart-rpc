@@ -8,20 +8,26 @@ import {
 } from "@smart-rpc/core/evm-methods";
 import { isHeadSensitiveRead } from "@smart-rpc/core/pin";
 import { blockNumberFromResult, nonNegativeHead, parseQuantity } from "@smart-rpc/core/quantity";
+import {
+  isMalformedTronHttpMethod,
+  isValidTronHttpPath,
+  normalizeTronScopeMethod,
+} from "@smart-rpc/core/scope-tron";
+
+export { isMalformedTronHttpMethod };
 
 function stripLeadingSlashLower(method: string): string {
   return (method.startsWith("/") ? method.slice(1) : method).toLowerCase();
 }
 
-/** Strip any leading `/` and lowercase native Tron HTTP paths; leave JSON-RPC method names untouched. */
+/** Strip any leading `/` and lowercase valid native Tron HTTP paths; leave JSON-RPC method names untouched. */
 export function normalizeTronMethod(method: string): string {
-  if (!isTronHttpMethod(method)) return method;
-  return stripLeadingSlashLower(method);
+  return normalizeTronScopeMethod(method);
 }
 
-/** True when `method` targets Tron's native FullNode or SolidityNode HTTP API (`/wallet/*`, `/walletsolidity/*`). */
+/** True when `method` is a strictly valid Tron native FullNode or SolidityNode HTTP path (`/wallet/<name>`, `/walletsolidity/<name>`). */
 export function isTronHttpMethod(method: string): boolean {
-  return /^\/?(?:wallet|walletsolidity)\//i.test(method);
+  return isValidTronHttpPath(method);
 }
 
 /** Safe read-only native Tron FullNode and SolidityNode HTTP endpoints. */

@@ -262,7 +262,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "viem": "^2.57.20"
+    "viem": "^2.58.15"
   },
   "devDependencies": {
     "@smart-rpc/core": "workspace:*",
