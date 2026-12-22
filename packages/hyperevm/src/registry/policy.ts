@@ -237,10 +237,36 @@ export function rankRegistry<T extends { readonly url: string }>(
 
 /** Why a ranked document must not replace the previous one, or undefined when safe. */
 export function refuseRegistryRewrite(
-  previous: readonly { readonly eligible: boolean }[],
-  next: readonly { readonly eligible: boolean }[],
+  previous: readonly {
+    readonly url?: string | undefined;
+    readonly eligible: boolean;
+    readonly stats?: { readonly established?: boolean | undefined } | null | undefined;
+  }[],
+  next: readonly {
+    readonly url?: string | undefined;
+    readonly eligible: boolean;
+  }[],
 ): string | undefined {
   if (!previous.some((endpoint) => endpoint.eligible)) return undefined;
-  if (next.some((endpoint) => endpoint.eligible)) return undefined;
-  return "Ranking left no endpoint eligible. Refusing to replace a registry that had eligible endpoints.";
+  if (!next.some((endpoint) => endpoint.eligible)) {
+    return "Ranking left no endpoint eligible. Refusing to replace a registry that had eligible endpoints.";
+  }
+  const previousEstablished = previous.filter(
+    (endpoint) => endpoint.eligible && endpoint.stats?.established === true && endpoint.url !== undefined,
+  );
+  if (previousEstablished.length >= 2) {
+    const nextEligible = new Set(
+      next
+        .filter((endpoint): endpoint is { readonly url: string; readonly eligible: boolean } =>
+          endpoint.eligible && endpoint.url !== undefined)
+        .map((endpoint) => endpointKey(endpoint.url)),
+    );
+    const disqualified = previousEstablished.filter(
+      (endpoint) => !nextEligible.has(endpointKey(endpoint.url!)),
+    ).length;
+    if (disqualified * 2 > previousEstablished.length) {
+      return `Ranking disqualified ${disqualified} of ${previousEstablished.length} previously established endpoints. Refusing automated rewrite.`;
+    }
+  }
+  return undefined;
 }

@@ -86,9 +86,34 @@ function getTronMethodMap(): ReadonlyMap<string, TronRequestCategory> {
   ));
 }
 
+/** Strict single-segment native Tron FullNode / SolidityNode HTTP path pattern. */
+const VALID_TRON_HTTP_PATH = /^\/?(?:wallet|walletsolidity)\/[a-z0-9_]+$/i;
+
+/** Pattern identifying any native-HTTP-like Tron method attempt (including malformed/traversal inputs). */
+const TRON_HTTP_LIKE = /^(?:\/|(?:wallet|walletsolidity)(?:[/?#\\]|$))/i;
+
+/** True when `method` is a strictly valid canonicalizable Tron native HTTP API path. */
+export function isValidTronHttpPath(method: string): boolean {
+  return VALID_TRON_HTTP_PATH.test(method);
+}
+
+/** True when `method` looks like a native HTTP path attempt that violates the canonical Tron path syntax. */
+export function isMalformedTronHttpMethod(method: string): boolean {
+  return TRON_HTTP_LIKE.test(method) && !VALID_TRON_HTTP_PATH.test(method);
+}
+
+/** Canonicalize valid native Tron HTTP methods (`wallet/<name>` / `walletsolidity/<name>`); leave JSON-RPC untouched. */
+export function normalizeTronScopeMethod(method: string): string {
+  if (!VALID_TRON_HTTP_PATH.test(method)) return method;
+  return (method.startsWith("/") ? method.slice(1) : method).toLowerCase();
+}
+
 export function categorizeTronMethod(method: string): RequestCategory | undefined {
-  const normalized = method.startsWith("/") ? method.slice(1).toLowerCase() : method.toLowerCase();
-  return getTronMethodMap().get(normalized) ?? categorizeEvmMethod(method);
+  if (VALID_TRON_HTTP_PATH.test(method)) {
+    return getTronMethodMap().get(normalizeTronScopeMethod(method));
+  }
+  if (isMalformedTronHttpMethod(method)) return undefined;
+  return categorizeEvmMethod(method);
 }
 
 /** Tree-shakeable Tron-only scope compiler. */
@@ -96,5 +121,7 @@ export function compileTronRequestScope(
   scope: RequestScope | undefined,
   identityMethod?: string,
 ): ((method: string) => boolean) | undefined {
-  return compileWithCategorizer(scope, categorizeTronMethod, identityMethod);
+  const compiled = compileWithCategorizer(scope, categorizeTronMethod, identityMethod, normalizeTronScopeMethod);
+  if (!compiled) return undefined;
+  return (method: string): boolean => !isMalformedTronHttpMethod(method) && compiled(method);
 }

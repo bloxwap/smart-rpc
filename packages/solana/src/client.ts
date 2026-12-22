@@ -1,4 +1,11 @@
 import type { EndpointCall } from "@smart-rpc/core";
+import {
+  defaultPublicUrl,
+  readResponseText,
+  redactError,
+  resolveMaxResponseBytes,
+  urlRedactionPairs,
+} from "@smart-rpc/core/http-util";
 
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
@@ -10,7 +17,13 @@ export function jsonRpcCaller(
   fetchFn: FetchLike = fetch,
   headers?: Readonly<Record<string, string>>,
   publicUrl?: string | undefined,
+  maxResponseBytes?: number | undefined,
 ): EndpointCall {
+  const maxBytes = resolveMaxResponseBytes(maxResponseBytes, "solana() maxResponseBytes");
+  const effectivePublicUrl = publicUrl ?? defaultPublicUrl(url);
+  const redactionPairs = effectivePublicUrl !== undefined && effectivePublicUrl !== url
+    ? urlRedactionPairs(url, effectivePublicUrl)
+    : [];
   const baseHeaders: Record<string, string> = headers
     ? { "content-type": "application/json", ...headers }
     : { "content-type": "application/json" };
@@ -27,8 +40,9 @@ export function jsonRpcCaller(
           params: request.params ?? [],
         }),
         signal: options?.signal,
+        redirect: "error",
       });
-      const text = await response.text();
+      const text = await readResponseText(response, maxBytes);
       let body: unknown;
       if (text !== "") {
         try {
@@ -73,45 +87,11 @@ export function jsonRpcCaller(
       }
       return envelope.result;
     } catch (error) {
-      throw publicUrl && publicUrl !== url ? redactError(error, url, publicUrl) : error;
+      throw redactionPairs.length > 0
+        ? redactError(error, redactionPairs, `Solana RPC request to ${effectivePublicUrl} failed.`)
+        : error;
     }
   };
-}
-
-const REDACTED_FIELDS = ["url", "message", "details"] as const;
-
-/**
- * Replace a secret endpoint URL with its public label across an error and up to three causes. Returns the error to
- * throw: the original when every field could be rewritten (so an `AbortError`/`TimeoutError` keeps its identity),
- * or a new `Error` with the redacted message and the same name when a field is read-only (a `DOMException`'s
- * `message` getter) and would still leak the secret.
- */
-function redactError(error: unknown, secretUrl: string, publicUrl: string): unknown {
-  let leaked = false;
-  let current: unknown = error;
-  for (let depth = 0; depth < 4 && typeof current === "object" && current !== null; depth += 1) {
-    const record = current as Record<string, unknown>;
-    for (const field of REDACTED_FIELDS) {
-      const value = record[field];
-      if (typeof value !== "string" || !value.includes(secretUrl)) continue;
-      const redacted = value.replaceAll(secretUrl, publicUrl);
-      try {
-        record[field] = redacted;
-      } catch {
-        // Getter-only or non-writable property: checked below.
-      }
-      if (record[field] !== redacted) leaked = true;
-    }
-    current = record.cause;
-  }
-  if (!leaked) return error;
-  const top = error as Record<string, unknown>;
-  const message = typeof top.message === "string"
-    ? top.message.replaceAll(secretUrl, publicUrl)
-    : `Solana RPC request to ${publicUrl} failed.`;
-  const replacement = new Error(message);
-  if (typeof top.name === "string") replacement.name = top.name;
-  return replacement;
 }
 
 function sameRpcId(received: unknown, sent: number): boolean {

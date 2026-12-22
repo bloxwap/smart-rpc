@@ -1,3 +1,9 @@
+import {
+  credentialKey,
+  objectIdentity,
+  resolveMaxResponseBytes,
+  resolvePublicUrl,
+} from "@smart-rpc/core/http-util";
 import { createCorePool } from "@smart-rpc/core/pool";
 import type { RpcProviders } from "@smart-rpc/core/providers";
 import { compileBitcoinRequestScope } from "@smart-rpc/core/scope-bitcoin";
@@ -13,6 +19,7 @@ import {
   isBitcoinRebroadcast,
   isEsploraMethod,
   isHeadSensitiveBitcoinMethod,
+  normalizeBitcoinScopeMethod,
   parseBitcoinHead,
 } from "./methods.js";
 import {
@@ -40,6 +47,8 @@ export interface BitcoinOptions extends Omit<PoolOptions, "endpoints" | "policy"
   /** Restrict which request categories or exact methods this transport serves. */
   readonly scope?: RequestScope | undefined;
   readonly fetchFn?: FetchLike | undefined;
+  /** Maximum HTTP response body size in bytes before aborting and failing over. Default: 16 MiB. */
+  readonly maxResponseBytes?: number | undefined;
   readonly nonSafeMethods?: readonly string[] | undefined;
   readonly safeMethods?: readonly string[] | undefined;
   readonly blockTimeMs?: number | undefined;
@@ -60,6 +69,7 @@ export function bitcoin(options: BitcoinOptions = {}): RpcPool {
     providers: _providers,
     scope,
     fetchFn,
+    maxResponseBytes,
     nonSafeMethods,
     safeMethods,
     blockTimeMs,
@@ -71,42 +81,58 @@ export function bitcoin(options: BitcoinOptions = {}): RpcPool {
   void _endpoints;
   void _providers;
 
+  const resolvedMaxResponseBytes = resolveMaxResponseBytes(maxResponseBytes, "bitcoin() maxResponseBytes");
   const identityMethod = options.verifyIdentity !== false ? "getblockhash" : undefined;
   const poolScope = compileBitcoinRequestScope(scope, identityMethod);
   const isSafeMethod = compileSafeBitcoinMethod(nonSafeMethods, safeMethods);
   const resolvedBlockTimeMs = blockTimeMs ?? BITCOIN_BLOCK_TIME_MS;
 
+  const endpointConfigs: BitcoinEndpointConfig[] = endpoints.map((input) =>
+    typeof input === "string" ? { url: input } : input,
+  );
+  const endpointShareMetadata = endpointConfigs.map((config) => ({
+    scope: config.scope ?? null,
+    unsupportedMethods: (config.unsupportedMethods ?? []).map(normalizeBitcoinScopeMethod).sort(),
+    capabilities: {
+      jsonRpc: config.capabilities?.jsonRpc !== false,
+      esplora: config.capabilities?.esplora === true,
+    },
+  }));
+
   return createCorePool({
     ...poolOptions,
-    endpoints: endpoints.map((input) => {
-      const config: BitcoinEndpointConfig = typeof input === "string" ? { url: input } : input;
+    endpoints: endpointConfigs.map((config) => {
       const jsonRpc = config.capabilities?.jsonRpc !== false;
       const esplora = config.capabilities?.esplora === true;
-      const unsupported = new Set(config.unsupportedMethods ?? []);
+      const unsupported = new Set((config.unsupportedMethods ?? []).map(normalizeBitcoinScopeMethod));
       const endpointScope = compileBitcoinRequestScope(config.scope, identityMethod);
+      const effectivePublicUrl = resolvePublicUrl(config.url, config.publicUrl);
+      const secretUrl = effectivePublicUrl !== config.url ? config.url : undefined;
       return {
         id: config.label,
-        url: config.publicUrl ?? config.url,
+        url: effectivePublicUrl,
         weight: config.weight,
         weighting: config.weighting,
         tier: config.tier,
         transport: config.transport,
         rps: config.rps,
         burst: config.burst,
+        credentials: credentialKey(config.headers, secretUrl),
         providerGroup: config.providerGroup,
         providerBudget: config.providerBudget,
         crossChainBudget: config.crossChainBudget,
         call: bitcoinCaller({
           url: config.url,
-          publicUrl: config.publicUrl,
+          publicUrl: effectivePublicUrl,
           fetchFn,
+          maxResponseBytes: resolvedMaxResponseBytes,
           headers: config.headers,
           jsonRpcSupported: jsonRpc,
         }),
         supports: (method: string): boolean => {
-          if (unsupported.has(method)) return false;
-          if (isEsploraMethod(method)) {
-            if (!esplora) return false;
+          if (unsupported.has(normalizeBitcoinScopeMethod(method))) return false;
+          if (method.startsWith("/")) {
+            if (!esplora || !isEsploraMethod(method)) return false;
           } else if (!jsonRpc && method !== "getblockhash" && method !== "getblockcount") {
             return false;
           }
@@ -132,6 +158,17 @@ export function bitcoin(options: BitcoinOptions = {}): RpcPool {
       cachePolicy: bitcoinCachePolicy(),
       pin: false,
       blockTimeMs: resolvedBlockTimeMs,
+      shareId: JSON.stringify({
+        network,
+        expectedGenesis,
+        nonSafeMethods: nonSafeMethods ?? [],
+        safeMethods: safeMethods ?? [],
+        blockTimeMs: resolvedBlockTimeMs,
+        fetch: objectIdentity(fetchFn),
+        maxResponseBytes: resolvedMaxResponseBytes,
+        scope: scope ?? null,
+        endpoints: endpointShareMetadata,
+      }),
     },
   });
 }

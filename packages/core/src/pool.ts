@@ -26,6 +26,7 @@ import { Coalescer, coalesceKey, isCoalescableMethod } from "./coalesce.js";
 import {
   DEFAULT_MAX_AHEAD,
   DEFAULT_MAX_LAG,
+  DEFAULT_MAX_UNITS_PER_SECOND,
   DEFAULT_PROBE_IDLE_MS,
   DEFAULT_PROBE_MS,
   DEFAULT_RETRY_BACKOFF_MS,
@@ -36,6 +37,7 @@ import {
   MAX_RETRY_BACKOFF_MS,
   MAX_TIMER_MS,
 } from "./constants.js";
+import { LruMap } from "./lru.js";
 import { abortError, isAbortError, toError } from "./error-util.js";
 import {
   AllEndpointsFailedError,
@@ -107,7 +109,7 @@ interface BuiltEndpoint {
   retryAfter: () => number;
   budget: BudgetConfig | undefined;
   gate: ChainGate;
-  learnedUnsupported: Set<string> | undefined;
+  learnedUnsupported: LruMap<number> | undefined;
 }
 
 interface Inflight {
@@ -153,8 +155,26 @@ const noProgress = (): void => undefined;
 const RESTRICTION_MEMORY_MS = 60_000;
 /** Remembered refusals per pool. The oldest is dropped first. */
 const RESTRICTION_ENTRIES = 256;
+/** Maximum learned `-32601` unsupported method entries retained per endpoint. */
+const MAX_LEARNED_UNSUPPORTED = 256;
+/** Time before a learned `-32601` entry expires so transient/upgraded nodes can heal. */
+const LEARNED_UNSUPPORTED_TTL_MS = 10 * 60_000;
+/** Maximum active stateful filter handles retained per pool. */
+const MAX_STATEFUL_HANDLES = 512;
+/** Idle expiration window for stateful filter handles. */
+const STATEFUL_HANDLE_IDLE_TTL_MS = 10 * 60_000;
 /** A hex quantity, as opposed to an address or hash. */
 const QUANTITY = /^0x[0-9a-f]{1,16}$/i;
+
+function generateOpaqueHandle(): string {
+  const bytes = new Uint8Array(16);
+  globalThis.crypto.getRandomValues(bytes);
+  let hex = "0x";
+  for (let i = 0; i < bytes.length; i += 1) {
+    hex += bytes[i]!.toString(16).padStart(2, "0");
+  }
+  return hex;
+}
 
 /**
  * A coarse description of a request: the method, each object parameter's key names, block tags, and whether a
@@ -389,10 +409,25 @@ function buildPool(
   const statefulRelease: ReadonlySet<string> | undefined = stateful
     ? new Set(stateful.release)
     : undefined;
-  const handles = new Map<string, { endpoint: string; upstream: unknown }>();
-  let handleSequence = 0n;
+  const handles = new LruMap<{ endpoint: string; upstream: unknown; expiresAt: number }>();
+  const isLearnedUnsupported = (endpoint: BuiltEndpoint, method: string): boolean => {
+    const map = endpoint.learnedUnsupported;
+    if (!map) return false;
+    const until = map.peek(method);
+    if (until === undefined) return false;
+    if (until <= now()) {
+      map.delete(method);
+      return false;
+    }
+    return true;
+  };
+  const noteLearnedUnsupported = (endpoint: BuiltEndpoint, method: string): void => {
+    const map = (endpoint.learnedUnsupported ??= new LruMap<number>());
+    map.set(method, now() + LEARNED_UNSUPPORTED_TTL_MS);
+    if (map.size > MAX_LEARNED_UNSUPPORTED) map.evict();
+  };
   const supports = (endpoint: BuiltEndpoint, method: string): boolean =>
-    endpoint.supports(method) && !endpoint.learnedUnsupported?.has(method);
+    endpoint.supports(method) && !isLearnedUnsupported(endpoint, method);
   const isStateful = (method: string): boolean => statefulAll !== undefined && statefulAll.has(method);
   const scoreConfig = resolveScoreConfig(options.score);
   if (policy.maxUnitsPerSecond !== undefined) {
@@ -505,7 +540,7 @@ function buildPool(
   });
   const servableEndpoint = (endpoint: BuiltEndpoint, method: string): boolean =>
     endpoint.gate.verified && endpoint.gate.mismatch === undefined && !breaker.isOpen(endpoint.id) &&
-    endpoint.supports(method) && !endpoint.learnedUnsupported?.has(method);
+    endpoint.supports(method) && !isLearnedUnsupported(endpoint, method);
   const servable = (id: string, method: string): boolean => {
     const endpoint = byId.get(id);
     return endpoint !== undefined && servableEndpoint(endpoint, method);
@@ -881,6 +916,7 @@ function buildPool(
     return backup;
   };
 
+  const unitsPerMs = (maxUnitsPerSecond ?? DEFAULT_MAX_UNITS_PER_SECOND) / 1_000;
   const observedHeads = new Map<string, number>();
   const observedHashes = new Map<number, string>();
   let lastBestHead: number | undefined;
@@ -923,6 +959,10 @@ function buildPool(
     }
     observedHeads.set(endpoint.id, head);
     const recorded = board.noteHead(endpoint.id, head);
+    if (recorded.trusted && externalHead !== undefined && externalHead.block > recorded.best + headLag.maxAhead) {
+      externalHead = undefined;
+      lastBestHead = recorded.best;
+    }
     if (hasListeners) {
       emit({
         type: "head",
@@ -1005,7 +1045,7 @@ function buildPool(
           }
           const callerAbort = parent?.aborted === true || isAbortError(wrapped);
           if (!state.ignore && !callerAbort && isUnsupportedMethod(wrapped)) {
-            (target.learnedUnsupported ??= new Set()).add(method);
+            noteLearnedUnsupported(target, method);
             emit({ type: "error", endpoint: endpoint.url, method, latencyMs, error: wrapped, terminal: false });
           } else if (!state.ignore && !callerAbort && target.supports(method) && benignMiss(wrapped)) {
             emit({ type: "error", endpoint: endpoint.url, method, latencyMs, error: wrapped, terminal: false });
@@ -1400,8 +1440,9 @@ function buildPool(
           background,
         );
         if (stateful?.create.includes(method) && typeof result === "string") {
-          const handle = `0x${(++handleSequence).toString(16)}`;
-          handles.set(handle, { endpoint: endpoint.id, upstream: result });
+          const handle = generateOpaqueHandle();
+          handles.set(handle, { endpoint: endpoint.id, upstream: result, expiresAt: now() + STATEFUL_HANDLE_IDLE_TTL_MS });
+          if (handles.size > MAX_STATEFUL_HANDLES) handles.evict();
           return handle;
         }
         return result;
@@ -1654,20 +1695,37 @@ function buildPool(
     activity.watch(probeOnVisible);
   };
 
-  const newestHead = (method: string): { block: number; ageMs: number } | undefined => {
-    let best = headLag.enabled ? board.newestHead((id) => servable(id, method)) : undefined;
+  const newestHead = (method: string): { block: number; ageMs: number; external?: boolean } | undefined => {
+    const peerBest = headLag.enabled ? board.newestHead((id) => servable(id, method)) : undefined;
     if (externalHead !== undefined) {
       const ageMs = Math.max(0, now() - externalHead.at);
-      if (ageMs <= headLag.staleMs && (!best || externalHead.block > best.block)) {
-        best = { block: externalHead.block, ageMs };
+      if (ageMs <= headLag.staleMs) {
+        if (!peerBest) return { block: externalHead.block, ageMs, external: true };
+        if (
+          externalHead.block > peerBest.block &&
+          externalHead.block <= peerBest.block + peerBest.ageMs * unitsPerMs + headLag.maxAhead
+        ) {
+          return { block: externalHead.block, ageMs };
+        }
       }
     }
-    return best;
+    return peerBest;
   };
 
   const observeHead = (head: ObservedHead): void => {
     if (closed) throw new TransportClosedError();
     if (!Number.isSafeInteger(head.number) || head.number < 0) return;
+    const currentTime = now();
+    const peerBest = headLag.enabled ? board.newestHead(() => true) : undefined;
+    if (peerBest !== undefined && head.number > peerBest.block + peerBest.ageMs * unitsPerMs + headLag.maxAhead) {
+      return;
+    }
+    if (externalHead !== undefined) {
+      const elapsed = Math.max(0, currentTime - externalHead.at);
+      if (elapsed <= headLag.staleMs && head.number > externalHead.block + elapsed * unitsPerMs + headLag.maxAhead) {
+        return;
+      }
+    }
     const hex = toHexQuantity(head.number);
     if (head.hash !== undefined) {
       noteBlockIdentity({ number: hex, hash: head.hash, parentHash: head.parentHash });
@@ -1678,8 +1736,8 @@ function buildPool(
       observedHashes.clear();
       lastBestHead = undefined;
     }
-    externalHead = { block: head.number, at: now() };
-    if (pin?.answersBlockNumber) pin.observe(hex);
+    externalHead = { block: head.number, at: currentTime };
+    if (pin?.answersBlockNumber && peerBest !== undefined) pin.observe(hex);
     if (head.number > (lastBestHead ?? -1)) {
       lastBestHead = head.number;
       cache?.headChanged();
@@ -1774,7 +1832,13 @@ function buildPool(
       let handle: string | undefined;
       if (statefulUseOrRelease !== undefined && statefulUseOrRelease.has(method)) {
         handle = Array.isArray(params) && typeof params[0] === "string" ? params[0] : undefined;
-        owner = handle === undefined ? undefined : handles.get(handle);
+        const entry = handle === undefined ? undefined : handles.use(handle);
+        if (entry && entry.expiresAt <= now()) {
+          handles.delete(handle!);
+        } else if (entry) {
+          entry.expiresAt = now() + STATEFUL_HANDLE_IDLE_TTL_MS;
+          owner = entry;
+        }
         if (!owner || !Array.isArray(params)) throw new Error("Unknown or expired RPC stateful handle.");
         params = [owner.upstream, ...params.slice(1)];
       }
@@ -1788,7 +1852,7 @@ function buildPool(
             ? toHexQuantity(externalHead.block)
             : undefined
         );
-        if (local !== undefined) return Promise.resolve(pin?.answersBlockNumber ? pin.observe(local) : local);
+        if (local !== undefined) return Promise.resolve(local);
         const upstream = sendShared(method, params, signal, idempotent, rebroadcast, NO_BAR, getBatchOperation, false, callPriority);
         return pin?.answersBlockNumber ? upstream.then((value) => pin.observe(value)) : upstream;
       }
@@ -2023,14 +2087,20 @@ function sortFingerprint(value: unknown): unknown {
 function buildEndpoints(options: PoolOptions, verifyIdentity: boolean): BuiltEndpoint[] {
   if (options.endpoints.length === 0) throw new Error("smart-rpc requires at least one endpoint.");
   const fallback = resolveDefaultBudget(options.budget);
+  const urlCounts = new Map<string, number>();
+  for (const endpoint of options.endpoints) {
+    if (endpoint.id === undefined) urlCounts.set(endpoint.url, (urlCounts.get(endpoint.url) ?? 0) + 1);
+  }
   const ids = new Set<string>();
   const snapshotLabels = new Set(options.endpoints.flatMap((endpoint) => endpoint.id === undefined ? [] : [endpoint.id]));
   return options.endpoints.map((endpoint, index) => {
-    const id = endpoint.id ?? endpoint.url;
+    const hashKey = endpoint.credentials !== undefined ? `${endpoint.url}\u0000${endpoint.credentials}` : endpoint.url;
+    const sharedUrl = endpoint.id === undefined && urlCounts.get(endpoint.url)! > 1 && endpoint.credentials !== undefined;
+    const id = endpoint.id ?? (sharedUrl ? `endpoint:${urlHash(hashKey)}` : endpoint.url);
     if (id.trim() === "") throw new Error(`smart-rpc endpoints[${index}].id must not be empty.`);
     if (ids.has(id)) throw new Error(`smart-rpc endpoint "${id}" is used more than once.`);
     ids.add(id);
-    const snapshotLabel = endpoint.id ?? uniqueSnapshotLabel(endpoint.url, snapshotLabels);
+    const snapshotLabel = endpoint.id ?? uniqueSnapshotLabel(hashKey, snapshotLabels);
     const weight = endpoint.weight ?? 1;
     if (!(Number.isFinite(weight) && weight > 0)) {
       throw new Error(`smart-rpc endpoints[${index}].weight must be a finite number above 0.`);

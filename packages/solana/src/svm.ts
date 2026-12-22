@@ -5,6 +5,12 @@
  * @module
  */
 
+import {
+  credentialKey,
+  objectIdentity,
+  resolveMaxResponseBytes,
+  resolvePublicUrl,
+} from "@smart-rpc/core/http-util";
 import { createCorePool } from "@smart-rpc/core/pool";
 import type { RequestScope } from "@smart-rpc/core/scope-common";
 import { compileSolanaRequestScope } from "@smart-rpc/core/scope-solana";
@@ -29,6 +35,8 @@ export interface SvmTransportOptions extends Omit<PoolOptions, "endpoints" | "po
   readonly scope?: RequestScope | undefined;
   readonly commitment?: "processed" | "confirmed" | "finalized" | undefined;
   readonly fetchFn?: FetchLike | undefined;
+  /** Maximum HTTP response body size in bytes before aborting and failing over. Default: 16 MiB. */
+  readonly maxResponseBytes?: number | undefined;
   readonly nonSafeMethods?: readonly string[] | undefined;
   readonly safeMethods?: readonly string[] | undefined;
   readonly slotTimeMs: number;
@@ -44,34 +52,42 @@ export function svmTransport(options: SvmTransportOptions): RpcPool {
     scope,
     commitment,
     fetchFn,
+    maxResponseBytes,
     nonSafeMethods,
     safeMethods,
     slotTimeMs,
     ...poolOptions
   } = options;
+  const resolvedMaxResponseBytes = resolveMaxResponseBytes(maxResponseBytes, "solana() maxResponseBytes");
   const identityMethod = options.verifyIdentity !== false ? "getGenesisHash" : undefined;
   const poolScope = compileSolanaRequestScope(scope, identityMethod);
   const isSafeMethod = compileSafeSolanaMethod(nonSafeMethods, safeMethods);
+  const endpointConfigs = endpoints.map((input) => (typeof input === "string" ? { url: input } : input));
+  const endpointShareMetadata = endpointConfigs.map((config) => ({
+    scope: config.scope ?? null,
+    unsupportedMethods: config.unsupportedMethods ? [...config.unsupportedMethods].sort() : [],
+  }));
   return createCorePool({
     ...poolOptions,
-    endpoints: endpoints.map((input) => {
-      const config = typeof input === "string" ? { url: input } : input;
+    endpoints: endpointConfigs.map((config) => {
       const unsupported = new Set(config.unsupportedMethods ?? []);
       const endpointScope = compileSolanaRequestScope(config.scope, identityMethod);
+      const effectivePublicUrl = resolvePublicUrl(config.url, config.publicUrl);
+      const secretUrl = effectivePublicUrl !== config.url ? config.url : undefined;
       return {
         id: config.label,
-        url: config.publicUrl ?? config.url,
+        url: effectivePublicUrl,
         weight: config.weight,
         weighting: config.weighting,
         tier: config.tier,
         transport: config.transport,
         rps: config.rps,
         burst: config.burst,
-        credentials: svmCredentialKey(config.headers, config.publicUrl !== undefined ? config.url : undefined),
+        credentials: credentialKey(config.headers, secretUrl),
         providerGroup: config.providerGroup,
         providerBudget: config.providerBudget,
         crossChainBudget: config.crossChainBudget,
-        call: jsonRpcCaller(config.url, fetchFn, config.headers, config.publicUrl),
+        call: jsonRpcCaller(config.url, fetchFn, config.headers, effectivePublicUrl, resolvedMaxResponseBytes),
         supports: (method: string): boolean =>
           !unsupported.has(method) && (!poolScope || poolScope(method)) && (!endpointScope || endpointScope(method)),
       };
@@ -94,8 +110,10 @@ export function svmTransport(options: SvmTransportOptions): RpcPool {
         nonSafeMethods: nonSafeMethods ?? [],
         safeMethods: safeMethods ?? [],
         slotTimeMs,
-        fetch: functionId(fetchFn),
+        fetch: objectIdentity(fetchFn),
+        maxResponseBytes: resolvedMaxResponseBytes,
         scope: scope ?? null,
+        endpoints: endpointShareMetadata,
       }),
       isRebroadcastMethod: isSolanaRebroadcast,
       isHeadSensitive: isHeadSensitiveSolanaMethod,
@@ -105,31 +123,4 @@ export function svmTransport(options: SvmTransportOptions): RpcPool {
       blockTimeMs: slotTimeMs,
     },
   });
-}
-
-function svmCredentialKey(
-  headers: Readonly<Record<string, string>> | undefined,
-  secretUrl?: string | undefined,
-): string | undefined {
-  const entries = headers
-    ? Object.entries(headers)
-        .map(([name, value]) => [name.toLowerCase(), value] as const)
-        .sort(([left], [right]) => left.localeCompare(right))
-    : [];
-  if (entries.length === 0 && secretUrl === undefined) return undefined;
-  return secretUrl === undefined ? JSON.stringify(entries) : JSON.stringify([entries, secretUrl]);
-}
-
-const functionIds = new WeakMap<object, number>();
-let nextFunctionId = 1;
-
-function functionId(value: object | undefined): string {
-  if (!value) return "";
-  let id = functionIds.get(value);
-  if (id === undefined) {
-    id = nextFunctionId;
-    nextFunctionId += 1;
-    functionIds.set(value, id);
-  }
-  return String(id);
 }

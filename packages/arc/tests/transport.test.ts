@@ -151,7 +151,7 @@ describe("Arc", () => {
     const client = arc({ endpoints: [byId("arc-primary"), byId("arc-publicnode")], fetchFn: mock.fetchFn, headLag: idle, race: false });
     try {
       await expect(client.request({ method: "eth_getProof", params: [address, [], "latest"] })).resolves.toBe("0x1");
-      await expect(client.request({ method: "eth_newBlockFilter" })).resolves.toBe("0x1");
+      await expect(client.request({ method: "eth_newBlockFilter" })).resolves.toMatch(/^0x[0-9a-f]{32}$/);
       await expect(client.request({ method: "eth_getLogs", params: [{ address, fromBlock: "0x10", toBlock: "0x10" }] })).resolves.toEqual([]);
       const served = (method: string) => mock.calls.filter((call) => call.method === method).map(({ url }) => new URL(url).host);
       expect(served("eth_getProof")).toEqual(["arc-rpc.publicnode.com"]);

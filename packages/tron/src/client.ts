@@ -1,7 +1,15 @@
+import {
+  defaultPublicUrl,
+  joinSafeSubpath,
+  readResponseText,
+  redactError,
+  resolveMaxResponseBytes,
+  urlRedactionPairs,
+} from "@smart-rpc/core/http-util";
 import { toHexQuantity } from "@smart-rpc/core/quantity";
 import type { EndpointCall } from "@smart-rpc/core/types";
 
-import { isTronHttpMethod, normalizeTronMethod, parseTronHead } from "./methods.js";
+import { isMalformedTronHttpMethod, isTronHttpMethod, normalizeTronMethod, parseTronHead } from "./methods.js";
 
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
@@ -10,6 +18,7 @@ export interface TronCallerOptions {
   readonly jsonRpcUrl?: string | undefined;
   readonly publicUrl?: string | undefined;
   readonly fetchFn?: FetchLike | undefined;
+  readonly maxResponseBytes?: number | undefined;
   readonly headers?: Readonly<Record<string, string>> | undefined;
   readonly jsonRpcSupported?: boolean | undefined;
 }
@@ -24,9 +33,12 @@ export function resolveJsonRpcUrl(baseUrl: string, explicit?: string): string {
   return `${trimTrailingSlashes(baseUrl)}/jsonrpc`;
 }
 
-/** Resolve a native Tron FullNode / SolidityNode HTTP path against a provider base URL. */
+/** Resolve a validated native Tron FullNode / SolidityNode HTTP path against a provider base URL. */
 export function resolveHttpApiUrl(baseUrl: string, normalizedMethod: string): string {
-  return `${normalizeHttpApiBase(baseUrl)}/${normalizedMethod}`;
+  if (!isTronHttpMethod(normalizedMethod)) {
+    throw new Error("Invalid Tron HTTP API method path.");
+  }
+  return joinSafeSubpath(normalizeHttpApiBase(baseUrl), normalizeTronMethod(normalizedMethod));
 }
 
 function normalizeHttpApiBase(baseUrl: string): string {
@@ -55,10 +67,21 @@ function trimTrailingSlashes(value: string): string {
  */
 export function tronCaller(options: TronCallerOptions): EndpointCall {
   const fetchFn = options.fetchFn ?? fetch;
+  const maxBytes = resolveMaxResponseBytes(options.maxResponseBytes, "tron() maxResponseBytes");
   const httpApiBase = normalizeHttpApiBase(options.url);
   const jsonRpcUrl = resolveJsonRpcUrl(options.url, options.jsonRpcUrl);
-  const publicUrl = options.publicUrl;
-  const publicJsonRpcUrl = publicUrl && publicUrl !== options.url ? resolveJsonRpcUrl(publicUrl) : undefined;
+  const effectivePublicUrl = options.publicUrl ?? defaultPublicUrl(options.url);
+  const publicJsonRpcUrl = effectivePublicUrl !== undefined && effectivePublicUrl !== options.url
+    ? resolveJsonRpcUrl(effectivePublicUrl)
+    : undefined;
+  const redactionPairs = effectivePublicUrl !== undefined && effectivePublicUrl !== options.url
+    ? urlRedactionPairs(options.url, effectivePublicUrl, [
+        ...(publicJsonRpcUrl !== undefined && publicJsonRpcUrl !== jsonRpcUrl
+          ? [[jsonRpcUrl, publicJsonRpcUrl] as const]
+          : []),
+        [httpApiBase, effectivePublicUrl],
+      ])
+    : [];
   const baseHeaders: Record<string, string> = options.headers
     ? { "content-type": "application/json", accept: "application/json", ...options.headers }
     : { "content-type": "application/json", accept: "application/json" };
@@ -68,14 +91,15 @@ export function tronCaller(options: TronCallerOptions): EndpointCall {
     payload: Record<string, unknown>,
     signal?: AbortSignal,
   ): Promise<unknown> => {
-    const targetUrl = `${httpApiBase}/${normalizedMethod}`;
+    const targetUrl = resolveHttpApiUrl(httpApiBase, normalizedMethod);
     const response = await fetchFn(targetUrl, {
       method: "POST",
       headers: baseHeaders,
       body: JSON.stringify(payload),
       signal,
+      redirect: "error",
     });
-    const text = await response.text();
+    const text = await readResponseText(response, maxBytes);
     const parsed = parseJson(text);
     const body = isRecord(parsed) ? parsed : undefined;
     if (!response.ok) {
@@ -114,8 +138,9 @@ export function tronCaller(options: TronCallerOptions): EndpointCall {
       headers: baseHeaders,
       body: JSON.stringify({ jsonrpc: "2.0", id, method, params: params ?? [] }),
       signal,
+      redirect: "error",
     });
-    const text = await response.text();
+    const text = await readResponseText(response, maxBytes);
     const parsed = parseJson(text);
     const envelope = isRecord(parsed) ? parsed : undefined;
     const isEnvelope = envelope !== undefined && (
@@ -152,6 +177,9 @@ export function tronCaller(options: TronCallerOptions): EndpointCall {
 
   return async (request, callOptions) => {
     try {
+      if (isMalformedTronHttpMethod(request.method)) {
+        throw new Error("Invalid Tron HTTP API method path.");
+      }
       if (isTronHttpMethod(request.method)) {
         const normalized = normalizeTronMethod(request.method);
         const payload = httpPayload(request.params);
@@ -175,13 +203,7 @@ export function tronCaller(options: TronCallerOptions): EndpointCall {
       }
       return await postJsonRpc(request.method, request.params, callOptions?.signal);
     } catch (error) {
-      if (publicUrl && publicUrl !== options.url) {
-        redactError(error, options.url, publicUrl);
-        if (publicJsonRpcUrl !== undefined && publicJsonRpcUrl !== jsonRpcUrl) {
-          redactError(error, jsonRpcUrl, publicJsonRpcUrl);
-        }
-      }
-      throw error;
+      throw redactionPairs.length > 0 ? redactError(error, redactionPairs) : error;
     }
   };
 }
@@ -229,17 +251,6 @@ function withSuspensionRetryAfter(headers: Headers, message: string): Headers {
   const copy = new Headers(headers);
   copy.set("retry-after", match[1]!);
   return copy;
-}
-
-function redactError(error: unknown, secretUrl: string, publicUrl: string): void {
-  let current: unknown = error;
-  for (let depth = 0; depth < 4 && typeof current === "object" && current !== null; depth += 1) {
-    const record = current as Record<string, unknown>;
-    if (typeof record.url === "string") record.url = record.url.replaceAll(secretUrl, publicUrl);
-    if (typeof record.message === "string") record.message = record.message.replaceAll(secretUrl, publicUrl);
-    if (typeof record.details === "string") record.details = record.details.replaceAll(secretUrl, publicUrl);
-    current = record.cause;
-  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -14,9 +14,7 @@ concurrency:
 
 jobs:
   check:
-    # Fork guard: never run fork PR code on self-hosted minis
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, macOS, ARM64]
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -25,10 +23,6 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
-          clean: false
-
-      - name: Selective clean (preserve node_modules)
-        run: git clean -ffdx -e node_modules -e '**/node_modules'
 
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
         with:
@@ -37,9 +31,10 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "24"
+          cache: pnpm
 
       - name: Install
-        run: pnpm install --frozen-lockfile --prefer-offline --filter=!@bloxwap/smart-rpc-docs
+        run: pnpm install --frozen-lockfile --filter=!@bloxwap/smart-rpc-docs
 
       - name: Build and typecheck in parallel
         run: |

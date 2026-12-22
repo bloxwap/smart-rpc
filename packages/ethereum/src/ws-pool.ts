@@ -6,7 +6,9 @@
  * @module
  */
 
+import { DEFAULT_MAX_AHEAD } from "@smart-rpc/core/constants";
 import { toError } from "@smart-rpc/core/error-util";
+import { redactToError, urlRedactionPairs } from "@smart-rpc/core/http-util";
 import { parseQuantity } from "@smart-rpc/core/quantity";
 import { unitRandom } from "@smart-rpc/core/retry";
 
@@ -105,6 +107,8 @@ const DEFAULT_HEARTBEAT_INTERVAL_MS = 15_000;
 const DEFAULT_HEARTBEAT_TIMEOUT_MS = 5_000;
 const RECONNECT_BASE_MS = 250;
 const RECONNECT_MAX_MS = 30_000;
+/** Generous upper bound on WebSocket block production rate when guarding against forged `newHeads` jumps. */
+const MAX_WS_HEAD_RATE_PER_SEC = 10;
 
 /** Create a multi-endpoint WebSocket subscription pool with failover and auto-resubscribe. */
 export function createWebSocketPool(options: WebSocketPoolOptions): WebSocketPool {
@@ -146,6 +150,7 @@ export function createWebSocketPool(options: WebSocketPoolOptions): WebSocketPoo
   let inFlightFailover: Promise<void> | undefined;
   let closed = false;
   let highestHead: number | undefined;
+  let highestHeadAt = 0;
   let reconnectAttempt = 0;
   let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
   let heartbeatTimer: ReturnType<typeof setTimeout> | undefined;
@@ -239,12 +244,17 @@ export function createWebSocketPool(options: WebSocketPoolOptions): WebSocketPoo
         noteActivity();
         if (onHead && entry.options.params[0] === "newHeads") {
           const head = extractHead(data);
-          if (head && (highestHead === undefined || head.number >= highestHead)) {
-            highestHead = head.number;
-            try {
-              onHead(head);
-            } catch {
-              // The head sink (e.g. a closed RPC pool) must not block delivery to the subscriber.
+          if (head) {
+            const nowMs = Date.now();
+            const maxJump = DEFAULT_MAX_AHEAD + Math.ceil((Math.max(0, nowMs - highestHeadAt) / 1_000) * MAX_WS_HEAD_RATE_PER_SEC);
+            if (highestHead === undefined || (head.number >= highestHead && head.number <= highestHead + maxJump)) {
+              highestHead = head.number;
+              highestHeadAt = nowMs;
+              try {
+                onHead(head);
+              } catch {
+                // The head sink (e.g. a closed RPC pool) must not block delivery to the subscriber.
+              }
             }
           }
         }
@@ -262,6 +272,10 @@ export function createWebSocketPool(options: WebSocketPoolOptions): WebSocketPoo
   const rotate = async (reason: string): Promise<void> => {
     stopHeartbeat();
     const hasActive = activeConnection !== undefined;
+    if (hasActive && reason !== "manual") {
+      highestHead = undefined;
+      highestHeadAt = 0;
+    }
     let fromLabel = hasActive ? endpoints[activeIndex]!.label : undefined;
     let failoverReason = reason;
     const candidates = candidateOrder(endpoints.length, activeIndex, hasActive);
@@ -462,6 +476,7 @@ export function createWebSocketPool(options: WebSocketPoolOptions): WebSocketPoo
       clearTimeout(reconnectTimer);
       reconnectTimer = undefined;
       highestHead = undefined;
+      highestHeadAt = 0;
       for (const entry of subscriptions) {
         entry.unsubscribed = true;
         const upstream = entry.upstream;
@@ -525,13 +540,5 @@ function safeUnsubscribe(subscription: EthereumSubscription): void {
 }
 
 function scrubError(raw: unknown, secretUrl: string, publicUrl: string): Error {
-  const error = toError(raw);
-  if (secretUrl !== publicUrl) {
-    let current: unknown = error;
-    for (let depth = 0; depth < 4 && current instanceof Error; depth += 1) {
-      current.message = current.message.replaceAll(secretUrl, publicUrl);
-      current = current.cause;
-    }
-  }
-  return error;
+  return redactToError(raw, urlRedactionPairs(secretUrl, publicUrl));
 }

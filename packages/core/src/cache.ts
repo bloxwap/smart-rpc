@@ -232,7 +232,7 @@ interface StoredCopy {
 export interface CacheLookupContext {
   now: number;
   /** Newest trusted head, when the pool has one. */
-  head: { block: number; ageMs: number } | undefined;
+  head: { block: number; ageMs: number; external?: boolean | undefined } | undefined;
 }
 
 /** A background read's answer and the block it was pinned to. */
@@ -251,7 +251,7 @@ export interface CacheReadOptions {
 /** What the cache reads from, and sends through, its pool. */
 export interface CacheSource {
   now: () => number;
-  head: (method: string) => { block: number; ageMs: number } | undefined;
+  head: (method: string) => { block: number; ageMs: number; external?: boolean | undefined } | undefined;
   /** The block every endpoint that may serve `method` is known to hold. */
   held: (method: string) => number | undefined;
   active: () => boolean;
@@ -360,6 +360,9 @@ export class ReadCache {
   blockNumber(): string | undefined {
     const head = this.#source?.head("eth_blockNumber");
     if (!head || head.ageMs > this.#config.maxAgeMs) return undefined;
+    if (head.external === true) {
+      return toHexQuantity(Math.max(head.block, this.#servedHead));
+    }
     if (head.block > this.#servedHead) this.#servedHead = head.block;
     return toHexQuantity(this.#servedHead);
   }

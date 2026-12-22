@@ -256,3 +256,49 @@ test("an empty HTTP error body keeps the HTTP status without inventing provider 
   expect(error).toMatchObject({ status: 503, message: "Solana RPC HTTP 503" });
   expect(error).not.toHaveProperty("details");
 });
+
+describe("Solana security regression tests", () => {
+  test("blocks HTTP redirects, enforces maxResponseBytes, and auto-redacts credentialed URLs", async () => {
+    let cancelled = false;
+    const client = solana({
+      endpoints: [
+        "https://user:SOL_PASS@redirect.sol.example?api_key=SOL_QUERY",
+        "https://huge.sol.example",
+        "https://good.sol.example",
+      ],
+      maxResponseBytes: 64,
+      verifyIdentity: false,
+      routing: "best",
+      race: false,
+      cache: false,
+      retryCount: 3,
+      headLag: { probeInterval: false },
+      fetchFn: async (input, init) => {
+        expect(init?.redirect).toBe("error");
+        const url = String(input);
+        if (url.includes("redirect.sol.example")) {
+          return new Response("moved", { status: 302, headers: { location: "http://169.254.169.254/" } });
+        }
+        if (url.includes("huge.sol.example")) {
+          const stream = new ReadableStream<Uint8Array>({
+            pull(controller) { controller.enqueue(new Uint8Array(100).fill(65)); },
+            cancel() { cancelled = true; },
+          });
+          return new Response(stream, { status: 200 });
+        }
+        const id = (JSON.parse(String(init?.body)) as { id: number }).id;
+        return Response.json({ jsonrpc: "2.0", id, result: 42 });
+      },
+    });
+    try {
+      expect(client.endpoints[0]?.url).toBe("https://redirect.sol.example");
+      await expect(client.request({ method: "getSlot" })).resolves.toBe(42);
+      expect(cancelled).toBe(true);
+      const serialized = JSON.stringify({ snapshot: client.snapshot(), endpoints: client.endpoints });
+      expect(serialized).not.toContain("SOL_PASS");
+      expect(serialized).not.toContain("SOL_QUERY");
+    } finally {
+      client.close();
+    }
+  });
+});

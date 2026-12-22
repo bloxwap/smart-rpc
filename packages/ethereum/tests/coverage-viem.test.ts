@@ -501,4 +501,64 @@ describe("dedicated subscriptions", () => {
       c.close();
     }
   });
+
+  test("redacts secret WebSocket URLs thrown from subscribe() getInstance, ensureIdentity, subscribe, and onError", async () => {
+    const secret = "wss://eth-mainnet.g.alchemy.com/v2/SECRET_SUB_KEY";
+    const pub = "wss://eth-mainnet.g.alchemy.com";
+
+    // 1) getInstance throws
+    webSocket.mockImplementationOnce(() => {
+      throw Object.assign(new Error(`init failed ${secret}`), { url: secret, metaMessages: [`URL: ${secret}`] });
+    });
+    const c1 = connectViem(secret, { timeout: 500, expectedChainId: 1, publicUrl: pub });
+    const e1 = await c1.subscribe({ params: ["newHeads"], onData: vi.fn() }).catch((e: unknown) => e) as Error & { url?: string; metaMessages?: string[] };
+    expect(e1.message).toBe(`init failed ${pub}`);
+    expect(e1.url).toBe(pub);
+    expect(e1.metaMessages).toEqual([`URL: ${pub}`]);
+    c1.close();
+
+    // 2) ensureIdentity throws
+    socketChild({
+      request: vi.fn(async () => {
+        throw Object.assign(new Error(`id failed ${secret}`), { url: secret, details: secret });
+      }),
+    });
+    const c2 = connectViem(secret, { timeout: 500, expectedChainId: 1, publicUrl: pub });
+    const e2 = await c2.subscribe({ params: ["newHeads"], onData: vi.fn() }).catch((e: unknown) => e) as Error & { url?: string; details?: string };
+    expect(e2.message).toBe(`id failed ${pub}`);
+    expect(e2.url).toBe(pub);
+    expect(e2.details).toBe(pub);
+    c2.close();
+
+    // 3) subscribe throws AND onError receives secret error
+    socketChild({
+      subscribe: vi.fn(async () => {
+        throw Object.assign(new Error(`sub failed ${secret}`), { url: secret });
+      }),
+    });
+    const c3 = connectViem(secret, { timeout: 500, expectedChainId: 1, publicUrl: pub });
+    const e3 = await c3.subscribe({ params: ["newHeads"], onData: vi.fn() }).catch((e: unknown) => e) as Error & { url?: string };
+    expect(e3.message).toBe(`sub failed ${pub}`);
+    expect(e3.url).toBe(pub);
+    c3.close();
+
+    let capturedOnError: ((err: Error) => void) | undefined;
+    socketChild({
+      subscribe: vi.fn(async (args: { onError?: (err: Error) => void }) => {
+        capturedOnError = args.onError;
+        return { subscriptionId: "0x1", unsubscribe: vi.fn(async () => ({ result: true })) };
+      }),
+    });
+    const seenErrors: (Error & { url?: string })[] = [];
+    const c4 = connectViem(secret, { timeout: 500, expectedChainId: 1, publicUrl: pub });
+    await c4.subscribe({
+      params: ["newHeads"],
+      onData: vi.fn(),
+      onError: (err) => seenErrors.push(err as Error & { url?: string }),
+    });
+    capturedOnError?.(Object.assign(new Error(`stream err ${secret}`), { url: secret }));
+    expect(seenErrors[0]?.message).toBe(`stream err ${pub}`);
+    expect(seenErrors[0]?.url).toBe(pub);
+    c4.close();
+  });
 });

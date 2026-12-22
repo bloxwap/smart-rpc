@@ -117,24 +117,24 @@ describe("Bitcoin hybrid transport", () => {
           if (init.body === "rawhex") return new Response("txid1");
           return new Response("", { status: 429 });
         }
-        if (url.endsWith("/fail-json")) return new Response("bad request", { status: 400 });
-        if (url.endsWith("/throw-secret")) throw new Error("failed https://secret.btc.example/secret-key/ oops");
-        if (url.endsWith("/throw-status")) {
+        if (url.endsWith("/fee-estimates")) return new Response("bad request", { status: 400 });
+        if (url.endsWith("/mempool")) throw new Error("failed https://secret.btc.example/secret-key/ oops");
+        if (url.endsWith("/mempool/recent")) {
           const e = new Error("rate https://secret.btc.example/secret-key/");
           Object.defineProperty(e, "status", { value: 429 });
           throw e;
         }
-        if (url.endsWith("/throw-nonerr")) throw "plain-error";
+        if (url.endsWith("/blocks/tip/hash")) throw "plain-error";
         return new Response("not-json", { status: 200 });
       },
     });
     await expect(esploraOnly({ method: "getblockcount" })).resolves.toBe(980570);
     await expect(esploraOnly({ method: "/tx", params: "rawhex" })).resolves.toBe("txid1");
     await expect(esploraOnly({ method: "/tx", params: {} })).rejects.toThrow("Bitcoin Esplora HTTP 429");
-    await expect(esploraOnly({ method: "/fail-json" })).rejects.toThrow("bad request");
-    await expect(esploraOnly({ method: "/throw-secret" })).rejects.toThrow("failed https://secret.btc.example/[redacted] oops");
-    await expect(esploraOnly({ method: "/throw-status" })).rejects.toMatchObject({ status: 429 });
-    await expect(esploraOnly({ method: "/throw-nonerr" })).rejects.toThrow("plain-error");
+    await expect(esploraOnly({ method: "/fee-estimates" })).rejects.toThrow("bad request");
+    await expect(esploraOnly({ method: "/mempool" })).rejects.toThrow("failed https://secret.btc.example/[redacted] oops");
+    await expect(esploraOnly({ method: "/mempool/recent" })).rejects.toMatchObject({ status: 429 });
+    await expect(esploraOnly({ method: "/blocks/tip/hash" })).rejects.toThrow("plain-error");
     await expect(esploraOnly({ method: "getrawmempool" })).rejects.toThrow("invalid response");
 
     const rpcCaller = bitcoinCaller({

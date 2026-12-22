@@ -9,6 +9,13 @@
 import { retryAfterMs } from "@smart-rpc/core/breaker";
 import { abortError } from "@smart-rpc/core/error-util";
 import { isIdempotentMethod } from "@smart-rpc/core/evm-methods";
+import {
+  defaultPublicUrl,
+  readResponseText,
+  redactError as coreRedactError,
+  resolveMaxResponseBytes,
+  urlRedactionPairs,
+} from "@smart-rpc/core/http-util";
 
 import type { ViemConnection, ViemConnectionOptions } from "./viem.js";
 
@@ -44,9 +51,13 @@ export function createHttpConnection(
   options: ViemConnectionOptions,
 ): ViemConnection {
   const { wait, batchSize, enabled: batchEnabled } = resolveBatchConfig(options.batch);
+  const maxResponseBytes = resolveMaxResponseBytes(options.maxResponseBytes, "connectViem() maxResponseBytes");
   const { fetchUrl, baseHeaders } = buildRequestConfig(parsed, options.headers);
   const isBatchable = options.isBatchable ?? isIdempotentMethod;
-  const publicUrl = options.publicUrl && options.publicUrl !== url ? options.publicUrl : undefined;
+  const effectivePublicUrl = options.publicUrl ?? defaultPublicUrl(url);
+  const redactionPairs = effectivePublicUrl !== undefined && effectivePublicUrl !== url
+    ? urlRedactionPairs(url, effectivePublicUrl, [[fetchUrl, effectivePublicUrl]])
+    : [];
   const hint = retryHint();
   const activeBatches = new Set<BatchSlot>();
   let currentBatch: BatchSlot | undefined;
@@ -55,10 +66,10 @@ export function createHttpConnection(
   const getFetch = (): NonNullable<ViemConnectionOptions["fetchFn"]> => options.fetchFn ?? globalThis.fetch;
 
   const finalizeError = (error: unknown): unknown => {
-    if (publicUrl !== undefined) redactError(error, url, publicUrl);
+    const redacted = redactionPairs.length > 0 ? coreRedactError(error, redactionPairs) : error;
     const waited = hint.take();
-    if (waited > 0) attachRetryAfter(error, waited);
-    return error;
+    if (waited > 0) attachRetryAfter(redacted, waited);
+    return redacted;
   };
 
   const sendSingle = async (
@@ -86,9 +97,10 @@ export function createHttpConnection(
         headers: baseHeaders,
         body: JSON.stringify({ jsonrpc: "2.0", id, method, params: params ?? [] }),
         signal: effectiveSignal,
+        redirect: "error",
       });
       hint.record(response);
-      const text = await response.text();
+      const text = await readResponseText(response, maxResponseBytes);
       const body = parseJson(text);
       const envelope = isRecord(body) ? body : undefined;
       if (envelope && Object.hasOwn(envelope, "error")) {
@@ -130,9 +142,10 @@ export function createHttpConnection(
         headers: baseHeaders,
         body: JSON.stringify(payload),
         signal: slot.controller.signal,
+        redirect: "error",
       });
       hint.record(response);
-      const text = await response.text();
+      const text = await readResponseText(response, maxResponseBytes);
       const parsedBody = parseJson(text);
       if (!response.ok) {
         const envelope = isRecord(parsedBody) ? parsedBody : undefined;
@@ -442,18 +455,6 @@ export function attachRetryAfter(error: unknown, ms: number): void {
   });
 }
 
-export function redactError(error: unknown, secretUrl: string, publicUrl: string): void {
-  let current: unknown = error;
-  for (let depth = 0; depth < 4 && typeof current === "object" && current !== null; depth += 1) {
-    const record = current as Record<string, unknown>;
-    if (typeof record.url === "string") record.url = record.url.replaceAll(secretUrl, publicUrl);
-    if (typeof record.message === "string") record.message = record.message.replaceAll(secretUrl, publicUrl);
-    if (typeof record.details === "string") record.details = record.details.replaceAll(secretUrl, publicUrl);
-    if (Array.isArray(record.metaMessages)) {
-      record.metaMessages = record.metaMessages.map((entry) =>
-        typeof entry === "string" ? entry.replaceAll(secretUrl, publicUrl) : /* v8 ignore next -- @preserve viem metaMessages are strings */ entry,
-      );
-    }
-    current = record.cause;
-  }
+export function redactError(error: unknown, secretUrl: string, publicUrl: string): unknown {
+  return coreRedactError(error, urlRedactionPairs(secretUrl, publicUrl));
 }

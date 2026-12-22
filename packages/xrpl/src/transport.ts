@@ -1,3 +1,9 @@
+import {
+  credentialKey,
+  objectIdentity,
+  resolveMaxResponseBytes,
+  resolvePublicUrl,
+} from "@smart-rpc/core/http-util";
 import { createCorePool } from "@smart-rpc/core/pool";
 import type { RpcProviders } from "@smart-rpc/core/providers";
 import type { RequestScope } from "@smart-rpc/core/scope-common";
@@ -40,6 +46,8 @@ export interface XrplOptions extends Omit<PoolOptions, "endpoints" | "policy"> {
   /** Restrict which request categories or exact methods this transport serves. */
   readonly scope?: RequestScope | undefined;
   readonly fetchFn?: FetchLike | undefined;
+  /** Maximum HTTP response body size in bytes before aborting and failing over. Default: 16 MiB. */
+  readonly maxResponseBytes?: number | undefined;
   readonly nonSafeMethods?: readonly string[] | undefined;
   readonly safeMethods?: readonly string[] | undefined;
   readonly blockTimeMs?: number | undefined;
@@ -60,6 +68,7 @@ export function xrpl(options: XrplOptions = {}): RpcPool {
     providers: _providers,
     scope,
     fetchFn,
+    maxResponseBytes,
     nonSafeMethods,
     safeMethods,
     blockTimeMs,
@@ -71,33 +80,45 @@ export function xrpl(options: XrplOptions = {}): RpcPool {
   void _endpoints;
   void _providers;
 
+  const resolvedMaxResponseBytes = resolveMaxResponseBytes(maxResponseBytes, "xrpl() maxResponseBytes");
   const identityMethod = options.verifyIdentity !== false ? "server_info" : undefined;
   const poolScope = compileXrplRequestScope(scope, identityMethod);
   const isSafeMethod = compileSafeXrplMethod(nonSafeMethods, safeMethods);
   const resolvedBlockTimeMs = blockTimeMs ?? XRPL_LEDGER_TIME_MS;
 
+  const endpointConfigs: XrplEndpointConfig[] = endpoints.map((input) =>
+    typeof input === "string" ? { url: input } : input,
+  );
+  const endpointShareMetadata = endpointConfigs.map((config) => ({
+    scope: config.scope ?? null,
+    unsupportedMethods: [...(config.unsupportedMethods ?? [])].sort(),
+  }));
+
   return createCorePool({
     ...poolOptions,
-    endpoints: endpoints.map((input) => {
-      const config: XrplEndpointConfig = typeof input === "string" ? { url: input } : input;
+    endpoints: endpointConfigs.map((config) => {
       const unsupported = new Set(config.unsupportedMethods ?? []);
       const endpointScope = compileXrplRequestScope(config.scope, identityMethod);
+      const effectivePublicUrl = resolvePublicUrl(config.url, config.publicUrl);
+      const secretUrl = effectivePublicUrl !== config.url ? config.url : undefined;
       return {
         id: config.label,
-        url: config.publicUrl ?? config.url,
+        url: effectivePublicUrl,
         weight: config.weight,
         weighting: config.weighting,
         tier: config.tier,
         transport: config.transport,
         rps: config.rps,
         burst: config.burst,
+        credentials: credentialKey(config.headers, secretUrl),
         providerGroup: config.providerGroup,
         providerBudget: config.providerBudget,
         crossChainBudget: config.crossChainBudget,
         call: xrplCaller({
           url: config.url,
-          publicUrl: config.publicUrl,
+          publicUrl: effectivePublicUrl,
           fetchFn,
+          maxResponseBytes: resolvedMaxResponseBytes,
           headers: config.headers,
         }),
         supports: (method: string): boolean =>
@@ -121,6 +142,17 @@ export function xrpl(options: XrplOptions = {}): RpcPool {
       cachePolicy: xrplCachePolicy(),
       pin: false,
       blockTimeMs: resolvedBlockTimeMs,
+      shareId: JSON.stringify({
+        network,
+        expectedNetworkId,
+        nonSafeMethods: nonSafeMethods ?? [],
+        safeMethods: safeMethods ?? [],
+        blockTimeMs: resolvedBlockTimeMs,
+        fetch: objectIdentity(fetchFn),
+        maxResponseBytes: resolvedMaxResponseBytes,
+        scope: scope ?? null,
+        endpoints: endpointShareMetadata,
+      }),
     },
   });
 }

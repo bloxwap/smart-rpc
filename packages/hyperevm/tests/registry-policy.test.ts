@@ -198,4 +198,26 @@ describe("rewrite safeguards", () => {
     expect(refuseRegistryRewrite(healthy, healthy)).toBeUndefined();
     expect(refuseRegistryRewrite(blip, blip)).toBeUndefined();
   });
+
+  test("refuses automated rewrites that suddenly disqualify a majority of previously established endpoints", () => {
+    const urls = ["https://a.example/evm", "https://b.example/evm", "https://c.example/evm", "https://rogue.example/evm"];
+    const previous = rankRegistry(
+      urls.map(endpoint),
+      urls.flatMap((url) => [20, 10, 1].map((days) => withProbes(url, days, { precompile: true, range: true }))),
+      NOW,
+    );
+    expect(previous.every((row) => row.eligible && row.stats?.established)).toBe(true);
+
+    // 3 of 4 established endpoints suddenly disqualified -> refused!
+    const eclipse = previous.map((row) =>
+      row.url === "https://rogue.example/evm" ? row : { ...row, eligible: false, weight: 0, rank: null },
+    );
+    expect(refuseRegistryRewrite(previous, eclipse)).toMatch(/disqualified 3 of 4 previously established endpoints/i);
+
+    // Only 1 of 4 disqualified (<= 50%) -> allowed
+    const minorDrop = previous.map((row) =>
+      row.url === "https://a.example/evm" ? { ...row, eligible: false, weight: 0, rank: null } : row,
+    );
+    expect(refuseRegistryRewrite(previous, minorDrop)).toBeUndefined();
+  });
 });

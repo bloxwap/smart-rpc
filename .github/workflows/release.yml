@@ -32,7 +32,9 @@ jobs:
       SLACK_WEBHOOK_URL: ${{ secrets.SLACK_SECURITY_WEBHOOK_URL }}
 
   prepare:
-    runs-on: [self-hosted, macOS, ARM64]
+    # Ephemeral GitHub-hosted runner: clean checkout, clean node_modules, and isolated $HOME
+    # so prior PR jobs cannot poison release artifacts or read shared runner ~/.netrc credentials.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
       publish: ${{ steps.gate.outputs.publish }}
@@ -44,10 +46,6 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
-          clean: false
-
-      - name: Selective clean (preserve node_modules)
-        run: git clean -ffdx -e node_modules -e '**/node_modules'
 
       # Pure-Node fast gate: non-release pushes exit cleanly in ~2-3s without pnpm install.
       - name: Check changesets and unpublished package version
@@ -56,7 +54,6 @@ jobs:
         with:
           script: |
             const fs = require('node:fs');
-            const path = require('node:path');
             const { readRelease, needsPublish } = require('./scripts/release.cjs');
 
             const changesetFiles = fs.existsSync('.changeset')
@@ -70,11 +67,6 @@ jobs:
             if (!hasChangesets) {
               const release = readRelease();
               shouldPublish = await needsPublish(release);
-              if (shouldPublish) {
-                const metaDir = path.join(process.env.RUNNER_TEMP, 'release-meta');
-                fs.mkdirSync(metaDir, { recursive: true });
-                fs.writeFileSync(path.join(metaDir, 'release-meta.json'), JSON.stringify(release));
-              }
             }
 
             core.setOutput('has_changesets', String(hasChangesets));
@@ -93,17 +85,12 @@ jobs:
 
       - name: Install
         if: steps.gate.outputs.run_install == 'true'
-        run: pnpm install --frozen-lockfile --prefer-offline --filter=!@bloxwap/smart-rpc-docs
+        run: pnpm install --frozen-lockfile --filter=!@bloxwap/smart-rpc-docs
 
-      # changesets/action writes GitHub credentials to ~/.netrc. Restore the
-      # runner's original file afterwards, including when the action fails.
-      - name: Preserve runner netrc
+      - name: Prepare isolated HOME for changesets
         if: steps.gate.outputs.has_changesets == 'true'
-        id: netrc
         run: |
-          backup=$(mktemp -d "$RUNNER_TEMP/release-netrc.XXXXXX")
-          if [ -f "$HOME/.netrc" ]; then cp -p "$HOME/.netrc" "$backup/netrc"; fi
-          echo "backup=$backup" >> "$GITHUB_OUTPUT"
+          install -d -m 0700 "$RUNNER_TEMP/cs-home"
 
       - name: Create release pull request
         if: steps.gate.outputs.has_changesets == 'true'
@@ -115,18 +102,11 @@ jobs:
           title: "chore: version packages"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HOME: ${{ runner.temp }}/cs-home
 
-      - name: Restore runner netrc
-        if: always() && steps.netrc.outcome == 'success'
-        env:
-          NETRC_BACKUP: ${{ steps.netrc.outputs.backup }}
-        run: |
-          if [ -f "$NETRC_BACKUP/netrc" ]; then
-            cp -p "$NETRC_BACKUP/netrc" "$HOME/.netrc"
-          else
-            rm -f "$HOME/.netrc"
-          fi
-          rm -rf "$NETRC_BACKUP"
+      - name: Clean isolated changesets HOME
+        if: always() && steps.gate.outputs.has_changesets == 'true'
+        run: rm -rf "$RUNNER_TEMP/cs-home"
 
       - name: Build and pack published bundle
         if: steps.gate.outputs.publish == 'true'
@@ -145,18 +125,9 @@ jobs:
           compression-level: 0
           retention-days: 1
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: steps.gate.outputs.publish == 'true'
-        with:
-          name: release-meta
-          path: ${{ runner.temp }}/release-meta/release-meta.json
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 1
-
   publish:
     needs: [prepare, security]
-    if: needs.prepare.outputs.publish == 'true'
+    if: needs.prepare.outputs.publish == 'true' && github.ref == 'refs/heads/main'
     # npm OIDC trusted publishing requires a GitHub-hosted runner.
     # https://docs.npmjs.com/trusted-publishers/
     runs-on: ubuntu-24.04
@@ -176,60 +147,43 @@ jobs:
         with:
           node-version: "24"
 
-      - name: Publish prepared tarballs
+      - name: Validate and publish prepared tarball
         run: |
           set -euo pipefail
           shopt -s nullglob
           # The leading ./ stops npm reading "package/name.tgz" as a GitHub owner/repo shorthand.
           tarballs=(./package/*.tgz)
-          test "${#tarballs[@]}" -ge 1
-          max_jobs=4
-          pids=()
-          rc=0
-          for tarball in "${tarballs[@]}"; do
-            npm publish "$tarball" --access public --provenance --ignore-scripts &
-            pids+=("$!")
-            if [ "${#pids[@]}" -ge "$max_jobs" ]; then
-              wait "${pids[0]}" || rc=1
-              pids=("${pids[@]:1}")
-            fi
-          done
-          for pid in "${pids[@]}"; do
-            wait "$pid" || rc=1
-          done
-          exit "$rc"
+          test "${#tarballs[@]}" -eq 1
+          tarball="${tarballs[0]}"
+          tar -xOf "$tarball" package/package.json | node -e '
+            const fs = require("node:fs");
+            const pkg = JSON.parse(fs.readFileSync(0, "utf8"));
+            if (pkg.name !== "@bloxwap/smart-rpc") {
+              throw new Error("Unexpected package name: " + String(pkg.name));
+            }
+            if (typeof pkg.version !== "string" || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(pkg.version)) {
+              throw new Error("Unexpected package version: " + String(pkg.version));
+            }
+          '
+          npm publish "$tarball" --access public --provenance --ignore-scripts
 
   github-release:
     needs: [prepare, publish]
+    if: needs.prepare.outputs.publish == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          name: release-meta
-          path: release-meta
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
 
       - name: Tag and create GitHub release
         uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
         with:
           script: |
-            const { readFileSync } = require('node:fs');
-            const release = JSON.parse(readFileSync('release-meta/release-meta.json', 'utf8'));
-            const tag = `${release.name}@${release.version}`;
-            try {
-              await github.rest.repos.getReleaseByTag({ ...context.repo, tag });
-              return; // A rerun after publication must not duplicate the release.
-            } catch (error) {
-              if (error.status !== 404) throw error;
-            }
-            // GitHub creates the tag at this workflow's commit when it creates the release.
-            await github.rest.repos.createRelease({
-              ...context.repo,
-              tag_name: tag,
-              target_commitish: context.sha,
-              name: tag,
-              body: release.notes,
-              prerelease: release.version.includes('-'),
-            });
+            const { createGithubRelease } = require('./scripts/release.cjs');
+            await createGithubRelease({ github, context });

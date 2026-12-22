@@ -25,10 +25,10 @@
     "benchmark:rpcs": "node scripts/benchmark-rpcs.mjs"
   },
   "devDependencies": {
-    "@changesets/cli": "^2.29.7",
-    "@types/node": "^22.19.0",
+    "@changesets/cli": "^2.31.1",
+    "@types/node": "^22.20.8",
     "@vitest/coverage-v8": "^4.1.12",
-    "turbo": "^2.5.8",
+    "turbo": "^2.11.17",
     "typescript": "5.9.3",
     "vitest": "^4.1.12"
   },

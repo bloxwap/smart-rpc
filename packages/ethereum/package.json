@@ -31,7 +31,7 @@
   },
   "dependencies": {
     "@smart-rpc/core": "workspace:*",
-    "viem": "^2.57.20"
+    "viem": "^2.58.15"
   },
   "devDependencies": {
     "tsup": "^8.5.0",

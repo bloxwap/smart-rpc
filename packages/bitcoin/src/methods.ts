@@ -1,9 +1,12 @@
 import type { CacheKind, CachePolicy } from "@smart-rpc/core/cache";
 import { nonNegativeHead } from "@smart-rpc/core/quantity";
+import { isValidEsploraPath, normalizeBitcoinScopeMethod } from "@smart-rpc/core/scope-bitcoin";
 
-/** True when `method` targets an Esplora REST path (starting with `/`). */
+export { isValidEsploraPath, normalizeBitcoinScopeMethod };
+
+/** True when `method` is a strictly valid Esplora REST path (rejecting traversal, queries, fragments, and encoding). */
 export function isEsploraMethod(method: string): boolean {
-  return method.startsWith("/");
+  return isValidEsploraPath(method);
 }
 
 const SAFE_BITCOIN_RPC_METHODS: ReadonlySet<string> = /* @__PURE__ */ new Set([

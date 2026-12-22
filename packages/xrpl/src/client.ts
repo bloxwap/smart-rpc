@@ -1,3 +1,10 @@
+import {
+  defaultPublicUrl,
+  readResponseText,
+  redactToError,
+  resolveMaxResponseBytes,
+  urlRedactionPairs,
+} from "@smart-rpc/core/http-util";
 import type { EndpointCall } from "@smart-rpc/core/types";
 
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -6,16 +13,8 @@ export interface XrplCallerOptions {
   readonly url: string;
   readonly publicUrl?: string | undefined;
   readonly fetchFn?: FetchLike | undefined;
+  readonly maxResponseBytes?: number | undefined;
   readonly headers?: Readonly<Record<string, string>> | undefined;
-}
-
-function scrubError(error: unknown, secretUrl: string, publicUrl: string | undefined): Error {
-  const err = error instanceof Error ? error : new Error(String(error));
-  if (!publicUrl || publicUrl === secretUrl || !err.message.includes(secretUrl)) return err;
-  const cleaned = new Error(err.message.replaceAll(secretUrl, publicUrl));
-  const status = (err as { status?: unknown }).status;
-  if (typeof status === "number") Object.defineProperty(cleaned, "status", { value: status });
-  return cleaned;
 }
 
 function xrplError(message: string, status: number, code?: number): Error {
@@ -38,6 +37,11 @@ function normalizeXrplParams(params: unknown): [Record<string, unknown>] {
 /** XRPL JSON-RPC caller handling rippled `{ result: { status, ... } }` envelopes. */
 export function xrplCaller(options: XrplCallerOptions): EndpointCall {
   const fetchFn = options.fetchFn ?? fetch;
+  const maxBytes = resolveMaxResponseBytes(options.maxResponseBytes, "xrpl() maxResponseBytes");
+  const effectivePublicUrl = options.publicUrl ?? defaultPublicUrl(options.url);
+  const redactionPairs = effectivePublicUrl !== undefined && effectivePublicUrl !== options.url
+    ? urlRedactionPairs(options.url, effectivePublicUrl)
+    : [];
   const headers: Record<string, string> = options.headers
     ? { "content-type": "application/json", accept: "application/json", ...options.headers }
     : { "content-type": "application/json", accept: "application/json" };
@@ -52,8 +56,9 @@ export function xrplCaller(options: XrplCallerOptions): EndpointCall {
           params: normalizeXrplParams(request.params),
         }),
         signal: callOptions?.signal,
+        redirect: "error",
       });
-      const text = await response.text();
+      const text = await readResponseText(response, maxBytes);
       let parsed: Record<string, unknown> | undefined;
       try {
         const value = JSON.parse(text) as unknown;
@@ -87,7 +92,7 @@ export function xrplCaller(options: XrplCallerOptions): EndpointCall {
       }
       return result;
     } catch (error) {
-      throw scrubError(error, options.url, options.publicUrl);
+      throw redactToError(error, redactionPairs);
     }
   };
 }
