@@ -30,7 +30,7 @@ Node.js `>=22.12.0` is required. The package is ESM-only (`sideEffects: false`) 
 
 ## Release status
 
-[Version 0.10.0 on npm](https://www.npmjs.com/package/@bloxwap/smart-rpc/v/0.10.0) adds 25 built-in chain transports — 21 EVM chains plus Eclipse (SVM), Bitcoin (JSON-RPC + Esplora REST), TON (HTTP API v2), and XRPL (`rippled` JSON-RPC) — bringing the package to 57 chains (68 networks) with expanded keyed-provider coverage, request scopes, and per-subpath tree-shaking verification. Expect breaking changes before `1.0`. See the [changelog](packages/smart-rpc/CHANGELOG.md) before upgrading.
+[Version 0.10.1 on npm](https://www.npmjs.com/package/@bloxwap/smart-rpc/v/0.10.1) cuts CPU time when many callers share one large uncached response, keeps cache eviction fast at any cache size, and refreshes the HyperEVM RPC rankings. Expect breaking changes before `1.0`. See the [changelog](packages/smart-rpc/CHANGELOG.md) before upgrading.
 
 ## Usage
 
