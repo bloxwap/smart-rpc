@@ -3,10 +3,10 @@ import { describe, expect, test } from "vitest";
 import { ReadCache, resolveCache } from "../src/cache.js";
 import { createPool } from "../src/create-pool.js";
 import { evmCachePolicy } from "../src/evm-cache.js";
-import { blockNumberFromResult, isIdempotentMethod } from "../src/evm-methods.js";
+import { isIdempotentMethod } from "../src/evm-methods.js";
 import { LogIndex, planLogQuery, type RollingLogQueryPlan } from "../src/log-index.js";
 import { LruMap } from "../src/lru.js";
-import { parseQuantity } from "../src/quantity.js";
+import { blockNumberFromResult, parseQuantity } from "../src/quantity.js";
 
 const ADDRESS = `0x${"ab".repeat(20)}`;
 const hex = (value: number): string => `0x${value.toString(16)}`;
@@ -62,7 +62,7 @@ describe("LruMap", () => {
     let seed = 7;
     const next = (bound: number): number => {
       seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
-      return seed % bound;
+      return Math.floor(seed / 65_536) % bound; // the low bits of this generator repeat
     };
     for (let step = 0; step < 5_000; step += 1) {
       const key = `k${next(40)}`;
