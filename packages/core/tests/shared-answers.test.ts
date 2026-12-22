@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import { ReadCache, resolveCache } from "../src/cache.js";
+import { Coalescer } from "../src/coalesce.js";
 import { createPool } from "../src/create-pool.js";
 import { evmCachePolicy } from "../src/evm-cache.js";
 import { isIdempotentMethod } from "../src/evm-methods.js";
@@ -175,6 +176,30 @@ describe("ReadCache shared answers", () => {
     expect(first.result === second.result).toBe(!copyResults);
   });
 
+  test("an answer is forgotten once its burst of fills is over, even while a caller keeps it", async () => {
+    const cache = new ReadCache(resolveCache({ refreshInterval: false }), evmCachePolicy());
+    const reads = { n: 0 };
+    const block = { number: "0x1", get hash(): string { reads.n += 1; return "0xaa"; } };
+    const logs = countedLogs(3, reads);
+    const logParams = [{ address: ADDRESS, fromBlock: "0x0", toBlock: "0x9" }];
+    const fill = (): number => {
+      const before = reads.n;
+      cache.invalidate();
+      const blockMiss = lookup(cache);
+      if (blockMiss && !blockMiss.hit) blockMiss.fill(block, undefined);
+      const logMiss = cache.lookup("eth_getLogs", logParams, true, context);
+      if (logMiss && !logMiss.hit) logMiss.fill(logs, undefined);
+      return reads.n - before;
+    };
+    const separately = fill();
+    cache.answered(block);
+    cache.answered(logs);
+    expect(fill()).toBe(separately);
+    expect(fill()).toBe(0);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(fill()).toBe(separately);
+  });
+
   test("the same object answered again is copied afresh", () => {
     const cache = new ReadCache(resolveCache({ refreshInterval: false }), evmCachePolicy());
     const raw = { number: "0x1", hash: "0xaa" };
@@ -222,4 +247,14 @@ test("a pool ingests a coalesced log answer once and gives every caller its own 
   for (const result of many.results) expect(result).toEqual(one.results[0]);
   expect(new Set(many.results).size).toBe(25);
   expect(new Set(many.results.map((result) => (result as unknown[])[0])).size).toBe(25);
+});
+
+test("the coalescer counts the callers waiting for a key", async () => {
+  const coalescer = new Coalescer(1_000);
+  const run = (): Promise<unknown> => Promise.resolve("0x1");
+  expect(coalescer.waiting("k")).toBe(0);
+  const calls = [1, 2, 3].map(() => coalescer.request("k", undefined, run, () => undefined));
+  expect(coalescer.waiting("k")).toBe(3);
+  await Promise.all(calls);
+  expect(coalescer.waiting("k")).toBe(0);
 });

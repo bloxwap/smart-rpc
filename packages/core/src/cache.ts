@@ -282,8 +282,9 @@ export class ReadCache {
   readonly #hot = new Map<string, HotKey>();
   #newestHotKey: string | undefined;
   readonly #reads = new LruMap<number>();
-  /** Upstream answers handed to several callers, with the copy the first of their fills made. */
-  readonly #answers = new WeakMap<object, StoredCopy | undefined>();
+  /** Upstream answers being handed to several callers now, with the copy the first of their fills made. */
+  readonly #answers = new Map<object, StoredCopy | undefined>();
+  #answersQueued = false;
   readonly #plans = new WeakMap<object, Map<string, CachePlan | null>>();
   readonly #logSupport: CacheLogSupport | undefined;
   readonly #logIndex: LogIndex | undefined;
@@ -326,14 +327,21 @@ export class ReadCache {
   }
 
   /**
-   * Note a new upstream answer before its callers receive it. Every caller that shared the request fills with this
-   * same object, so its first fill is copied and measured once and the rest reuse that copy. A later answer that
-   * happens to be the same object is noted again, and is copied afresh.
+   * Note an upstream answer that several callers wait for, before they receive it. Each fills with this same
+   * object, so it is copied and measured once and the rest reuse that copy. Their fills all run before the next
+   * timer, which forgets the answer: a copy never outlives the cache's own limits because a caller kept its result.
    */
   answered(result: unknown): void {
     if (typeof result !== "object" || result === null) return;
     this.#answers.set(result, undefined);
     this.#logIndex?.answered(result);
+    if (this.#answersQueued) return;
+    this.#answersQueued = true;
+    unrefTimer(setTimeout(() => {
+      this.#answersQueued = false;
+      this.#answers.clear();
+      this.#logIndex?.forgetAnswers();
+    }, 0));
   }
 
   stats(): CacheStats {

@@ -248,7 +248,7 @@ export function resolveLogRange(plan: RollingLogQueryPlan, head: number | undefi
 export class LogIndex {
   readonly #config: LogIndexConfig;
   readonly #entries = new LruMap<Entry>();
-  readonly #answers = new WeakMap<object, SharedFill | undefined>();
+  readonly #answers = new Map<object, SharedFill | undefined>();
   #bytes = 0;
   #logs = 0;
   #generation = 0;
@@ -344,6 +344,11 @@ export class LogIndex {
   /** Note a new upstream answer, so callers that fill with the same object parse and merge it once. */
   answered(result: object): void {
     this.#answers.set(result, undefined);
+  }
+
+  /** Release every noted answer once its callers have filled. */
+  forgetAnswers(): void {
+    this.#answers.clear();
   }
 
   reset(): void {

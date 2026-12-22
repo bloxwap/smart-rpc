@@ -1458,7 +1458,7 @@ function buildPool(
       operations.set(signal, operation);
       try {
         const result = await send(method, params, signal, idempotent, rebroadcast, barred, progress, background, priority);
-        cache?.answered(result);
+        if (cache && key !== undefined && coalescer.waiting(key) > 1) cache.answered(result);
         return result;
       }
       catch (error) {

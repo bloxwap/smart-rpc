@@ -270,6 +270,11 @@ export class Coalescer {
     return this.#entries.size;
   }
 
+  /** Callers waiting for the in-flight request for `key`. */
+  waiting(key: string): number {
+    return this.#entries.get(key)?.waiting ?? 0;
+  }
+
   /**
    * Join the in-flight request for `key`, or start one with `run`.
    * `onJoin` fires for a caller that joined an existing request.
