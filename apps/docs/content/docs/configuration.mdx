@@ -3,7 +3,7 @@ title: Configuration
 description: Tune routing, caching, request budgets, sharing, and warm-start persistence.
 ---
 
-Transport factories accept `retryCount`, `timeout`, `operationBudget`, `race`, `breaker`, `budget`, `cache`, `persist`, `sharing`, `endpoints`, `now`, and `random`. Chain-specific options are documented in the transport notes.
+Transport factories accept `retryCount`, `timeout`, `maxResponseBytes`, `operationBudget`, `race`, `hedge`, `mode`, `batch`, `identityRefreshMs`, `breaker`, `budget`, `cache`, `persist`, `sharing`, `endpoints`, `providers`, `scope`, `onDemand`, `priority`, `fetchFn`, `now`, and `random`. Chain-specific options are documented in the transport notes.
 
 ## Cache
 
@@ -14,10 +14,10 @@ const transport = hyperevm({
   cache: {
     maxStaleBlocks: 1,
     maxAgeMs: 2_000,
-    timedMaxAgeMs: 2_000,
+    timedMaxAgeMs: 500,
     refreshInterval: 1_000,
     hotKeys: 64,
-    hotMinReads: 1,
+    hotMinReads: 2,
     hotIdleMs: 30_000,
     maxRefreshesPerTick: 64,
     maxEntries: 1_000,
@@ -29,7 +29,7 @@ const transport = hyperevm({
 });
 ```
 
-Set `refreshInterval: false` to disable background ticks. Observed heads can still trigger refreshes. Raise `hotMinReads` (default `1`) to require repeated reads before a key enters the hot refresh set, and lower `maxRefreshesPerTick` (default `64`) to cap background refreshes per round. Set `timedMaxAgeMs` (default `maxAgeMs`, or `0` to disable) to bound age-keyed timed calls such as HyperCore read precompiles. Set `copyResults: false` only when cached values are treated as immutable by both the provider and caller. Set `immutableParams: true` only when reused params arrays and their nested values are never mutated.
+Set `refreshInterval: false` to disable background ticks. Observed heads can still trigger refreshes. Raise `hotMinReads` (default `2`) to require more reads before a key enters the hot refresh set, and lower `maxRefreshesPerTick` (default `64`) to cap background refreshes per round. Set `timedMaxAgeMs` (default `maxAgeMs` in core, or `500` ms capped by `maxAgeMs` on `hyperevm()`; set `0` to disable) to bound age-keyed timed calls such as HyperCore read precompiles. Set `copyResults: false` only when cached values are treated as immutable by both the provider and caller. Set `immutableParams: true` only when reused params arrays and their nested values are never mutated.
 
 Sends, errors, filters, subscriptions, latest nonces, gas estimates, and pending inclusion results are not cached. Numeric and by-hash results become permanently cacheable only where chain policy permits immutable entries.
 
@@ -40,6 +40,7 @@ Defaults include two extra attempts, a ten-second attempt timeout, power-of-two 
 ```ts
 const transport = hyperevm({
   timeout: 5_000,
+  maxResponseBytes: 16 * 1024 * 1024, // default 16 MiB cap on streamed HTTP bodies
   retryCount: 1,
   mode: "metered", // disables speculative racing; hedges after 120ms / 1.5x tail
   batch: "auto",   // enables HTTP wire batching only on endpoints declaring capabilities.batch: true
@@ -48,7 +49,7 @@ const transport = hyperevm({
 });
 ```
 
-Set `mode: "metered"` on quota-sensitive workloads to default `race` to `false` and `hedge` to `{ minDelay: 120, multiplier: 1.5 }` unless overridden. On EVM transports, `batch: "auto"` enables HTTP wire batching only on endpoints that declare `capabilities.batch: true` (capped at `min(capabilities.maxBatchSize ?? 10, 10)` with a 2ms wait) while leaving unverified endpoints unbatched. Chain identity checks re-verify during background probes after `identityRefreshMs` (default `300_000` ms, or `Infinity` to verify once per endpoint); user calls reuse the last verified identity without extra round trips. Set `capabilities: { precompiles: false }` on an EVM endpoint that cannot execute chain-specific read precompiles (such as HyperCore `0x…0800`–`0x…08ff`) so those `eth_call` reads route elsewhere.
+Set `maxResponseBytes` (default `16 * 1024 * 1024`, 16 MiB) to bound streamed HTTP response body reads per attempt; oversized responses are aborted and fail over. HTTP redirects are blocked by default across all runtime HTTP clients. Set `mode: "metered"` on quota-sensitive workloads to default `race` to `false` and `hedge` to `{ minDelay: 120, multiplier: 1.5 }` unless overridden. On EVM transports, `batch: "auto"` enables HTTP wire batching only on endpoints that declare `capabilities.batch: true` (capped at `min(capabilities.maxBatchSize ?? 10, 10)` with a 2ms wait) while leaving unverified endpoints unbatched. Chain identity checks re-verify during background probes after `identityRefreshMs` (default `300_000` ms, or `Infinity` to verify once per endpoint); user calls reuse the last verified identity without extra round trips. Set `capabilities: { precompiles: false }` on an EVM endpoint that cannot execute chain-specific read precompiles (such as HyperCore `0x…0800`–`0x…08ff`) so those `eth_call` reads route elsewhere.
 
 An operation budget covers identity checks, retries, races, and batch items. Unknown EVM extensions are not raced or coalesced unless explicitly listed as safe methods. Writes and stateful filters remain unshared.
 

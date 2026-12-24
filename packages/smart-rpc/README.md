@@ -32,7 +32,7 @@ HTTP requests use `fetch` on every chain. The EVM transports load the included `
 
 ## Release status
 
-[Version 0.10.1 on npm](https://www.npmjs.com/package/@bloxwap/smart-rpc/v/0.10.1) cuts CPU time when many callers share one large uncached response, keeps cache eviction fast at any cache size, and refreshes the HyperEVM RPC rankings. Expect breaking changes before `1.0`. See the [changelog](https://github.com/bloxwap/smart-rpc/blob/main/packages/smart-rpc/CHANGELOG.md) before upgrading.
+[Version 0.10.2 on npm](https://www.npmjs.com/package/@bloxwap/smart-rpc/v/0.10.2) adds HTTP redirect blocking, bounded HTTP response sizing (`maxResponseBytes`, default 16 MiB), strict Tron/Bitcoin path validation, hardened URL/credential redaction, pool-sharing isolation for Bitcoin/TON/XRPL, and an updated `viem` dependency. Expect breaking changes before `1.0`. See the [changelog](https://github.com/bloxwap/smart-rpc/blob/main/packages/smart-rpc/CHANGELOG.md) before upgrading.
 
 ## Usage
 
@@ -169,11 +169,11 @@ const rpc = createSmartRpc({
 
 | Key option | Provider | Credential | Default budget | Supported networks |
 | --- | --- | --- | --- | --- |
-| `alchemy` | Alchemy | API key | 12 rps / 20 burst | Ethereum, OP Mainnet, BNB Smart Chain, Gnosis, Unichain, Polygon, Monad, Sonic, opBNB, zkSync Era, World Chain, HyperEVM (mainnet and testnet), Tempo, MegaETH, Mantle, Base, Arbitrum One, Celo, Avalanche, Ink, Linea, Berachain, Elysium, Scroll, Celo Sepolia, Solana (mainnet and devnet), Tron mainnet |
-| `drpc` | dRPC | API key (`dkey`) | 20 rps / 30 burst | Ethereum, OP Mainnet, Flare, BNB Smart Chain, Gnosis, Unichain, Polygon, Sonic, X Layer, opBNB, zkSync Era, World Chain, HyperEVM (mainnet and testnet), Tempo, MegaETH, Mantle, Base, Arbitrum One, Celo, Etherlink, Avalanche, Ink, Linea, Berachain, Elysium, Scroll, Celo Sepolia, Solana (mainnet and devnet), Tron (mainnet, Shasta, and Nile) |
-| `dwellir` | Dwellir | API key | 15 rps / 20 burst | Ethereum, OP Mainnet, BNB Smart Chain, Unichain, Polygon, Sonic, zkSync Era, World Chain, HyperEVM (mainnet and testnet), Tempo, MegaETH, Mantle, Base, Arbitrum One, Avalanche, Linea, Berachain, Elysium, Scroll, Solana mainnet, Tron mainnet |
+| `alchemy` | Alchemy | API key | 12 rps / 20 burst | Ethereum, OP Mainnet, Cronos, BNB Smart Chain, Gnosis, Unichain, Polygon, Monad, Sonic, opBNB, Boba Network, zkSync Era, Shape, World Chain, Flow EVM, Stable, HyperEVM (mainnet and testnet), Metis, Soneium, Ronin, Morph, Tempo, MegaETH, Mantle, Base, ApeChain, Mode, Mythos, Arbitrum One, Celo, Avalanche, Zircuit, Ink, Linea, BOB, Berachain, Doma, Plume, Elysium, Scroll, Gensyn, Katana, Zora, Celo Sepolia, Solana (mainnet and devnet), Tron mainnet, Bitcoin mainnet, TON mainnet |
+| `drpc` | dRPC | API key (`dkey`) | 20 rps / 30 burst | Ethereum, OP Mainnet, Flare, Cronos, BNB Smart Chain, Gnosis, Unichain, Polygon, Sonic, Manta Pacific, X Layer, opBNB, Boba Network, zkSync Era, World Chain, Stable, HyperEVM (mainnet and testnet), Metis, Soneium, Ronin, Morph, Tempo, MegaETH, Mantle, Base, ApeChain, Mode, Arbitrum One, Celo, Etherlink, Avalanche, Zircuit, Ink, Linea, BOB, Berachain, Doma, Plume, Elysium, Scroll, Katana, Zora, Celo Sepolia, Solana (mainnet and devnet), Tron (mainnet, Shasta, and Nile), Bitcoin (mainnet and testnet), TON (mainnet and testnet), XRPL mainnet |
+| `dwellir` | Dwellir | API key | 15 rps / 20 burst | Ethereum, OP Mainnet, Cronos, BNB Smart Chain, Unichain, Polygon, Sonic, Manta Pacific, Boba Network, zkSync Era, World Chain, Stable, HyperEVM (mainnet and testnet), Ronin, Tempo, MegaETH, Mantle, Base, Arbitrum One, Avalanche, Linea, Berachain, Elysium, Scroll, Zora, Solana mainnet, Tron mainnet, Bitcoin mainnet |
 | `thirdweb` | thirdweb | Client ID | 10 rps / 20 burst | Any EVM chain (`eip155:<chainId>`) |
-| `onfinality` | OnFinality | API key | 10 rps / 15 burst | Ethereum, OP Mainnet, BNB Smart Chain, Unichain, Polygon, Sonic, zkSync Era, HyperEVM mainnet, Base, Arbitrum One, Avalanche, Scroll |
+| `onfinality` | OnFinality | API key | 10 rps / 15 burst | Ethereum, OP Mainnet, BNB Smart Chain, Unichain, Polygon, Sonic, zkSync Era, HyperEVM mainnet, Metis, Base, Arbitrum One, Avalanche, Scroll |
 | `trongrid` | TronGrid | Pro API key (`TRON-PRO-API-KEY`) | 15 rps / 30 burst | Tron (mainnet, Shasta, and Nile) |
 | `definitions` + `keys` | Custom multi-chain | Custom resolver | Configurable | Any custom `ProviderDefinition` registered by name |
 | `custom` | Per-chain URLs | Dedicated URL / headers | Configurable | Any CAIP-2 chain ID (e.g., QuickNode, Chainstack, Helius, or private nodes) |

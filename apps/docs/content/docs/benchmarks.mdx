@@ -37,7 +37,7 @@ Options:
 
 Run scenarios separately and avoid concurrent builds or tests while collecting numbers. Each worker owns independent state, so results measure parallel CPU scaling rather than shared-cache contention. Local throughput is not a provider latency or uptime guarantee.
 
-For end-to-end public endpoint checks, run `pnpm check:rpcs --protocol base` or omit `--protocol` to check every registry. These checks make live read-only identity and head requests and are intentionally separate from deterministic CI.
+For end-to-end public endpoint checks, run `pnpm check:rpcs --protocol base` or omit `--protocol` to check all 53 supported registries (51 EVM chains, Solana, and Eclipse; Tron, Bitcoin, TON, and XRPL are not included—run `pnpm check:rpcs --help` for the exact list). These checks make live read-only identity and head requests and are intentionally separate from deterministic CI.
 
 To audit latency and state-method access as well:
 
@@ -76,7 +76,7 @@ Use `node scripts/bench.mjs --suite connect --json` for POST counts, RPC item co
 
 ## Live RPC and router benchmark
 
-`pnpm benchmark:rpcs` runs `scripts/benchmark-rpcs.mjs`. It probes each mainnet registry endpoint, then replays one caller workload on a selected direct endpoint and the default router. It imports the release build from `packages/smart-rpc/dist`, so build first. It is read-only, sends small paced volumes, and is not part of CI.
+`pnpm benchmark:rpcs` runs `scripts/benchmark-rpcs.mjs`. It probes each supported mainnet registry endpoint (52 transports: 51 EVM chains and Solana; Eclipse, Tron, Bitcoin, TON, and XRPL are not included—run `pnpm benchmark:rpcs --help` for the exact list), then replays one caller workload on a selected direct endpoint and the default router. It imports the release build from `packages/smart-rpc/dist`, so build first. It is read-only, sends small paced volumes, and is not part of CI.
 
 ```sh
 pnpm build
@@ -86,7 +86,7 @@ pnpm benchmark:rpcs --help
 
 | Option | Meaning |
 | --- | --- |
-| `--protocol <list>` | Comma-separated transport subpaths. Default: every mainnet registry. |
+| `--protocol <list>` | Comma-separated transport subpaths. Default: all 52 supported mainnet registries (EVM + Solana; see `--help`). |
 | `--rounds <n>` | Synchronized head rounds per chain in phase A, 1–30. Default: 8. |
 | `--router <n>` | Requests on each arm of the comparison per chain in phase B, 0–200. Default: 40. `0` skips phase B. |
 | `--timeout <ms>` | Deadline per direct request. Default: 8000. |

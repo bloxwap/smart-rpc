@@ -11,7 +11,7 @@ import { packageVersion } from "@/lib/site";
 
 const STATS = [
   { label: "Built-in chains", value: String(CHAIN_COUNTS.all), sub: "Tree-shakeable subpaths" },
-  { label: "Chain families", value: "3", sub: "EVM · Solana · Tron" },
+  { label: "Chain families", value: "6", sub: "EVM · SVM · Tron · Bitcoin · TON · XRPL" },
   { label: "Public defaults", value: "0 config", sub: "Keyed providers optional" },
   { label: "Test coverage", value: "100%", sub: "Deterministic CI suite" },
 ] as const;
@@ -20,8 +20,8 @@ const ARCHITECTURE = [
   {
     number: "01",
     title: "Latency-Aware Racing",
-    body: "Scores every endpoint with global and per-method EWMA plus tail latency, samples candidates via power-of-two choices, and hedges safe reads across the top two nodes with automatic loser cancellation.",
-    tags: ["per-method EWMA", "P2C selection", "top-2 hedging", "abort losers"],
+    body: "Scores every endpoint with global and per-method EWMA plus tail latency, samples candidates via power-of-two choices, and races safe reads across the top two nodes—releasing losers to keep sockets warm and score their latency while caller aborts and hedges cancel upstream requests.",
+    tags: ["per-method EWMA", "P2C selection", "top-2 racing", "warm sockets"],
   },
   {
     number: "02",
@@ -38,7 +38,7 @@ const ARCHITECTURE = [
   {
     number: "04",
     title: "Circuit Breakers & Identity Checks",
-    body: "Verifies eth_chainId or Solana genesis hash before routing traffic, enforces endpoint and provider-group token buckets, honors Retry-After cooldowns, and quarantines failing or mismatched nodes.",
+    body: "Verifies chain identity (eth_chainId, genesis hash, zero-state root hash, or network ID) before routing traffic, enforces endpoint and provider-group token buckets, honors Retry-After cooldowns, and quarantines failing or mismatched nodes.",
     tags: ["identity quarantine", "token buckets", "Retry-After", "exponential cooldown"],
   },
 ] as const;
@@ -86,7 +86,7 @@ export default function HomePage() {
                 <br />
                 <span>One router.</span>
               </h1>
-              <p className="hero-description">Route requests across EVM, Solana, and Tron. Smart RPC learns which endpoints respond fastest and switches providers when one slows down.</p>
+              <p className="hero-description">Route requests across EVM, SVM, Tron, Bitcoin, TON, and XRPL. Smart RPC learns which endpoints respond fastest and switches providers when one slows down.</p>
               <div className="hero-actions">
                 <Link href="/docs/" className="hig-button btn" data-intent="primary">
                   Explore docs <ArrowRightIcon />

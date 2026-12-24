@@ -1,6 +1,6 @@
 # @bloxwap/smart-rpc
 
-> Adaptive, latency-aware multi-chain JSON-RPC router for EVM, SVM, Tron, Bitcoin, TON, and XRPL. One tree-shakeable TypeScript package (`v0.10.1`, MIT) covering 57 built-in chains with zero-config public defaults, keyed provider support, bounded caching, in-flight coalescing, racing, and circuit breakers.
+> Adaptive, latency-aware multi-chain JSON-RPC router for EVM, SVM, Tron, Bitcoin, TON, and XRPL. One tree-shakeable TypeScript package (`v0.10.2`, MIT) covering 57 built-in chains with zero-config public defaults, keyed provider support, bounded caching, in-flight coalescing, racing, and circuit breakers.
 
 ## Install
 
@@ -31,7 +31,7 @@ const tronBlock = await rpc.request({ chainId: "tron:0x2b6653dc", method: "walle
 ## Key APIs
 
 - `createSmartRpc({ transports })`: Multi-chain router dispatching requests by CAIP-2 `chainId`.
-- `createProviders({ alchemy, quicknode, drpc, trongrid, ... })`: Keyed provider credentials merged cleanly ahead of public defaults across chains.
+- `createProviders({ alchemy, drpc, dwellir, thirdweb, onfinality, trongrid, custom, ... })`: Keyed provider credentials merged cleanly ahead of public defaults across chains.
 - `createPool({ endpoints, policy })`: Low-level adaptive pool for custom chains or RPC protocols.
 - `createPoolScope()` / `localStoragePersistence()`: Shared routing scores, caches, budgets, and warm-start snapshots across clients.
 - `asViemTransport(options)` (from `@bloxwap/smart-rpc/ethereum`): Drop-in viem transport adapter backed by the shared pool.
@@ -55,5 +55,8 @@ const tronBlock = await rpc.request({ chainId: "tron:0x2b6653dc", method: "walle
 - Public RPC Defaults: https://bloxwap.github.io/smart-rpc/docs/public-rpcs/
 - Benchmarks: https://bloxwap.github.io/smart-rpc/docs/benchmarks/
 - Library Reference: https://bloxwap.github.io/smart-rpc/docs/reference/
+- Migration: https://bloxwap.github.io/smart-rpc/docs/migration/
+- Development: https://bloxwap.github.io/smart-rpc/docs/development/
+- Roadmap & Transport Contract: https://bloxwap.github.io/smart-rpc/docs/roadmap/
 - Performance Audit: https://bloxwap.github.io/smart-rpc/docs/performance-audit/
 - GitHub Repository: https://github.com/bloxwap/smart-rpc

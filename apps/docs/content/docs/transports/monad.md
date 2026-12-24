@@ -13,19 +13,19 @@ const rpc = createSmartRpc({ transports: [monad()] });
 await rpc.request({ chainId: "eip155:143", method: "eth_blockNumber" });
 ```
 
-The [network registry](https://docs.monad.xyz/developer-essentials/network-information), reviewed November 6, 2026, supplies five keyless HTTP defaults:
+`MONAD_MAINNET_REGISTRY` (re-verified on 2026-12-08 alongside the [network registry](https://docs.monad.xyz/developer-essentials/network-information)) supplies five keyless HTTP defaults:
 
-| Endpoint | Documented requests | Items per batch | Historical state | `eth_getLogs` blocks |
+| Endpoint | Local budget | Items per batch | Historical state | `eth_getLogs` blocks |
 | --- | --- | --- | --- | --- |
-| `rpc.monad.xyz` | 20/s; 5 batches/s | 100 | Yes | 100 |
-| `rpc1.monad.xyz` | 20/s; 5 batches/s | 100 | Yes | 100 (observed) |
-| `rpc2.monad.xyz` (Goldsky) | 300/10s | 10 | Yes | Not limited by the registry |
-| `rpc3.monad.xyz` (Ankr) | 300/10s | 10 | No | 1,000 |
-| `rpc-mainnet.monadinfra.com` | 20/s; 5 batches/s | 100 | Yes | 100 |
+| `monad-mainnet.rpc.sentio.xyz` (Sentio) | 20/s, burst 20 | 5 | No | 1,000 |
+| `rpc3.monad.xyz` (Ankr) | 20/s, burst 20 (300/10s) | 10 | No | 1,000 |
+| `monad.gateway.tenderly.co` (Tenderly) | 20/s, burst 20 | 10 | No | 1,000 |
+| `rpc2.monad.xyz` (Goldsky Edge) | 20/s, burst 20 (300/10s) | 10 | Yes | Not limited by the registry |
+| `rpc.monad.xyz` (Monad Foundation) | 2/s, burst 3 (20/s; 5 batches/s) | 100 | Yes | 100 |
 
-These are documented limits, not uptime guarantees. Foundation aliases share a conservative local bucket (2 requests/s, burst 3); Goldsky/Ankr use 20/s, burst 20. Identity checks and probes consume those budgets. Sharing applies inside one pool, not across processes or other applications using the same IP. `batch` remains opt-in and each endpoint caps batch size. This low Foundation budget also bounds singleton batches below its documented batch rate. Custom endpoints replace defaults and accept headers and capability overrides.
+These are conservative local limits, not uptime guarantees. Each provider has its own provider group: Foundation uses 2 requests/s, burst 3 (also keeping singleton batches below its documented 5 batches/s limit); Sentio, Ankr, Tenderly, and Goldsky Edge each use 20/s, burst 20. Identity checks and probes consume those budgets. Sharing applies inside one pool, not across processes or other applications using the same IP. `batch` remains opt-in and each endpoint caps batch size. Custom endpoints replace defaults and accept headers and capability overrides.
 
-Ankr excludes historical-state and debug requests and numeric latest-state pinning. Historical requests are never changed to latest. Advertised WebSocket URLs are exported as metadata; default pools use HTTP. The network page labels the first two endpoints MF while the [RPC overview](https://docs.monad.xyz/reference/json-rpc/overview) names their operators QuickNode/Alchemy; the registry conservatively groups them together. The RPC overview lists a 1,000-block log range for `rpc1`, but on 2026-11-08 it rejected ranges above 101 blocks with the same error as `rpc`, so the registry uses the stricter 100-block limit. Wider log requests go to Goldsky or Ankr.
+Sentio, Ankr, and Tenderly exclude historical-state and debug requests and numeric latest-state pinning; historical state and numeric pinning route to Goldsky Edge and Monad Foundation. Historical requests are never changed to latest. Advertised WebSocket URLs are exported as metadata; default pools use HTTP. Wide `eth_getLogs` requests above 100 blocks skip `rpc.monad.xyz`, and ranges above 1,000 blocks route to Goldsky Edge.
 
 Monad produces a block about every 300ms (measured 2026-11-08: 1,000 blocks in 304s). The factory passes `blockTimeMs: 300`, so the default `headLag.maxLag` is 3 blocks, about one second (it was a fixed ten-block grace before). An endpoint further behind does not lead, race or hedge head reads while a fresh endpoint can. `MONAD_HEAD_LAG` keeps the ten-second stale threshold and 200-block outlier threshold and no longer sets `maxLag`. All of these can be overridden through `blockTimeMs` or `headLag`. These are routing settings, not finality timing. `latest`, `safe`, `finalized` and `pending` pass through distinctly, and extra result fields are preserved. Trace calls retain their explicit options object. [Historical state availability](https://docs.monad.xyz/developer-essentials/historical-data) is a provider property.
 

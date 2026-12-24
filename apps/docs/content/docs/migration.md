@@ -25,7 +25,7 @@ The workspace packages below are private. They are how the repo is organized. Th
 | --- | --- | --- |
 | `smart-hyperevm` `transport/_score.ts`, `_breaker.ts`, `_race.ts`, `_budget.ts`, `_coalesce.ts`, `_pin.ts`, `_scoreboard.ts`, the send loop in `transport/mod.ts` | private `@smart-rpc/core` | `@bloxwap/smart-rpc` |
 | `transport/_methods.ts` (idempotency, reverts, block-not-held) | private `@smart-rpc/core` `evm-methods.ts`, passed in by the ethereum transport | `@bloxwap/smart-rpc` |
-| viem `http()` / `webSocket()` child transports, `eth_chainId`, `eth_blockNumber` | private `@smart-rpc/ethereum` | `@bloxwap/smart-rpc/ethereum` |
+| Native HTTP JSON-RPC `fetch` client, lazy viem `webSocket()` connections, `eth_chainId`, `eth_blockNumber` | private `@smart-rpc/ethereum` | `@bloxwap/smart-rpc/ethereum` |
 | Chain 999 / 998, `https://rpc.hyperliquid.xyz/evm`, official 1.5 rps burst 3, HyperCore precompile pin-skip | private `@smart-rpc/hyperevm`, which calls `ethereum()` | `@bloxwap/smart-rpc/hyperevm` |
 | `smart-solana` method safety, genesis hashes, default public endpoints, `getSlot` / `getGenesisHash` | private `@smart-rpc/solana` | `@bloxwap/smart-rpc/solana` |
 | Public endpoint discovery and registry data | Source-backed registries in the Ethereum, HyperEVM, and Solana packages; the shared pool ranks endpoints at runtime. | Each transport subpath |
@@ -33,14 +33,13 @@ The workspace packages below are private. They are how the repo is organized. Th
 | Warm-start persistence | private `@smart-rpc/core` `warmstart.ts`, with opaque endpoint labels and serialized saves | `@bloxwap/smart-rpc` |
 | Rolling `eth_getLogs` index | private `@smart-rpc/core` `log-index.ts`, integrated with the read cache and pool | `@bloxwap/smart-rpc` |
 
-Callers that use `createPublicClient({ transport: smartHyperevm() })` can use `asViemTransport(options)` from the ethereum subpath. It delegates to pools and keeps routing policy out of the viem adapter. Equivalent clients share one pool, while chain, timeout, and retry variants remain isolated; matching variants spend factory-scoped endpoint and provider budgets. The ethereum transport still uses viem `http()` and `webSocket()` as the child of each endpoint.
+Callers that use `createPublicClient({ transport: smartHyperevm() })` can use `asViemTransport(options)` from the ethereum subpath. It delegates to pools and keeps routing policy out of the viem adapter. Equivalent clients share one pool, while chain, timeout, and retry variants remain isolated; matching variants spend factory-scoped endpoint and provider budgets. The ethereum transport uses a native `fetch` JSON-RPC client for HTTP and lazily imports viem `webSocket()` only for WebSocket URLs.
 
 ## What stays the same
 
 Core defaults are the HyperEVM transport at `092b8f9`, for every chain:
 
-- EWMA constants in `_score.ts` (`latencyMix` 0.6, alphas 0.4 / 0.2 / 0.5 / 0.05, `errorAlpha` 0.3, `livenessAlpha` 0.15, `errorWeight` 8, `queueWeight` 0.25, prior 250ms, confidence 5, method blend 3).
-- In-flight penalty `1 + n + 0.25 n²`.
+- EWMA constants in `_score.ts` (`latencyMix` 0.6, alphas 0.4 / 0.2 / 0.5 / 0.05, `errorAlpha` 0.3, `livenessAlpha` 0.15, `errorWeight` 8, `queueWeight` 0.25, prior 250ms, confidence 5, method blend 3). The linear in-flight term was softened in v0.7.0 from `1 + n + 0.25 n²` to `1 + 0.25 n + 0.25 n²` (`1 + 0.25 * n + queueWeight * n²`) so light concurrency stays on fast load-balanced endpoints while deeper queues still shed load quadratically.
 - Power-of-two-choices, top-2 race for safe reads.
 - Breaker: 3 failures, 5s cooldown, doubling to 60s. Probe success does not clear a streak that holds a failed call. `Retry-After` on an endpoint failure such as HTTP 503 ejects immediately. Unlike the reference, a rate limit (HTTP 429, `-32005`) does not eject: the endpoint cools down for its `Retry-After` and its request rate adapts (see [Rate limits](/docs/reference/#rate-limits)).
 - 2 extra retries, 10s attempt timeout, immediate failover when another endpoint is up, jittered backoff from 100ms capped at 2s.
@@ -56,7 +55,7 @@ These checks used to be assumptions. They are now enforced, and a few of them ch
 - `getTransaction` stays in the cache without an age limit only when the request commitment is `finalized` (including the omitted default). `processed` and `confirmed` expire with the normal fresh window.
 - The block tag `earliest` is no longer treated as block `0` or rewritten to `0x0`. It keeps its own cache key and is sent through unchanged. `eth_getLogs` ranges that use `earliest` are not filled from the rolling index.
 - HyperEVM probes call `eth_getBlockByNumber("latest", false)`. A replaced block hash, or a new block whose parent hash is not the hash last seen at the parent height, drops the read cache and the pin. Numbered balances, calls, and receipts stay fresh for the normal age window. A `finalized` tag is the result kept without that age check. Hash-identified block reads stay cached.
-- An endpoint's chain identity is checked again on the probe interval (4s by default) and after a viem WebSocket reconnect. A different `eth_chainId` or `getGenesisHash` quarantines the endpoint.
+- An endpoint's chain identity is re-checked during background probes after `identityRefreshMs` (5 minutes by default) and after a viem WebSocket reconnect. A different `eth_chainId` or `getGenesisHash` quarantines the endpoint.
 - A repeated sharing key with different endpoints, headers, or policy throws. A repeated `budgetKey` with a different `rps` or `burst` throws. Every acquire in one scope must pass the same `now` function.
 - Official HyperEVM URLs match after host case is folded and a trailing slash is removed, including the 1.5 rps / burst 3 budget and the official log caps.
 - `retryCount`, breaker thresholds and cooldowns, score coefficients, head-lag and pin numbers, and timer delays are rejected when they are outside the documented range. `retryCount` must be a non-negative safe integer. Breaker cooldown must be positive and no larger than `maxCooldown`. Configured timeouts, hedge delays, and the derived operation timeout must be from 1 to 2147483647 milliseconds.

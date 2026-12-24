@@ -3,7 +3,7 @@ title: Features and installation
 description: Every Smart RPC performance optimization, followed by installation instructions.
 ---
 
-Smart RPC is a TypeScript JSON-RPC router for EVM chains and Solana. It combines live endpoint scoring, safe parallelism, bounded caching, and provider-aware traffic control in one package.
+Smart RPC is a TypeScript JSON-RPC router for EVM, SVM, Tron, Bitcoin, TON, and XRPL chains. It combines live endpoint scoring, safe parallelism, bounded caching, and provider-aware traffic control in one package.
 
 ## Performance features
 
@@ -18,13 +18,13 @@ Smart RPC is a TypeScript JSON-RPC router for EVM chains and Solana. It combines
 | Routing | Confidence blending | New endpoints start with a prior and gain influence from samples, preventing one lucky response from dominating routing. |
 | Routing | Error and liveness memory | Failed calls affect endpoint selection while health probes update liveness without distorting user-call latency. |
 | Routing | Power-of-two choices | Samples two candidates and selects the better score, providing adaptive routing without sorting the entire pool per request. |
-| Routing | In-flight penalty | Applies `1 + n + 0.25n²` to busy endpoints, shifting new work away from growing queues. |
+| Routing | In-flight penalty | Applies `1 + 0.25n + 0.25n²` to busy endpoints, shifting new work away from growing queues. |
 | Routing | Head freshness and lag awareness | Expires stale head observations and penalizes endpoints behind their peers, reducing slow retries against unsynchronized nodes. |
 | Routing | Historical HyperEVM ranking | Seeds mainnet weights from bounded rolling identity, lag, method-latency, log, and precompile observations instead of starting every install cold. |
 | Execution | In-flight coalescing | Identical concurrent safe reads share one upstream request and one response. |
 | Execution | Factory-scoped pool sharing | Equivalent clients share learned scores, caches, identity checks, probe timers, and budgets while independent configurations remain isolated. |
 | Execution | Top-two safe-read racing | Races the best two eligible endpoints when configured, reducing tail latency without broadcasting every request to the whole pool. |
-| Execution | Loser cancellation | Aborts losing race requests and excludes intentional cancellation from failure and latency accounting. |
+| Execution | Race release & cancellation | Releases losing safe-read race requests so keep-alive sockets stay warm and latency is scored; caller aborts and losing hedges cancel upstream requests without adding failure or latency penalties. |
 | Execution | Immediate failover | Tries another live endpoint after a retryable failure rather than waiting unnecessarily on the failed provider. |
 | Execution | Bounded retries with jitter | Limits extra attempts and uses capped exponential backoff with jitter when revisiting an endpoint, avoiding synchronized retry bursts. |
 | Execution | Operation budgets | Bounds upstream calls and total time across identity checks, retries, races, and batch items, preventing runaway amplification. |
@@ -32,7 +32,7 @@ Smart RPC is a TypeScript JSON-RPC router for EVM chains and Solana. It combines
 | Execution | Latest-block pinning | Pins mutable `latest` reads to a commonly held block, reducing inconsistent responses and avoidable cross-provider retries. |
 | Execution | Stateful filter affinity | Keeps filter handles on their originating endpoint, avoiding failed requests and repeated filter setup on peers. |
 | Execution | Capability-aware selection | Avoids providers that do not support the requested method, state, finality tag, log range, batch, or subscription. |
-| Execution | Chain identity quarantine | Checks chain ID or genesis hash before traffic and isolates wrong-chain endpoints before they waste application requests. |
+| Execution | Chain identity quarantine | Checks chain identity (chain ID, genesis hash, zero-state root hash, or network ID) before traffic and isolates wrong-chain endpoints before they waste application requests. |
 | Cache | Canonical cache plans | Normalizes hex values, object keys, implied tags, and block forms so equivalent reads share entries. |
 | Cache | Freshness-bounded entries | Serves latest reads only within configured age and block-lag limits, eliminating upstream calls without accepting unbounded staleness. |
 | Cache | Hot-key background refresh | Refreshes recently used keys when heads advance, keeping hot responses ready before the next foreground request. |

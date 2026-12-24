@@ -26,8 +26,8 @@ or gasless-transfer semantics to requests.
 | Public default | Policy |
 | --- | --- |
 | HTTPS execution RPC | Enabled; identity checked before user calls |
-| Default providers | `rpc.plasma.to`, Tenderly's public gateway (`plasma.gateway.tenderly.co`) and thirdweb (`9745.rpc.thirdweb.com`) |
-| Historical state | Enabled on `rpc.plasma.to` and Tenderly, which served state at block 1 and head-100k in probes on 2026-11-08 |
+| Default providers | Sentio (`plasma-mainnet.rpc.sentio.xyz`), Plasma (`rpc.plasma.to`), and Tenderly (`plasma.gateway.tenderly.co`) |
+| Historical state | Enabled on all three defaults (Sentio, `rpc.plasma.to`, and Tenderly, re-verified on 2026-12-08); Sentio also sets `maxLogBlockRange: 1000` |
 | Batch, debug/trace, subscriptions | Disabled pending provider verification |
 | State tags | `latest` and `pending`; advanced tags require an explicit capability |
 | Numeric state pinning | Disabled; `latest` is sent unchanged |

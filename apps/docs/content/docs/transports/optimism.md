@@ -26,11 +26,11 @@ The [official connection guide](https://docs.optimism.io/op-mainnet/network-info
 | `mainnet-sequencer.optimism.io` | Write-only; rejected as a pool endpoint because identity and read probes do not apply. |
 | `op-mainnet-fb-ws-pub.optimism.io/ws` | Dedicated Subblocks stream; rejected as a general RPC endpoint. |
 | Public WebSocket | Scheme-swapped public RPC URLs are rejected; use a documented provider URL. |
-| Default pool | `mainnet.optimism.io`, PublicNode, dRPC, Pocket Network and Tenderly. Capabilities re-verified live on 2026-11-08. |
-| Historical state | Routed to `mainnet.optimism.io` and dRPC (state back to genesis) and Tenderly (post-Bedrock). PublicNode returns 403 and Pocket's backends answered inconsistently, so both are excluded. |
-| HTTP batching | Allowed when you enable `batch`: at most 10 items on `mainnet.optimism.io` (larger batches return 413 `-32014`), 3 on dRPC (documented) and 10 elsewhere (largest verified). |
-| Logs | dRPC receives `eth_getLogs` spans of at most 100 blocks; PublicNode rejects logs without an `address`, and those calls fail over. |
-| Budgets | Only Pocket publishes a keyless allowance (2,000 requests per IP per minute, set as `rps: 33`). |
+| Default pool | Sentio (`optimism.rpc.sentio.xyz`), Tenderly (`optimism.gateway.tenderly.co`), Nodies (`optimism-public.nodies.app`), PublicNode (`optimism-rpc.publicnode.com`), and `mainnet.optimism.io`. Capabilities re-verified live on 2026-12-08. |
+| Historical state | Routed to Sentio, Tenderly (post-Bedrock), and `mainnet.optimism.io` (state back to genesis). Nodies and PublicNode are excluded (`archive: false`). |
+| HTTP batching | Allowed when you enable `batch`: at most 5 items on Sentio and 10 elsewhere (on `mainnet.optimism.io`, larger batches return 413 `-32014`; 10 is the largest size verified elsewhere). |
+| Logs | Sentio receives `eth_getLogs` spans of at most 1,000 blocks; PublicNode rejects logs without an `address`, and those calls fail over. |
+| Budgets | None of the five defaults publish a keyless allowance; local budgets are left unspecified. |
 | Debug/trace, numeric pinning | Disabled on the public defaults; enable on a tested provider. |
 | Pre-Bedrock state | `archive: true` is not a promise of pre-Bedrock coverage (Tenderly lacks it). Errors remain errors, never a fallback to `latest`. |
 

@@ -18,14 +18,15 @@ The default full RPC is `https://node.mainnet.etherlink.com`. Its documented all
 
 `https://relay.mainnet.etherlink.com` accepts only `eth_sendRawTransaction` and `eth_blockNumber`; it cannot perform identity verification and is rejected from this general pool. There is no default public WebSocket endpoint. Supply a documented dedicated provider URL without changing its path. The shared Ethereum `connectViem` API provides dedicated callback subscription sessions; generic pool requests do not own subscriptions. [Endpoint roles](https://docs.etherlink.com/evm/get-started/network-information/), [WebSockets](https://docs.etherlink.com/evm/developing/websockets/).
 
-`ETHERLINK_MAINNET_REGISTRY` has three defaults: the Etherlink node, Ankr and thirdweb. dRPC was removed on 2026-11-08 because its reported head repeatedly froze, falling up to 21 blocks behind.
+`ETHERLINK_MAINNET_REGISTRY` has three defaults: Sentio (`https://etherlink.rpc.sentio.xyz`), Ankr (`https://rpc.ankr.com/etherlink_mainnet`), and the Etherlink node (`https://node.mainnet.etherlink.com`). dRPC was removed on 2026-11-08 because its reported head repeatedly froze, falling up to 21 blocks behind.
 
-Default capabilities come from live probes run on 2026-11-08:
+Default capabilities were re-verified live on 2026-12-08:
 
 - **Finality tags:** the defaults answer `finalized`, `pending` and `earliest`. Etherlink nodes reject `safe` with a terminal error, so `safe` is never routed to a default.
-- **Historical state:** the Etherlink node and Ankr serve state at block 1, so they are marked `archive`. thirdweb rate-limits historical state, so it is not.
+- **Historical state:** all three defaults (Sentio, Ankr, and Etherlink) serve state at block 1 and are marked `archive: true`.
 - **Excluded methods:** filter methods (`Method disabled`) and `eth_getProof` are excluded everywhere.
-- **Log range:** thirdweb gets log ranges of at most 100 blocks, based on its own error message.
+- **Log range:** all three defaults enforce `maxLogBlockRange: 500`.
+- **Budgets:** each default uses a conservative 16 requests/second, burst 4 budget in its own provider group.
 
 Debug and trace, and batching, stay disabled. `latest` is never rewritten, because numeric pinning is off in the public profile. Override `capabilities` only after verifying your provider. A request for unsupported historical state or finality fails instead of becoming a latest-state request. Custom URLs and HTTP headers are supported:
 
@@ -43,7 +44,7 @@ const pool = etherlink({
 Public log queries are limited to 500 blocks and 5,000 returned logs. Ordinary oversized numeric ranges are rejected before dispatch. Use the shared helper for bounded range splitting; a split error rejects the whole operation, preserving the error rather than returning partial logs. Smaller ranges may still exceed a result ceiling, requiring narrower filters. A response at the result ceiling alone does not prove completeness. [Log restrictions](https://docs.etherlink.com/evm/tools/node-providers/).
 
 ```ts
-import { requestLogs } from "@bloxwap/smart-rpc/etherlink";
+import { requestLogs } from "@bloxwap/smart-rpc/ethereum";
 
 const logs = await requestLogs(pool, {
   address: "0x1111111111111111111111111111111111111111",

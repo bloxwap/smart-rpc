@@ -50,7 +50,7 @@ Blocks arrive every 3 seconds (`blockTimeMs: 3000`, default `headLag.maxLag: 1`)
 Endpoints declare `capabilities.httpApi` and `capabilities.jsonRpc` (both default `true`):
 
 - **PublicNode, TronGrid, Pocket Network, Alchemy, and Dwellir** serve both native `/wallet/*` + `/walletsolidity/*` and `/jsonrpc`.
-- **dRPC** serves `/jsonrpc` (`httpApi: false`), so `eth_*` calls route to dRPC while native `/wallet/*` calls stay on HTTP-capable nodes.
+- **dRPC** (`maxBatchSize: 3`) and **Sentio** (`https://tron.rpc.sentio.xyz`, `maxBatchSize: 5`, mainnet) serve `/jsonrpc` (`httpApi: false`, `jsonRpc: true`), so `eth_*` calls route to them while native `/wallet/*` calls stay on HTTP-capable nodes.
 - **HTTP-only FullNodes** (such as `https://api.nileex.io`, `jsonRpc: false`) still verify chain identity via block 0's `blockID` suffix (`/wallet/getblockbynum`) and track head height via `/wallet/getnowblock`.
 
 Broadcasts (`wallet/broadcasttransaction`, `wallet/broadcasthex`) fail over on transient transport or `SERVER_BUSY` errors and treat `DUP_TRANSACTION_ERROR` on retry as already accepted, while deterministic validation errors (`SIGERROR`, `CONTRACT_VALIDATE_ERROR`, `BANDWIDTH_ERROR`, `TAPOS_ERROR`, etc.) fail immediately without retrying.

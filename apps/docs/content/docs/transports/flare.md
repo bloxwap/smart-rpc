@@ -20,12 +20,12 @@ The [official network configuration](https://dev.flare.network/network/overview)
 | Flare | `https://flare-api.flare.network/ext/C/rpc` | `wss://flare-api.flare.network/ext/C/ws` |
 | QuickNode | `https://stylish-light-theorem.flare-mainnet.quiknode.pro/ext/bc/C/rpc` | `wss://stylish-light-theorem.flare-mainnet.quiknode.pro/ext/bc/C/ws` |
 
-`FLARE_MAINNET_REGISTRY` also includes keyless dRPC (`https://flare.drpc.org`) and Tenderly (`https://flare.gateway.tenderly.co`) from chainlist and provider documentation. Each record stores its source URLs, provider name, review date and explicit capabilities. Numeric request quotas and batch ceilings are not specified.
+`FLARE_MAINNET_REGISTRY` includes five defaults: QuickNode, Tenderly (`https://flare.gateway.tenderly.co`), dRPC (`https://flare.drpc.org`), Ankr (`https://rpc.ankr.com/flare`), and Flare (`https://flare-api.flare.network/ext/C/rpc`), sourced from chainlist and provider documentation. Each record stores its source URLs, provider name, review date and explicit capabilities. Numeric request quotas and batch ceilings are not specified.
 
-Default capabilities come from live probes run on 2026-11-08:
+Default capabilities were re-verified live on 2026-12-08:
 
 - **Finality tags:** every default answers `safe`, `finalized`, `pending` and `earliest`.
-- **Historical state:** only QuickNode and Tenderly serve state at block 1, so they are marked `archive`. The official node and dRPC hold no state behind the head.
+- **Historical state:** QuickNode, Tenderly, and Ankr serve state at block 1, so they are marked `archive: true`. The official node and dRPC hold no state behind the head (`archive: false`).
 - **Log range:** the official node reports a 30-block `eth_getLogs` maximum, and dRPC's free tier rejects ranges above roughly 100 blocks. Both values are applied as `maxLogBlockRange`.
 
 HTTP batching, debug and trace, and numeric state pinning stay disabled until the caller enables verified capabilities. For nonstandard methods, extend the default record's `supportedMethods` allowlist as well. Dedicated endpoints preserve unknown capabilities as pass-through, without promising support. A requested historical or finality selector is never changed to `latest`.

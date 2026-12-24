@@ -110,7 +110,7 @@ export interface CustomProviderEndpoint {
   readonly scope?: RequestScope | undefined;
 }
 
-/** Resolved keyed endpoint ready to be merged into an EVM or Solana transport pool. */
+/** Resolved keyed endpoint ready to be merged into a transport pool. */
 export interface ProviderEndpoint {
   readonly provider: string;
   readonly id: string;
@@ -133,11 +133,11 @@ export interface ProviderEndpoint {
 }
 
 export interface ProvidersOptions {
-  /** Alchemy API key (expands across supported EVM chains and Solana). */
+  /** Alchemy API key (expands across supported EVM chains, Solana, Tron, Bitcoin, and TON). */
   readonly alchemy?: ProviderKeyInput | undefined;
-  /** dRPC API key (expands across supported EVM chains and Solana). */
+  /** dRPC API key (expands across supported EVM chains, Solana, Tron, Bitcoin, TON, and XRPL). */
   readonly drpc?: ProviderKeyInput | undefined;
-  /** Dwellir API key (expands across supported EVM chains and Solana). */
+  /** Dwellir API key (expands across supported EVM chains, Solana, Tron, and Bitcoin). */
   readonly dwellir?: ProviderKeyInput | undefined;
   /** thirdweb client ID (domain-restricted public key; expands to any `eip155:<chainId>`). */
   readonly thirdweb?: ProviderKeyInput | undefined;
@@ -164,7 +164,7 @@ export interface ProvidersOptions {
   readonly scope?: RequestScope | undefined;
 }
 
-/** Multi-chain keyed provider resolver passed to any EVM or Solana transport. */
+/** Multi-chain keyed provider resolver passed to any supported chain transport. */
 export interface RpcProviders {
   readonly includePublicDefaults: boolean;
   /** Active configured provider names (never contains raw keys). */
