@@ -15,7 +15,7 @@ vi.mock("viem", async () => {
 import { AllEndpointsFailedError, type RpcPool, type RpcRequest } from "@smart-rpc/core";
 
 import { supportsEvmRequest } from "../src/capabilities.js";
-import { attachRetryAfter, redactError } from "../src/http-client.js";
+import { attachRetryAfter } from "../src/http-client.js";
 import { requestLogs } from "../src/logs.js";
 import { connectViem, type ViemConnection } from "../src/viem.js";
 import { createWebSocketPool } from "../src/ws-pool.js";
@@ -164,7 +164,7 @@ describe("native HTTP client edge cases", () => {
     expect(fetchNone).not.toHaveBeenCalled();
   });
 
-  test("supports Basic auth URLs, preserves explicit authorization header, and handles attachRetryAfter/redactError helpers", async () => {
+  test("supports Basic auth URLs, preserves explicit authorization header, and handles attachRetryAfter helper", async () => {
     const seen: { url: string; auth: string | null }[] = [];
     const fetchFn = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
       const body = JSON.parse(String(init?.body)) as { id: number };
@@ -192,14 +192,6 @@ describe("native HTTP client edge cases", () => {
     const bare = new Error("bare");
     attachRetryAfter(bare, 5_000);
     expect((bare as Error & { headers?: Headers }).headers?.get("retry-after")).toBe("5");
-
-    const viemLike = Object.assign(new Error("failed https://secret.example/k"), {
-      url: "https://secret.example/k",
-      metaMessages: ["URL: https://secret.example/k"],
-    });
-    redactError(viemLike, "https://secret.example/k", "https://secret.example/[redacted]");
-    expect(viemLike.url).toBe("https://secret.example/[redacted]");
-    expect(viemLike.metaMessages).toEqual(["URL: https://secret.example/[redacted]"]);
   });
 });
 

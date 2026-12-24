@@ -20,7 +20,9 @@ function reading(id: string, head: number, ageMs = 0, trusted = true): HeadReadi
 
 function source(readings: readonly HeadReading[], maxLag = 2, unservable: readonly string[] = []): PinSource {
   return {
-    heads: () => readings,
+    forEachHead: (_maxAgeMs, visit) => {
+      for (const r of readings) visit(r.id, r.head, r.ageMs, r.trusted);
+    },
     maxLag,
     servable: (id, method) => !unservable.includes(`${id}:${method}`) && !unservable.includes(id),
   };
@@ -246,9 +248,8 @@ describe("LatestPin", () => {
     test("the heads are read without an age limit", () => {
       const asked: number[] = [];
       const pin = new LatestPin(config, {
-        heads: (maxAgeMs) => {
+        forEachHead: (maxAgeMs) => {
           asked.push(maxAgeMs);
-          return [];
         },
         maxLag: 0,
         servable: () => true,

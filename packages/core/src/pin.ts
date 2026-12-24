@@ -58,13 +58,11 @@ export interface PinTarget {
 
 /** What the pin reads from the pool. */
 export interface PinSource {
-  /** Heads seen in the last `maxAgeMs`, capped at the pool's `staleMs`. */
-  heads: (maxAgeMs: number) => readonly HeadReading[];
-  /** Optional zero-allocation head visitor. */
-  forEachHead?: ((
+  /** Visit every head seen in the last `maxAgeMs`, capped at the pool's `staleMs`. */
+  forEachHead: (
     maxAgeMs: number,
     visit: (id: string, head: number, ageMs: number, trusted: boolean) => void,
-  ) => void) | undefined;
+  ) => void;
   /** Blocks behind the highest servable head that still pin. */
   maxLag: number;
   /** True when `id` may serve `method` now. */
@@ -275,13 +273,7 @@ export class LatestPin {
       if (ageMs <= this.#config.freshMs) fresh = true;
       if (head > top) top = head;
     };
-    if (this.#source.forEachHead) {
-      this.#source.forEachHead(Number.POSITIVE_INFINITY, accept);
-    } else {
-      for (const reading of this.#source.heads(Number.POSITIVE_INFINITY)) {
-        accept(reading.id, reading.head, reading.ageMs, reading.trusted);
-      }
-    }
+    this.#source.forEachHead(Number.POSITIVE_INFINITY, accept);
     if (!fresh || top < 0) return null;
     const cutoff = top - this.#source.maxLag;
     let floor = top;

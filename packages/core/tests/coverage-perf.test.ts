@@ -130,7 +130,6 @@ describe("scoreboard head helpers and lag detection", () => {
 describe("LatestPin fast-path guards", () => {
   test("skips target lookup for non-latest object tags, covers both eth_getLogs bounds, and leaves precompiles unpinned", () => {
     const source = {
-      heads: () => [{ id: "a", head: 100, ageMs: 0, trusted: true }, { id: "b", head: 100, ageMs: 0, trusted: true }],
       forEachHead: (_maxAgeMs: number, visit: (id: string, head: number, ageMs: number, trusted: boolean) => void) => {
         visit("a", 100, 0, true);
         visit("b", 100, 0, true);

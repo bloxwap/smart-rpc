@@ -454,7 +454,3 @@ export function attachRetryAfter(error: unknown, ms: number): void {
     value: existing,
   });
 }
-
-export function redactError(error: unknown, secretUrl: string, publicUrl: string): unknown {
-  return coreRedactError(error, urlRedactionPairs(secretUrl, publicUrl));
-}

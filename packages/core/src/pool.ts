@@ -549,8 +549,6 @@ function buildPool(
     ? pinSupport.createPin(
         policy.pin ?? false,
         {
-          /* v8 ignore next -- @preserve pool always supplies forEachHead; heads remains on PinSource for external callers */
-          heads: (maxAgeMs: number) => board.heads(maxAgeMs),
           forEachHead: (maxAgeMs, visit) => board.forEachHead(maxAgeMs, visit),
           maxLag: headLag.pinMaxLag,
           servable: (id: string, method: string): boolean => {
