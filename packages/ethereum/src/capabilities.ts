@@ -22,29 +22,29 @@ export interface EthereumEndpointCapabilities {
   maxLogTopics?: number | undefined;
 }
 
-const STATE_SLOTS: Readonly<Record<string, number>> = {
-  eth_call: 1,
-  eth_estimateGas: 1,
-  eth_getBalance: 1,
-  eth_getCode: 1,
-  eth_getTransactionCount: 1,
-  eth_getStorageAt: 2,
-  eth_getProof: 2,
-  debug_traceCall: 1,
-  trace_call: 2,
-};
+const STATE_SLOTS: ReadonlyMap<string, number> = /* @__PURE__ */ new Map([
+  ["eth_call", 1],
+  ["eth_estimateGas", 1],
+  ["eth_getBalance", 1],
+  ["eth_getCode", 1],
+  ["eth_getTransactionCount", 1],
+  ["eth_getStorageAt", 2],
+  ["eth_getProof", 2],
+  ["debug_traceCall", 1],
+  ["trace_call", 2],
+]);
 
-const BLOCK_SLOTS: Readonly<Record<string, number>> = {
-  eth_getBlockByNumber: 0,
-  eth_getSystemTxsByBlockNumber: 0,
-  eth_getBlockTransactionCountByNumber: 0,
-  eth_getUncleCountByBlockNumber: 0,
-  eth_getTransactionByBlockNumberAndIndex: 0,
-  eth_getUncleByBlockNumberAndIndex: 0,
-  eth_feeHistory: 1,
-  debug_traceBlockByNumber: 0,
-  trace_block: 0,
-};
+const BLOCK_SLOTS: ReadonlyMap<string, number> = /* @__PURE__ */ new Map([
+  ["eth_getBlockByNumber", 0],
+  ["eth_getSystemTxsByBlockNumber", 0],
+  ["eth_getBlockTransactionCountByNumber", 0],
+  ["eth_getUncleCountByBlockNumber", 0],
+  ["eth_getTransactionByBlockNumberAndIndex", 0],
+  ["eth_getUncleByBlockNumberAndIndex", 0],
+  ["eth_feeHistory", 1],
+  ["debug_traceBlockByNumber", 0],
+  ["trace_block", 0],
+]);
 
 const TAGS: ReadonlySet<string> = new Set(["latest", "pending", "safe", "finalized", "earliest"]);
 
@@ -68,8 +68,8 @@ export function supportsEvmRequest(
   if (capabilities.subscriptions === false && (method === "eth_subscribe" || method === "eth_unsubscribe")) return false;
   const params = Array.isArray(request.params) ? request.params : [];
   if (capabilities.precompiles === false && PRECOMPILE_CALL_METHODS.has(method) && isPrecompileCall(params[0])) return false;
-  const stateSlot = STATE_SLOTS[method];
-  const blockSlot = stateSlot ?? BLOCK_SLOTS[method];
+  const stateSlot = STATE_SLOTS.get(method);
+  const blockSlot = stateSlot ?? BLOCK_SLOTS.get(method);
   if (blockSlot !== undefined) {
     const selector: unknown = params[blockSlot] ?? (stateSlot !== undefined ? "latest" : undefined);
     if (!supportsSelector(capabilities, selector, stateSlot !== undefined)) return false;
@@ -94,8 +94,12 @@ export function supportsEvmRequest(
 function supportsSelector(capabilities: EthereumEndpointCapabilities, selector: unknown, state: boolean): boolean {
   if (isRecord(selector)) {
     if (selector.blockHash !== undefined && state && capabilities.archive === false) return false;
-    return selector.blockNumber === undefined || supportsSelector(capabilities, selector.blockNumber, state);
+    return selector.blockNumber === undefined || supportsScalarSelector(capabilities, selector.blockNumber, state);
   }
+  return supportsScalarSelector(capabilities, selector, state);
+}
+
+function supportsScalarSelector(capabilities: EthereumEndpointCapabilities, selector: unknown, state: boolean): boolean {
   if (typeof selector === "string" && TAGS.has(selector)) {
     if (state && selector === "earliest" && capabilities.archive === false) return false;
     return capabilities.blockTags === undefined || capabilities.blockTags.includes(selector as EvmBlockTag);

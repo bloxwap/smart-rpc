@@ -520,4 +520,41 @@ describe("Tron and Bitcoin scope path canonicalization & traversal rejection", (
     expect(categorizeRpcMethod("/tx/abc123/outspend/0", "bitcoin")).toBe("transactions");
     expect(categorizeRpcMethod("/scripthash/abc123/txs/chain/def456", "bitcoin")).toBe("state");
   });
+
+  test("preserves trailing slash in query strings, validates readResponseText maxBytes, and survives throwing getters in redactError", async () => {
+    expect(joinSafeSubpath("https://esplora.example/api?token=abc/", "/blocks/tip/height")).toBe(
+      "https://esplora.example/api/blocks/tip/height?token=abc/",
+    );
+    await expect(readResponseText(new Response("hello world"), Number.NaN)).rejects.toThrow(/positive safe integer/);
+
+    const secret = "https://u:p@rpc.example/SECRET";
+    const pub = "https://rpc.example";
+    const pairs = urlRedactionPairs(secret, pub);
+
+    const errUndefinedData = Object.assign(new Error("plain"), { data: undefined });
+    expect(redactError(errUndefinedData, pairs)).toBe(errUndefinedData);
+
+    const errThrowingData = new Error(`outer ${secret}`);
+    Object.defineProperty(errThrowingData, "data", { get() { throw new Error("data boom"); }, enumerable: true });
+    const redactedData = redactError(errThrowingData, pairs) as Error;
+    expect(redactedData).toBeInstanceOf(Error);
+    expect(redactedData.message).toBe(`outer ${pub}`);
+
+    const errThrowingNestedData = Object.assign(new Error("outer"), {
+      data: Object.defineProperty({ ok: `x ${secret}` }, "bad", {
+        get() { throw new Error("nested boom"); },
+        enumerable: true,
+      }),
+    });
+    const redactedNested = redactError(errThrowingNestedData, pairs) as Error & { data?: Record<string, unknown> };
+    expect(redactedNested.data?.ok).toBe(`x ${pub}`);
+
+    const errThrowingFields: Record<string, unknown> = {};
+    Object.defineProperty(errThrowingFields, "message", { get() { throw new Error("msg boom"); }, enumerable: true });
+    Object.defineProperty(errThrowingFields, "metaMessages", { get() { throw new Error("meta boom"); }, enumerable: true });
+    Object.defineProperty(errThrowingFields, "cause", { get() { throw new Error("cause boom"); }, enumerable: true });
+    const redactedFields = redactError(errThrowingFields, pairs) as Error;
+    expect(redactedFields).toBeInstanceOf(Error);
+    expect(redactedFields.message).toBe("RPC request failed.");
+  });
 });

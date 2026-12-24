@@ -316,4 +316,76 @@ describe("rolling log index", () => {
     expect(filtered.fetch.fill([log(1, 0, { topics: [topic] })], 0)).toBe(true);
     expect(index.stats().logs).toBe(1);
   });
+
+  test("rejects deeply nested logs, conflicting unkeyable duplicate logs, and preserves __proto__ safely", () => {
+    const deepArr = JSON.parse("[".repeat(5_000) + "1" + "]".repeat(5_000)) as unknown;
+    const nestedObj = (leaf: string, depth: number): unknown => {
+      let value: unknown = leaf;
+      for (let i = 0; i < depth; i += 1) value = { n: value };
+      return value;
+    };
+
+    for (const copyResults of [true, false]) {
+      const index = new LogIndex({ copyResults });
+      const pending = miss(index, { fromBlock: "0x1", toBlock: "0x1" }, 1);
+      expect(pending.fetch.fill([{ blockNumber: "0x1", logIndex: "0x0", extra: deepArr }])).toBe(false);
+      expect(pending.fetch.fill([{ blockNumber: "0x1", logIndex: "0x0", extra: nestedObj("a", 70) }])).toBe(false);
+      expect(pending.fetch.fill([{ blockNumber: "0x1", logIndex: "0x0", topics: [deepArr] }])).toBe(false);
+      expect(pending.fetch.fill([{ blockNumber: "0x1", logIndex: "0x0", extra: [deepArr, "tail"] }])).toBe(false);
+      expect(pending.fetch.fill([{ blockNumber: "0x1", logIndex: "0x0", extra: { a: nestedObj("x", 70), b: "tail" } }])).toBe(false);
+      expect(pending.fetch.fill([{ blockNumber: "0x1", logIndex: "0x0", data: nestedObj("A", 70) }, { blockNumber: "0x1", logIndex: "0x0", data: nestedObj("B", 70) }])).toBe(false);
+      expect(index.stats().logs).toBe(0);
+    }
+
+    // Duplicate log whose toJSON makes coalesceKey return undefined is rejected instead of matching undefined === undefined.
+    const unkeyable = (): Record<string, unknown> => {
+      const obj: Record<string, unknown> = { toJSON() { return obj; } };
+      return obj;
+    };
+    const dupIndex = new LogIndex();
+    const dupPending = miss(dupIndex, { fromBlock: "0x1", toBlock: "0x1" }, 1);
+    expect(dupPending.fetch.fill([
+      { blockNumber: "0x1", logIndex: "0x0", meta: unkeyable() },
+      { blockNumber: "0x1", logIndex: "0x0", meta: unkeyable() },
+    ])).toBe(false);
+
+    // __proto__ stays an own property in copyWithSize, copyLogValue (flatTopics true/false), and copy.
+    const protoIndex = new LogIndex();
+    const protoPending = miss(protoIndex, { fromBlock: "0x1", toBlock: "0x1" }, 1);
+    const protoLog = JSON.parse('{"blockNumber":"0x1","logIndex":"0x0","__proto__":{"polluted":true},"nested":{"__proto__":{"inner":true}}}') as LogValue;
+    expect(protoPending.fetch.fill([protoLog])).toBe(true);
+    const hit = protoIndex.lookup(rolling({ fromBlock: "0x1", toBlock: "0x1" }), { head: 1, now: 0 });
+    expect(hit?.hit).toBe(true);
+    if (hit?.hit) {
+      const out = hit.result[0]!;
+      expect((out as { polluted?: unknown }).polluted).toBeUndefined();
+      expect(Object.hasOwn(out, "__proto__")).toBe(true);
+      const inner = out.nested as Record<string, unknown>;
+      expect(inner.inner).toBeUndefined();
+      expect(Object.hasOwn(inner, "__proto__")).toBe(true);
+    }
+  });
+
+  test("handles toJSON+cycle, stateful deep toJSON, and __proto__ in planLogQuery filters", () => {
+    const tricky: Record<string, unknown> = { toJSON() { return "0xAB"; } };
+    tricky.self = tricky;
+    const plan = planLogQuery([{ fromBlock: "0x1", toBlock: "0x2", extra: tricky }]);
+    expect(plan?.kind).toBe("rolling");
+    expect(plan?.filter).toEqual({ extra: "0xab" });
+
+    let count = 0;
+    const stateful: Record<string, unknown> = {
+      toJSON() {
+        count += 1;
+        return count === 1 ? "0x1" : stateful;
+      },
+    };
+    const statefulPlan = planLogQuery([{ fromBlock: "0x1", toBlock: "0x2", extra: stateful }]);
+    expect(statefulPlan?.filter).toEqual({ extra: undefined });
+
+    const protoFilter = JSON.parse('{"fromBlock":"0x1","toBlock":"0x2","__proto__":{"a":"0xAB"}}') as LogFilter;
+    const protoPlan = planLogQuery([protoFilter]);
+    expect(Object.hasOwn(protoPlan!.filter, "__proto__")).toBe(true);
+    expect((protoPlan!.filter as { a?: unknown }).a).toBeUndefined();
+  });
 });

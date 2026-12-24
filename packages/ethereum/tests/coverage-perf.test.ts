@@ -15,7 +15,8 @@ vi.mock("viem", async () => {
 import { AllEndpointsFailedError, type RpcPool, type RpcRequest } from "@smart-rpc/core";
 
 import { supportsEvmRequest } from "../src/capabilities.js";
-import { attachRetryAfter } from "../src/http-client.js";
+import { attachRetryAfter, createHttpConnection } from "../src/http-client.js";
+import { isStrictHex, keccak256Hex } from "../src/keccak.js";
 import { requestLogs } from "../src/logs.js";
 import { connectViem, type ViemConnection } from "../src/viem.js";
 import { createWebSocketPool } from "../src/ws-pool.js";
@@ -368,5 +369,136 @@ describe("capabilities undefined and BigInt fallback", () => {
       params: [{ fromBlock: "0x10000000000000020", toBlock: "0x10000000000000000" }],
     })).toBe(true);
     expect(supportsEvmRequest(caps, { method: "eth_getBalance", params: ["0x1", "0xzz"] })).toBe(true);
+
+    // Cyclic EIP-1898 selector and Object.prototype method names do not hang or misclassify.
+    const cyc: Record<string, unknown> = {};
+    cyc.blockNumber = cyc;
+    expect(supportsEvmRequest({ archive: false }, { method: "eth_call", params: [{}, cyc] })).toBe(true);
+    for (const protoMethod of ["toString", "constructor", "__proto__", "valueOf"]) {
+      expect(supportsEvmRequest({ blockTags: ["finalized"] }, { method: protoMethod })).toBe(true);
+    }
+  });
+});
+
+describe("fuzz regression: HTTP client, batch isolation, UTF-8 Basic auth, and keccak validation", () => {
+  test("attachRetryAfter clones frozen/non-extensible errors and dispatchBatch never hangs on frozen stream errors", async () => {
+    expect(attachRetryAfter(new Error("x"), 0)).toBeInstanceOf(Error);
+    expect(attachRetryAfter(new Error("x"), Number.NaN)).toBeInstanceOf(Error);
+
+    const frozenErr = Object.assign(new Error("upstream"), { name: "CustomErr", status: 503, code: -32000 });
+    Object.freeze(frozenErr);
+    const cloned = attachRetryAfter(frozenErr, 5_000) as Error & { status?: number; code?: number; headers?: Headers; cause?: unknown };
+    expect(cloned).toBeInstanceOf(Error);
+    expect(cloned).not.toBe(frozenErr);
+    expect(cloned.name).toBe("CustomErr");
+    expect(cloned.status).toBe(503);
+    expect(cloned.code).toBe(-32000);
+    expect(cloned.headers?.get("retry-after")).toBe("5");
+    expect(cloned.cause).toBe(frozenErr);
+
+    const frozenBare = Object.freeze({});
+    const clonedBare = attachRetryAfter(frozenBare, 2_000) as Error & { headers?: Headers };
+    expect(clonedBare.message).toBe("RPC request failed.");
+    expect(clonedBare.headers?.get("retry-after")).toBe("2");
+
+    const conn = createHttpConnection("https://rpc.example.com", new URL("https://rpc.example.com"), {
+      timeout: 1_000,
+      batch: { batchSize: 1, wait: 0 },
+      fetchFn: async () => {
+        const resp = new Response("rate limited", { status: 429, headers: { "x-ratelimit-reset": "5" } });
+        Object.defineProperty(resp, "body", {
+          get() { throw Object.freeze(new Error("frozen stream error")); },
+        });
+        return resp;
+      },
+    });
+    try {
+      await expect(conn.call({ method: "eth_blockNumber", params: [] })).rejects.toMatchObject({
+        message: "frozen stream error",
+      });
+    } finally {
+      conn.close();
+    }
+
+    // Non-finite Date.now() does not produce NaN in rateLimitResetMs.
+    vi.spyOn(Date, "now").mockReturnValue(Number.NaN);
+    const nanNowConn = createHttpConnection("https://rpc.example.com", new URL("https://rpc.example.com"), {
+      timeout: 1_000,
+      fetchFn: async () => new Response("rate limited", { status: 429, headers: { "x-ratelimit-reset": "1900000000" } }),
+    });
+    try {
+      await expect(nanNowConn.call({ method: "eth_blockNumber", params: [] })).rejects.toThrow(/429/);
+      expect(nanNowConn.retryAfter()).toBe(0);
+    } finally {
+      nanNowConn.close();
+    }
+  });
+
+  test("handles UTF-8 passwords and malformed percent userinfo in Basic auth, batch.wait cap, and null batch config", async () => {
+    const auths: string[] = [];
+    const fetchFn = async (_input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+      auths.push(new Headers(init?.headers).get("authorization") ?? "");
+      const body = JSON.parse(String(init?.body)) as { id: number };
+      return Response.json({ jsonrpc: "2.0", id: body.id, result: "0x1" });
+    };
+    for (const [url, expectedCreds] of [
+      ["https://user:🔑@rpc.example.com/", "user:🔑"],
+      ["https://user:päss€@rpc.example.com/", "user:päss€"],
+      ["https://user:%ZZ@rpc.example.com/", "user:%ZZ"],
+    ] as const) {
+      const conn = createHttpConnection(url, new URL(url), { timeout: 1_000, fetchFn });
+      try {
+        await expect(conn.call({ method: "eth_blockNumber", params: [] })).resolves.toBe("0x1");
+        expect(auths.at(-1)).toBe(`Basic ${Buffer.from(expectedCreds, "utf8").toString("base64")}`);
+      } finally {
+        conn.close();
+      }
+    }
+
+    expect(() =>
+      createHttpConnection("https://rpc.example.com", new URL("https://rpc.example.com"), {
+        timeout: 1_000,
+        batch: { batchSize: 10, wait: 3_000_000_000 },
+      }),
+    ).toThrow(/batch\.wait must not exceed/);
+
+    const nullBatch = createHttpConnection("https://rpc.example.com", new URL("https://rpc.example.com"), {
+      timeout: 1_000,
+      batch: null as unknown as boolean,
+      fetchFn,
+    });
+    try {
+      await expect(nullBatch.call({ method: "eth_blockNumber", params: [] })).resolves.toBe("0x1");
+    } finally {
+      nullBatch.close();
+    }
+  });
+
+  test("isolates unserializable batch params so sibling callers in the same wire batch still succeed", async () => {
+    const conn = createHttpConnection("https://rpc.example.com", new URL("https://rpc.example.com"), {
+      timeout: 1_000,
+      batch: { batchSize: 2, wait: 5 },
+      fetchFn: async (_url, init) => {
+        const items = JSON.parse(String(init?.body)) as { id: number }[];
+        return Response.json(items.map((x) => ({ jsonrpc: "2.0", id: x.id, result: "0x1" })));
+      },
+    });
+    try {
+      const innocent = conn.call({ method: "eth_blockNumber", params: [] });
+      const poisoned = conn.call({ method: "eth_call", params: [{ value: 1n }] });
+      const [r1, r2] = await Promise.allSettled([innocent, poisoned]);
+      expect(r1).toEqual({ status: "fulfilled", value: "0x1" });
+      expect(r2.status).toBe("rejected");
+    } finally {
+      conn.close();
+    }
+  });
+
+  test("keccak256Hex rejects empty, non-hex, and non-string inputs without integer underflow", () => {
+    expect(isStrictHex(null as unknown as string)).toBe(false);
+    for (const bad of ["", "0", "0xzz", "not-hex", null as unknown as string]) {
+      expect(() => keccak256Hex(bad)).toThrow(/strict 0x-prefixed hex string/);
+    }
+    expect(keccak256Hex("0x")).toBe("0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470");
   });
 });

@@ -72,7 +72,7 @@ function hexNibble(code: number): number {
 
 /** Matches viem `isHex(value, { strict: true })`: `0x` followed by zero or more ASCII hex digits. */
 export function isStrictHex(value: string): boolean {
-  if (value.length < 2 || value.charCodeAt(0) !== 48 || value.charCodeAt(1) !== 120) return false;
+  if (typeof value !== "string" || value.length < 2 || value.charCodeAt(0) !== 48 || value.charCodeAt(1) !== 120) return false;
   for (let i = 2; i < value.length; i += 1) {
     if (hexNibble(value.charCodeAt(i)) < 0) return false;
   }
@@ -81,6 +81,9 @@ export function isStrictHex(value: string): boolean {
 
 /** Compute the `0x`-prefixed Ethereum Keccak-256 digest of a strict hex string (matching viem `keccak256`). */
 export function keccak256Hex(hex: string): `0x${string}` {
+  if (!isStrictHex(hex)) {
+    throw new Error("keccak256Hex() requires a strict 0x-prefixed hex string.");
+  }
   const digits = hex.length - 2;
   const byteLen = (digits + 1) >>> 1;
   const bytes = new Uint8Array(byteLen);

@@ -95,13 +95,23 @@ export function endpointKey(url: string): string {
   }
 }
 
+function maxOf(values: readonly number[]): number | null {
+  if (values.length === 0) return null;
+  let best = values[0]!;
+  for (let i = 1; i < values.length; i += 1) {
+    const value = values[i]!;
+    if (value > best) best = value;
+  }
+  return best;
+}
+
 function methodMedians(observations: readonly ProbeObservation[]): { typical: number | null; tail: number | null } {
   const byMethod = new Map<string, number[]>();
   const samples: number[] = [];
   for (const observation of observations) {
     if (!observation.ok || !observation.chainIdOk) continue;
     for (const [method, sample] of Object.entries(observation.methods)) {
-      if (!sample.ok || LATENCY_EXCLUDED_METHODS.has(method)) continue;
+      if (!sample.ok || LATENCY_EXCLUDED_METHODS.has(method) || !Number.isFinite(sample.ms) || sample.ms < 0) continue;
       const list = byMethod.get(method) ?? [];
       list.push(sample.ms);
       byMethod.set(method, list);
@@ -115,8 +125,8 @@ function methodMedians(observations: readonly ProbeObservation[]): { typical: nu
     if (value !== null) medians.push(value);
   }
   return {
-    typical: medians.length === 0 ? null : Math.max(...medians),
-    tail: samples.length === 0 ? null : Math.max(...samples),
+    typical: maxOf(medians),
+    tail: maxOf(samples),
   };
 }
 
@@ -190,7 +200,11 @@ export function rankRegistry<T extends { readonly url: string }>(
     const last = times[times.length - 1];
     const span = first !== undefined && last !== undefined ? last - first : 0;
     const { typical, tail } = methodMedians(mine);
-    const lag = median(mine.map((observation) => observation.lag).filter((value): value is number => value !== null));
+    const lag = median(
+      mine
+        .map((observation) => observation.lag)
+        .filter((value): value is number => typeof value === "number" && Number.isFinite(value)),
+    );
     const established = successes.length >= policy.minObservations && span >= policy.minSpanMs && uptime >= policy.minUptime;
     const precompileOk = latestPrecompile(mine);
     const eligible =

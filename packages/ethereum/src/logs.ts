@@ -95,8 +95,10 @@ export async function requestLogs(
 
     for (let i = 0; i < pending.length; i += 1) {
       const chunk = pending[i]!;
-      const result = results[i]!;
-      if (result.status === "rejected") {
+      const result = results[i];
+      if (!result) {
+        failures.push({ chunk, reason: new Error("Pool omitted a log batch result."), bisectable: false, hint: undefined });
+      } else if (result.status === "rejected") {
         const error = toError(result.reason);
         const bisectable = autoBisect && chunk.end - chunk.start + 1n > minWidth && isRangeLimitError(error);
         const advertised = bisectable ? advertisedBlockLimit(error) : undefined;

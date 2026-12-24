@@ -219,4 +219,24 @@ describe("tronCaller", () => {
     });
     await expect(rootCall({ method: "eth_blockNumber" })).rejects.toEqual({ code: 500 });
   });
+
+  test("handles URL fragments, query trailing slashes, and non-URL publicUrl display labels cleanly", async () => {
+    expect(resolveJsonRpcUrl("https://api.trongrid.io#frag")).toBe("https://api.trongrid.io/jsonrpc");
+    expect(resolveHttpApiUrl("https://api.trongrid.io/api?token=abc/", "wallet/getnowblock")).toBe(
+      "https://api.trongrid.io/api/wallet/getnowblock?token=abc/",
+    );
+    expect(resolveHttpApiUrl("https://api.trongrid.io/v1/jsonrpc", "wallet/getnowblock")).toBe(
+      "https://api.trongrid.io/v1/wallet/getnowblock",
+    );
+
+    const secret = "https://api.trongrid.io/SECRET";
+    const call = tronCaller({
+      url: secret,
+      publicUrl: "trongrid-pro",
+      fetchFn: async () => {
+        throw new Error(`failed ${secret}/jsonrpc`);
+      },
+    });
+    await expect(call({ method: "eth_blockNumber" })).rejects.toThrow("failed trongrid-pro");
+  });
 });

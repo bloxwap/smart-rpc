@@ -661,3 +661,106 @@ describe("local eth_blockNumber", () => {
     client.close();
   });
 });
+
+describe("fuzz regression: cache safety, depth bounds, and cyclic plans", () => {
+  test("skips caching deeply nested and cyclic responses without overflowing stack (copyResults true and false)", async () => {
+    const deepJson = "[".repeat(5_000) + "1" + "]".repeat(5_000);
+    const parsedDeep = JSON.parse(deepJson) as unknown;
+    const client = opened([
+      { id: "deep", url: "https://deep.example", call: async ({ method }) => method === "eth_chainId" ? "0x1" : parsedDeep },
+    ], { headLag: false });
+    try {
+      await expect(client.request({ method: "eth_call", params: [{ to: "0x01" }, "latest"] })).resolves.toBe(parsedDeep);
+      expect(client.cacheStats().entries).toBe(0);
+    } finally {
+      client.close();
+    }
+
+    const cyclic: Record<string, unknown> = { a: [1] };
+    cyclic.self = cyclic;
+    const cyclicArr: unknown[] = [];
+    cyclicArr.push(cyclicArr);
+
+    for (const copyResults of [true, false]) {
+      const cache = new ReadCache(resolveCache({ refreshInterval: false, copyResults }), evmCachePolicy());
+      const ctx = { now: 0, head: { block: 1, ageMs: 0 } };
+      for (const bad of [parsedDeep, cyclic, cyclicArr, { nested: parsedDeep }]) {
+        const miss = cache.lookup("eth_call", [{ to: "0x01" }, "latest"], true, ctx);
+        expect(miss?.hit).toBe(false);
+        if (miss && !miss.hit) miss.fill(bad, 1);
+        expect(cache.stats().entries).toBe(0);
+      }
+      // Valid string & structured results still cache with copyResults: false and true.
+      const strMiss = cache.lookup("eth_call", [{ to: "0x02" }, "latest"], true, ctx);
+      if (strMiss && !strMiss.hit) strMiss.fill("0xdead", 1);
+      expect(cache.lookup("eth_call", [{ to: "0x02" }, "latest"], true, ctx)).toMatchObject({ hit: true, result: "0xdead" });
+
+      const objMiss = cache.lookup("eth_call", [{ to: "0x03" }, "latest"], true, ctx);
+      if (objMiss && !objMiss.hit) objMiss.fill({ arr: ["0x1", 2], flag: true }, 1);
+      expect(cache.lookup("eth_call", [{ to: "0x03" }, "latest"], true, ctx)).toMatchObject({
+        hit: true,
+        result: { arr: ["0x1", 2], flag: true },
+      });
+    }
+
+    // Generic classify policy rejects params whose copy fails (toJSON + cycle) without throwing.
+    const tricky: Record<string, unknown> = { toJSON() { return "0x1"; } };
+    tricky.self = tricky;
+    const genericPolicy: CachePolicy = { classify: () => "fresh" };
+    const genericCache = new ReadCache(resolveCache({ refreshInterval: false }), genericPolicy);
+    expect(genericCache.lookup("custom_read", [tricky], true, { now: 0, head: undefined })).toBeUndefined();
+  });
+
+  test("preserves __proto__ as an own property without mutating returned object prototypes", () => {
+    const cache = new ReadCache(resolveCache({ refreshInterval: false }), evmCachePolicy());
+    const ctx = { now: 0, head: { block: 1, ageMs: 0 } };
+    const miss = cache.lookup("eth_call", [{ to: "0x02" }, "latest"], true, ctx);
+    expect(miss?.hit).toBe(false);
+    if (miss && !miss.hit) {
+      miss.fill(JSON.parse('{"__proto__":{"isAdmin":true},"value":"0x1"}'), 1);
+    }
+    const hit = cache.lookup("eth_call", [{ to: "0x02" }, "latest"], true, ctx);
+    expect(hit?.hit).toBe(true);
+    if (hit?.hit) {
+      const res = hit.result as Record<string, unknown>;
+      expect(res.isAdmin).toBeUndefined();
+      expect(Object.hasOwn(res, "__proto__")).toBe(true);
+      expect(Object.getPrototypeOf(res)).toBe(Object.prototype);
+      expect(res.value).toBe("0x1");
+    }
+  });
+
+  test("handles cyclic EIP-1898 block tags, toJSON+cycle params, and __proto__ in evmCachePlan", () => {
+    const cycTag: Record<string, unknown> = {};
+    cycTag.blockNumber = cycTag;
+    expect(evmCachePlan("eth_call", [{ to: "0x01" }, cycTag])).toBeUndefined();
+    expect(evmCachePlan("eth_call", [{ to: "0x01" }, { blockNumber: "latest" }])?.kind).toBe("latest");
+
+    const tricky: Record<string, unknown> = { toJSON() { return "0xAb"; } };
+    tricky.self = tricky;
+    const plan = evmCachePlan("eth_call", [tricky, "latest"]);
+    expect(plan?.params).toEqual(["0xab", "latest"]);
+
+    let calls = 0;
+    const stateful: Record<string, unknown> = {
+      toJSON() {
+        calls += 1;
+        return calls === 1 ? "0x1" : stateful;
+      },
+    };
+    const statefulPlan = evmCachePlan("eth_call", [stateful, "latest"]);
+    expect(statefulPlan?.params).toEqual([undefined, "latest"]);
+
+    const protoParam = JSON.parse('{"__proto__":{"x":"0xAB"},"to":"0xCD"}') as Record<string, unknown>;
+    const protoPlan = evmCachePlan("eth_call", [protoParam, "latest"]);
+    const normalized = (protoPlan?.params as [Record<string, unknown>, string])[0];
+    expect(Object.hasOwn(normalized, "__proto__")).toBe(true);
+    expect(normalized.x).toBeUndefined();
+    expect(normalized.to).toBe("0xcd");
+  });
+
+  test("validates refreshInterval against MAX_TIMER_MS and handles null cache options", () => {
+    expect(() => resolveCache({ refreshInterval: 3_000_000_000 })).toThrow("cache.refreshInterval");
+    expect(resolveCache(null as unknown as boolean)).toEqual(resolveCache(undefined));
+  });
+});

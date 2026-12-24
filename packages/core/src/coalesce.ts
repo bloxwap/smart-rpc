@@ -6,6 +6,8 @@
  * @module
  */
 
+import { MAX_TIMER_MS } from "./constants.js";
+
 /**
  * Idempotent methods that still never coalesce. A subscription belongs to one caller, and a filter's
  * id and its polls are state on one node. Transports may pass more.
@@ -337,7 +339,7 @@ export class Coalescer {
       const snapshot = [...waiters];
       waiters.clear();
       for (let i = 0; i < snapshot.length; i += 1) snapshot[i]!();
-    }, Math.max(0, entry.deadline - now));
+    }, Math.min(MAX_TIMER_MS, Math.max(0, entry.deadline - now)));
     unrefTimer(timer);
     entry.timer = timer;
   }

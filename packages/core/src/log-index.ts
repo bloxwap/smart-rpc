@@ -427,21 +427,34 @@ function readBound(bound: unknown): LogBlockBound | undefined {
   return parsed === null ? undefined : parsed;
 }
 
+const MAX_LOG_DEPTH = 64;
+
+function setOwn(target: LogFilter, key: string, value: unknown): void {
+  if (key === "__proto__") {
+    Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
+  } else {
+    target[key] = value;
+  }
+}
+
 function normalizeFilter(filter: LogFilter, omitRange: boolean): LogFilter {
   const out: LogFilter = {};
   for (const key of Object.keys(filter)) {
     if (omitRange && (key === "fromBlock" || key === "toBlock")) continue;
-    out[key] = normalizeValue(filter[key]);
+    setOwn(out, key, normalizeValue(filter[key], 1));
   }
   return out;
 }
 
-function normalizeValue(value: unknown): unknown {
+function normalizeValue(value: unknown, depth = 0): unknown {
   if (typeof value === "string") return /^0x[0-9a-f]*$/i.test(value) ? value.toLowerCase() : value;
   if (typeof value !== "object" || value === null) return value;
-  if (Array.isArray(value)) return value.map(normalizeValue);
+  if (depth >= MAX_LOG_DEPTH) return undefined;
+  const toJson: unknown = (value as { toJSON?: unknown }).toJSON;
+  if (typeof toJson === "function") return normalizeValue(toJson.call(value), depth + 1);
+  if (Array.isArray(value)) return value.map((item) => normalizeValue(item, depth + 1));
   const out: LogFilter = {};
-  for (const key of Object.keys(value)) out[key] = normalizeValue((value as LogFilter)[key]);
+  for (const key of Object.keys(value)) setOwn(out, key, normalizeValue((value as LogFilter)[key], depth + 1));
   return out;
 }
 
@@ -607,7 +620,8 @@ function parseLogs(
     }
     if (previous) {
       previous.fingerprint ??= coalesceKey("log", previous.value);
-      if (previous.fingerprint !== coalesceKey("log", item)) return undefined;
+      const currentFingerprint = coalesceKey("log", item);
+      if (previous.fingerprint === undefined || previous.fingerprint !== currentFingerprint) return undefined;
       continue;
     }
 
@@ -673,10 +687,12 @@ function copyLogValue(value: LogValue, flatTopics: boolean): LogValue {
     return Array.isArray(topics) ? { ...value, topics: topics.slice() } : { ...value };
   }
   const out: LogValue = {};
-  for (const key in value) {
+  const keys = Object.keys(value);
+  for (let k = 0; k < keys.length; k += 1) {
+    const key = keys[k]!;
     const field = value[key];
     if (typeof field !== "object" || field === null) {
-      out[key] = field;
+      setOwn(out, key, field);
     } else if (Array.isArray(field)) {
       const len = field.length;
       const arr = new Array<unknown>(len);
@@ -684,9 +700,9 @@ function copyLogValue(value: LogValue, flatTopics: boolean): LogValue {
         const item: unknown = field[i];
         arr[i] = typeof item === "object" && item !== null ? copy(item) : item;
       }
-      out[key] = arr;
+      setOwn(out, key, arr);
     } else {
-      out[key] = copy(field);
+      setOwn(out, key, copy(field));
     }
   }
   return out;
@@ -696,7 +712,11 @@ function copy(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(copy);
   if (isRecord(value)) {
     const out: LogFilter = {};
-    for (const key in value) out[key] = copy(value[key]);
+    const keys = Object.keys(value);
+    for (let i = 0; i < keys.length; i += 1) {
+      const key = keys[i]!;
+      setOwn(out, key, copy(value[key]));
+    }
     return out;
   }
   return value;
@@ -707,7 +727,7 @@ interface WalkState {
   valid: boolean;
 }
 
-function walkCopyWithSize(item: unknown, path: Set<object>, state: WalkState): unknown {
+function walkCopyWithSize(item: unknown, path: Set<object>, state: WalkState, depth: number): unknown {
   if (typeof item === "string") {
     state.bytes += 16 + item.length * 2;
     return item;
@@ -716,7 +736,7 @@ function walkCopyWithSize(item: unknown, path: Set<object>, state: WalkState): u
     state.bytes += 8;
     return item;
   }
-  if (path.has(item)) {
+  if (depth >= MAX_LOG_DEPTH || path.has(item)) {
     state.valid = false;
     return null;
   }
@@ -725,15 +745,21 @@ function walkCopyWithSize(item: unknown, path: Set<object>, state: WalkState): u
     state.bytes += 16;
     const len = item.length;
     const arr = new Array<unknown>(len);
-    for (let i = 0; i < len; i += 1) arr[i] = walkCopyWithSize(item[i], path, state);
+    for (let i = 0; i < len; i += 1) {
+      arr[i] = walkCopyWithSize(item[i], path, state, depth + 1);
+      if (!state.valid) break;
+    }
     path.delete(item);
     return arr;
   }
   state.bytes += 32;
   const out: LogFilter = {};
-  for (const key in item) {
+  const keys = Object.keys(item);
+  for (let i = 0; i < keys.length; i += 1) {
+    const key = keys[i]!;
     state.bytes += key.length * 2;
-    out[key] = walkCopyWithSize((item as LogFilter)[key], path, state);
+    setOwn(out, key, walkCopyWithSize((item as LogFilter)[key], path, state, depth + 1));
+    if (!state.valid) break;
   }
   path.delete(item);
   return out;
@@ -747,15 +773,17 @@ function copyWithSize(
   let flatTopics = true;
   let enteredPath = false;
   const out: LogFilter = {};
-  for (const key in value) {
+  const keys = Object.keys(value);
+  for (let k = 0; k < keys.length; k += 1) {
+    const key = keys[k]!;
     state.bytes += key.length * 2;
     const field = value[key];
     if (typeof field === "string") {
       state.bytes += 16 + field.length * 2;
-      out[key] = field;
+      setOwn(out, key, field);
     } else if (typeof field !== "object" || field === null) {
       state.bytes += 8;
-      out[key] = field;
+      setOwn(out, key, field);
     } else if (key === "topics" && Array.isArray(field)) {
       const len = field.length;
       const arr = new Array<unknown>(len);
@@ -773,39 +801,51 @@ function copyWithSize(
             path.add(value);
           }
           path.add(field);
-          for (let j = i; j < len; j += 1) arr[j] = walkCopyWithSize(field[j], path, state);
+          for (let j = i; j < len; j += 1) {
+            arr[j] = walkCopyWithSize(field[j], path, state, 2);
+            if (!state.valid) break;
+          }
           path.delete(field);
           break;
         }
       }
       if (!flat) flatTopics = false;
-      out[key] = arr;
+      setOwn(out, key, arr);
     } else {
       flatTopics = false;
       if (!enteredPath) {
         enteredPath = true;
         path.add(value);
       }
-      out[key] = walkCopyWithSize(field, path, state);
+      setOwn(out, key, walkCopyWithSize(field, path, state, 1));
     }
+    if (!state.valid) break;
   }
   if (enteredPath) path.delete(value);
   return state.valid ? { value: out, bytes: state.bytes, flatTopics } : undefined;
 }
 
-function walkSizeOf(item: unknown, path: Set<object>, state: WalkState): number {
+function walkSizeOf(item: unknown, path: Set<object>, state: WalkState, depth: number): number {
   if (typeof item === "string") return 16 + item.length * 2;
   if (typeof item !== "object" || item === null) return 8;
-  if (path.has(item)) {
+  if (depth >= MAX_LOG_DEPTH || path.has(item)) {
     state.valid = false;
     return 0;
   }
   path.add(item);
   let bytes = Array.isArray(item) ? 16 : 32;
   if (Array.isArray(item)) {
-    for (let i = 0; i < item.length; i += 1) bytes += walkSizeOf(item[i], path, state);
+    for (let i = 0; i < item.length; i += 1) {
+      bytes += walkSizeOf(item[i], path, state, depth + 1);
+      if (!state.valid) break;
+    }
   } else {
-    for (const key in item) bytes += key.length * 2 + walkSizeOf((item as LogFilter)[key], path, state);
+    const keys = Object.keys(item);
+    for (let i = 0; i < keys.length; i += 1) {
+      const key = keys[i]!;
+      bytes += key.length * 2 + walkSizeOf((item as LogFilter)[key], path, state, depth + 1);
+      if (!state.valid) break;
+    }
   }
   path.delete(item);
   return bytes;
@@ -818,7 +858,9 @@ function sizeOf(
   const state: WalkState = { bytes: 32, valid: true };
   let flatTopics = true;
   let enteredPath = false;
-  for (const key in value) {
+  const keys = Object.keys(value);
+  for (let k = 0; k < keys.length; k += 1) {
+    const key = keys[k]!;
     state.bytes += key.length * 2;
     const field = value[key];
     if (typeof field === "string") {
@@ -838,7 +880,10 @@ function sizeOf(
             path.add(value);
           }
           path.add(field);
-          for (let j = i; j < field.length; j += 1) state.bytes += walkSizeOf(field[j], path, state);
+          for (let j = i; j < field.length; j += 1) {
+            state.bytes += walkSizeOf(field[j], path, state, 2);
+            if (!state.valid) break;
+          }
           path.delete(field);
           break;
         }
@@ -849,8 +894,9 @@ function sizeOf(
         enteredPath = true;
         path.add(value);
       }
-      state.bytes += walkSizeOf(field, path, state);
+      state.bytes += walkSizeOf(field, path, state, 1);
     }
+    if (!state.valid) break;
   }
   if (enteredPath) path.delete(value);
   return state.valid ? { value, bytes: state.bytes, flatTopics } : undefined;

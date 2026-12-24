@@ -242,4 +242,27 @@ describe("Bitcoin hybrid transport", () => {
     expect(cache.classify("getblockcount", undefined)).toBe("fresh");
     expect(cache.classify("sendrawtransaction", ["hex"])).toBe(false);
   });
+
+  test("rejects empty or non-integer Esplora /blocks/tip/height replies and preserves trailing query slash", async () => {
+    for (const body of ["", "   ", "[]", "null"]) {
+      const caller = bitcoinCaller({
+        url: "https://esplora.example/api",
+        jsonRpcSupported: false,
+        fetchFn: async () => new Response(body, { status: 200 }),
+      });
+      await expect(caller({ method: "getblockcount", params: [] })).rejects.toThrow(/invalid block height/);
+    }
+
+    let seenUrl = "";
+    const queryCaller = bitcoinCaller({
+      url: "https://esplora.example/api?token=abc/",
+      jsonRpcSupported: false,
+      fetchFn: async (input) => {
+        seenUrl = String(input);
+        return new Response("880000", { status: 200 });
+      },
+    });
+    await expect(queryCaller({ method: "getblockcount", params: [] })).resolves.toBe(880000);
+    expect(seenUrl).toBe("https://esplora.example/api/blocks/tip/height?token=abc/");
+  });
 });

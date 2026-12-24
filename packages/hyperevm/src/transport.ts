@@ -152,7 +152,7 @@ function shared(options: HyperEvmOptions): Omit<EthereumOptions, "chainId" | "ch
 
 function hyperEvmCache(cache: EthereumOptions["cache"]): EthereumOptions["cache"] {
   if (cache === false) return false;
-  if (typeof cache !== "object") return { timedMaxAgeMs: HYPEREVM_TIMED_MAX_AGE_MS };
+  if (typeof cache !== "object" || cache === null) return { timedMaxAgeMs: HYPEREVM_TIMED_MAX_AGE_MS };
   // An explicit `timedMaxAgeMs: undefined` must not erase the default, and timed entries never outlive maxAgeMs.
   return {
     ...cache,
@@ -206,7 +206,7 @@ function combine(transports: readonly RpcPool[]): HyperEvmTransport {
       return Promise.all(transports.map((transport) => transport.warmup(options))).then(() => undefined);
     },
     observeHead(head: ObservedHead & { chainId?: string | undefined }): void {
-      const chainId = head.chainId;
+      const chainId = typeof head === "object" && head !== null ? head.chainId : undefined;
       if (!chainId) {
         throw new Error(
           `hyperevm() observeHead() requires chainId (${transports.flatMap((transport) => transport.chainIds).join(" or ")}) on the dual-network transport.`,

@@ -46,7 +46,7 @@ export interface RacePool<T extends { readonly id: string }> {
 /** Racers after the lead, or 0 when `race` is off. Undefined races `DEFAULT_RACE_WIDTH`. */
 export function resolveRace(value: boolean | RaceOptions | undefined): number {
   if (value === false) return 0;
-  const width = typeof value === "object" ? (value.width ?? DEFAULT_RACE_WIDTH) : DEFAULT_RACE_WIDTH;
+  const width = typeof value === "object" && value !== null ? (value.width ?? DEFAULT_RACE_WIDTH) : DEFAULT_RACE_WIDTH;
   if (!Number.isInteger(width) || width < 2) {
     throw new Error(`smart-rpc race.width must be an integer of at least 2, got ${String(width)}.`);
   }
@@ -118,13 +118,29 @@ export function raceCalls(
           pending -= 1;
           if (settled) return;
           const wrapped = toError(error);
-          if (pending > 0 && !decisive(wrapped)) {
+          let isDecisive = pending === 0;
+          if (!isDecisive) {
+            try {
+              isDecisive = decisive(wrapped);
+            } catch (callbackError) {
+              settled = true;
+              for (const other of active) if (other !== call) settle(other);
+              reject(toError(callbackError));
+              return;
+            }
+          }
+          if (!isDecisive) {
             errors.push(wrapped);
             return;
           }
           settled = true;
           for (const other of active) if (other !== call) settle(other);
-          failed(errors);
+          try {
+            failed(errors);
+          } catch (callbackError) {
+            reject(toError(callbackError));
+            return;
+          }
           reject(wrapped);
         },
       );

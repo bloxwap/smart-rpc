@@ -215,17 +215,23 @@ export function evmCachePolicy(options: EvmCachePolicyOptions = {}): CachePolicy
   };
 }
 
+const MAX_NORMALIZE_DEPTH = 64;
+
 /** A finality tag, latest, a block number, EIP-1898 hash, or undefined for a tag that is never cached. */
 function readTag(tag: unknown, implied: boolean): "latest" | "fresh" | "finalized" | "earliest" | "hash" | number | undefined {
   if (tag === undefined) return implied ? "latest" : undefined;
+  if (typeof tag === "string") return readStringTag(tag);
+  if (!isRecord(tag)) return undefined;
+  if (typeof tag.blockHash === "string") return "hash";
+  return typeof tag.blockNumber === "string" ? readStringTag(tag.blockNumber) : undefined;
+}
+
+function readStringTag(tag: string): "latest" | "fresh" | "finalized" | "earliest" | number | undefined {
   if (tag === "latest") return "latest";
   if (tag === "safe") return "fresh";
   if (tag === "finalized") return "finalized";
   if (tag === "earliest") return "earliest";
-  if (typeof tag === "string") return parseQuantity(tag) ?? undefined;
-  if (!isRecord(tag)) return undefined;
-  if (typeof tag.blockHash === "string") return "hash";
-  return readTag(tag.blockNumber, false);
+  return parseQuantity(tag) ?? undefined;
 }
 
 function rollingLogParams(plan: RollingLogQueryPlan): unknown {
@@ -236,16 +242,25 @@ function rollingLogParams(plan: RollingLogQueryPlan): unknown {
   }];
 }
 
-/** A deep copy of JSON params with every hex string lower-cased. */
-function normalize(value: unknown): unknown {
-  if (typeof value === "string") return HEX.test(value) ? value.toLowerCase() : value;
-  if (Array.isArray(value)) return value.map(normalize);
-  if (isRecord(value)) {
-    const out: Record<string, unknown> = {};
-    for (const key of Object.keys(value)) out[key] = normalize(value[key]);
-    return out;
+function setOwn(target: Record<string, unknown>, key: string, value: unknown): void {
+  if (key === "__proto__") {
+    Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
+  } else {
+    target[key] = value;
   }
-  return value;
+}
+
+/** A deep copy of JSON params with every hex string lower-cased. */
+function normalize(value: unknown, depth = 0): unknown {
+  if (typeof value === "string") return HEX.test(value) ? value.toLowerCase() : value;
+  if (typeof value !== "object" || value === null) return value;
+  if (depth >= MAX_NORMALIZE_DEPTH) return undefined;
+  const toJson: unknown = (value as { toJSON?: unknown }).toJSON;
+  if (typeof toJson === "function") return normalize(toJson.call(value), depth + 1);
+  if (Array.isArray(value)) return value.map((item) => normalize(item, depth + 1));
+  const out: Record<string, unknown> = {};
+  for (const key of Object.keys(value)) setOwn(out, key, normalize((value as Record<string, unknown>)[key], depth + 1));
+  return out;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

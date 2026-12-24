@@ -802,8 +802,18 @@ describe("hyperevm audit wins: WebSocket pool export, blockHashProbeTop, timedMa
 
       // Unknown chainId throws UnknownChainError.
       expect(() => client.observeHead({ chainId: "eip155:1", number: 700 })).toThrow(UnknownChainError);
+      // Null head throws descriptive chainId error instead of TypeError.
+      expect(() => client.observeHead(null as unknown as { number: number })).toThrow(/requires chainId/);
     } finally {
       client.close?.();
     }
+
+    // Null cache option defaults cleanly instead of throwing TypeError.
+    const nullCache = hyperevm({
+      cache: null as unknown as boolean,
+      endpoints: ["https://a.example"],
+      headLag: false,
+    });
+    nullCache.close?.();
   });
 });

@@ -130,7 +130,7 @@ export function observe(
   ok: boolean,
   config: ScoreConfig = defaultScoreConfig,
 ): void {
-  const latency = latencyMs < 0 ? 0 : latencyMs;
+  const latency = Number.isFinite(latencyMs) && latencyMs > 0 ? latencyMs : 0;
   if (stat.n === 0) {
     stat.ewma = ok ? latency : 0;
     stat.tail = latency;
@@ -163,7 +163,7 @@ export function observeLiveness(
     stat.error = clamp01(mix(stat.error, 0, config.livenessAlpha));
     return;
   }
-  const penalty = penaltyMs < 0 ? 0 : penaltyMs;
+  const penalty = Number.isFinite(penaltyMs) && penaltyMs > 0 ? penaltyMs : 0;
   if (stat.n === 0) {
     stat.tail = penalty;
     stat.error = 1;
@@ -196,7 +196,7 @@ export function serviceMs(stat: MethodStat, config: ScoreConfig = defaultScoreCo
  * Default `queueWeight` is 0.25, so the penalty is `1 + 0.25 n + 0.25 n^2`.
  */
 export function inflation(inflight: number, queueWeight: number = defaultScoreConfig.queueWeight): number {
-  const queue = inflight < 0 ? 0 : inflight;
+  const queue = Number.isFinite(inflight) && inflight > 0 ? inflight : 0;
   return 1 + 0.25 * queue + queueWeight * queue * queue;
 }
 
@@ -220,7 +220,7 @@ export function computeEndpointScore(
     error = blend * method.error + (1 - blend) * globalError;
   }
   const penalty = 1 + config.errorWeight * error;
-  const lag = lagPenalty < 1 ? 1 : lagPenalty;
-  const effectiveWeight = weight > 0 ? weight : 1;
+  const lag = Number.isFinite(lagPenalty) && lagPenalty > 1 ? lagPenalty : 1;
+  const effectiveWeight = Number.isFinite(weight) && weight > 0 ? weight : 1;
   return (service * inflation(inflight, config.queueWeight) * penalty * lag) / effectiveWeight;
 }

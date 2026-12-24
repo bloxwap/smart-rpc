@@ -493,4 +493,38 @@ describe("createProviders cross-chain budget metadata and CU providerBudget", ()
     expect(customLocal?.crossChainBudget).toBe(false);
     expect(customPlain?.crossChainBudget).toBeUndefined();
   });
+
+  test("rejects extreme/null budgets, preserves __proto__ costs, and ignores non-finite costs/retryAfterMs", () => {
+    expect(() => resolveDefaultBudget(null as unknown as false)).toThrow(/must be a budget object/);
+    expect(() => resolveDefaultBudget({ rps: Number.MAX_VALUE })).toThrow(/burst must be a finite number/);
+    expect(() => resolveDefaultBudget({ rps: Number.MIN_VALUE, burst: 1 })).toThrow(/rps must be a finite number/);
+
+    const protoCfg = resolveDefaultBudget({
+      rps: 10,
+      costByMethod: JSON.parse('{"__proto__": 10, "eth_call": 2}') as Record<string, number>,
+    }) as { costByMethod?: Record<string, number> };
+    expect(Object.hasOwn(protoCfg.costByMethod!, "__proto__")).toBe(true);
+    expect(protoCfg.costByMethod!["__proto__"]).toBe(10);
+
+    // Direct configure with MIN_VALUE never underflows rps to 0 on rateLimited().
+    let now = 0;
+    const tiny = new Budgets(() => now);
+    tiny.configure("tiny", { rps: Number.MIN_VALUE, burst: 1 });
+    expect(tiny.rateLimited("tiny", Number.NaN).cooldownMs).toBeGreaterThan(0);
+
+    // Non-finite cost / reserve never poisons bucket tokens to NaN.
+    const budgets = new Budgets(() => 0);
+    budgets.configure("ep", { rps: 1, burst: 1 });
+    expect(budgets.take("ep", Number.NaN)).toBe(false);
+    expect(budgets.take("ep", Number.POSITIVE_INFINITY)).toBe(false);
+    expect(budgets.has("ep", Number.NaN)).toBe(false);
+    expect(budgets.has("ep", 1, Number.NaN)).toBe(false);
+    expect(budgets.refillMs(["ep"], Number.NaN)).toBe(0);
+    expect(budgets.remaining("ep")).toBe(1);
+    expect(budgets.take("ep", 1)).toBe(true);
+    expect(budgets.remaining("ep")).toBe(0);
+    expect(budgets.take("ep", Number.NaN)).toBe(false);
+    expect(budgets.remaining("ep")).toBe(0);
+    expect(budgets.has("ep", 1_000_000)).toBe(false);
+  });
 });

@@ -7,6 +7,7 @@
  */
 
 import { coalesceKey } from "./coalesce.js";
+import { MAX_TIMER_MS } from "./constants.js";
 import type { RpcEvent } from "./events.js";
 import type {
   LogIndex,
@@ -151,7 +152,7 @@ export interface CachePolicy {
 }
 
 export function resolveCache(value: boolean | CacheOptions | undefined): CacheConfig {
-  const options = typeof value === "object" ? value : {};
+  const options = typeof value === "object" && value !== null ? value : {};
   const maxAgeMs = options.maxAgeMs ?? DEFAULT_CACHE_MAX_AGE_MS;
   const config: CacheConfig = {
     enabled: value !== false,
@@ -180,9 +181,12 @@ export function resolveCache(value: boolean | CacheOptions | undefined): CacheCo
       throw new Error(`smart-rpc cache.${name} must be a positive integer, got ${String(config[name])}.`);
     }
   }
-  if (config.refreshInterval !== false && !(Number.isFinite(config.refreshInterval) && config.refreshInterval > 0)) {
+  if (
+    config.refreshInterval !== false &&
+    !(Number.isFinite(config.refreshInterval) && config.refreshInterval > 0 && config.refreshInterval <= MAX_TIMER_MS)
+  ) {
     throw new Error(
-      `smart-rpc cache.refreshInterval must be a positive number or false, got ${String(config.refreshInterval)}.`,
+      `smart-rpc cache.refreshInterval must be a positive number up to ${MAX_TIMER_MS}ms or false, got ${String(config.refreshInterval)}.`,
     );
   }
   return config;
@@ -493,9 +497,11 @@ export class ReadCache {
     const kind = this.#policy.classify(method, params);
     if (kind === false) return undefined;
     const key = coalesceKey(method, params);
-    return key === undefined
+    if (key === undefined) return undefined;
+    const copied = copyWithSize(params);
+    return copied === undefined
       ? undefined
-      : { kind: kind === "immutable" ? "immutable" : "latest", method, key, params: copy(params) };
+      : { kind: kind === "immutable" ? "immutable" : "latest", method, key, params: copied.result };
   }
 
   #plan(method: string, params: unknown): CachePlan | undefined {
@@ -658,6 +664,7 @@ export class ReadCache {
     if (INCLUSION.has(plan.method) && blockOf(result) === null) return;
     const now = this.#source?.now() ?? context?.now ?? Date.now();
     const stored = this.#store(result);
+    if (!stored) return;
     if (plan.kind === "timed") {
       if (this.#config.timedMaxAgeMs === 0) return;
       this.#set(plan.key, {
@@ -897,11 +904,12 @@ export class ReadCache {
     );
   }
 
-  #store(value: unknown): StoredCopy {
+  #store(value: unknown): StoredCopy | undefined {
     const answer = typeof value === "object" && value !== null && this.#answers.has(value) ? value : undefined;
     const known = answer && this.#answers.get(answer);
     if (known) return known;
-    const stored = this.#config.copyResults ? copyWithSize(value) : { result: value, bytes: sizeOf(value) };
+    const stored = this.#config.copyResults ? copyWithSize(value) : sizeOfStored(value);
+    if (!stored) return undefined;
     if (answer) this.#answers.set(answer, stored);
     return stored;
   }
@@ -925,58 +933,116 @@ function blockOf(result: unknown): number | null {
   return parseQuantity(field);
 }
 
+const MAX_COPY_DEPTH = 64;
+
+function setOwn(target: Record<string, unknown>, key: string, value: unknown): void {
+  if (key === "__proto__") {
+    Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
+  } else {
+    target[key] = value;
+  }
+}
+
 function copy(value: unknown): unknown {
   if (typeof value !== "object" || value === null) return value;
   if (Array.isArray(value)) return value.map(copy);
   const out: Record<string, unknown> = {};
-  for (const key in value) out[key] = copy((value as Record<string, unknown>)[key]);
+  const keys = Object.keys(value);
+  for (let i = 0; i < keys.length; i += 1) {
+    const key = keys[i]!;
+    setOwn(out, key, copy((value as Record<string, unknown>)[key]));
+  }
   return out;
 }
 
-function walkCopyWithSize(item: unknown, state: { bytes: number }): unknown {
+interface CopyState {
+  bytes: number;
+  valid: boolean;
+}
+
+function walkCopyWithSize(item: unknown, depth: number, path: Set<object>, state: CopyState): unknown {
   if (typeof item === "string") {
     state.bytes += 16 + item.length * 2;
     return item;
   }
+  if (typeof item !== "object" || item === null) {
+    state.bytes += 8;
+    return item;
+  }
+  if (depth >= MAX_COPY_DEPTH || path.has(item)) {
+    state.valid = false;
+    return undefined;
+  }
+  path.add(item);
   if (Array.isArray(item)) {
     state.bytes += 16;
     const len = item.length;
     const out = new Array<unknown>(len);
-    for (let i = 0; i < len; i += 1) out[i] = walkCopyWithSize(item[i], state);
-    return out;
-  }
-  if (isRecord(item)) {
-    state.bytes += 32;
-    const out: Record<string, unknown> = {};
-    for (const key in item) {
-      state.bytes += key.length * 2;
-      out[key] = walkCopyWithSize(item[key], state);
+    for (let i = 0; i < len; i += 1) {
+      out[i] = walkCopyWithSize(item[i], depth + 1, path, state);
+      if (!state.valid) break;
     }
+    path.delete(item);
     return out;
   }
-  state.bytes += 8;
-  return item;
+  state.bytes += 32;
+  const out: Record<string, unknown> = {};
+  const keys = Object.keys(item);
+  for (let i = 0; i < keys.length; i += 1) {
+    const key = keys[i]!;
+    state.bytes += key.length * 2;
+    setOwn(out, key, walkCopyWithSize((item as Record<string, unknown>)[key], depth + 1, path, state));
+    if (!state.valid) break;
+  }
+  path.delete(item);
+  return out;
 }
 
-function copyWithSize(value: unknown): StoredCopy {
+function copyWithSize(value: unknown): StoredCopy | undefined {
   if (typeof value === "string") return { result: value, bytes: 16 + value.length * 2 };
-  const state = { bytes: 0 };
-  return { result: walkCopyWithSize(value, state), bytes: state.bytes };
+  const state: CopyState = { bytes: 0, valid: true };
+  const result = walkCopyWithSize(value, 0, new Set(), state);
+  return state.valid ? { result, bytes: state.bytes } : undefined;
 }
 
-function sizeOf(value: unknown): number {
-  if (typeof value === "string") return 16 + value.length * 2;
-  if (Array.isArray(value)) {
-    let total = 16;
-    for (let i = 0; i < value.length; i += 1) total += sizeOf(value[i]);
-    return total;
+function walkSizeOf(item: unknown, depth: number, path: Set<object>, state: CopyState): void {
+  if (typeof item === "string") {
+    state.bytes += 16 + item.length * 2;
+    return;
   }
-  if (isRecord(value)) {
-    let total = 32;
-    for (const key in value) total += key.length * 2 + sizeOf(value[key]);
-    return total;
+  if (typeof item !== "object" || item === null) {
+    state.bytes += 8;
+    return;
   }
-  return 8;
+  if (depth >= MAX_COPY_DEPTH || path.has(item)) {
+    state.valid = false;
+    return;
+  }
+  path.add(item);
+  if (Array.isArray(item)) {
+    state.bytes += 16;
+    for (let i = 0; i < item.length; i += 1) {
+      walkSizeOf(item[i], depth + 1, path, state);
+      if (!state.valid) break;
+    }
+  } else {
+    state.bytes += 32;
+    const keys = Object.keys(item);
+    for (let i = 0; i < keys.length; i += 1) {
+      const key = keys[i]!;
+      state.bytes += key.length * 2;
+      walkSizeOf((item as Record<string, unknown>)[key], depth + 1, path, state);
+      if (!state.valid) break;
+    }
+  }
+  path.delete(item);
+}
+
+function sizeOfStored(value: unknown): StoredCopy | undefined {
+  if (typeof value === "string") return { result: value, bytes: 16 + value.length * 2 };
+  const state: CopyState = { bytes: 0, valid: true };
+  walkSizeOf(value, 0, new Set(), state);
+  return state.valid ? { result: value, bytes: state.bytes } : undefined;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

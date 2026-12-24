@@ -57,6 +57,9 @@ export function createSmartRpc(options: { transports: readonly SmartRpcTransport
       for (const transport of transports) transport.setPriority?.(next);
     },
     request(request: RpcRequest & { chainId: string }): Promise<unknown> {
+      if (typeof request !== "object" || request === null) {
+        return Promise.reject(new Error("createSmartRpc() request must be an object."));
+      }
       const transport = byChain.get(request.chainId);
       if (!transport) return Promise.reject(new UnknownChainError(request.chainId));
       return transport.request(request);
@@ -64,11 +67,13 @@ export function createSmartRpc(options: { transports: readonly SmartRpcTransport
     async requestBatch(requests): Promise<PromiseSettledResult<unknown>[]> {
       const len = requests.length;
       if (len === 0) return [];
-      const firstTransport = byChain.get(requests[0]!.chainId);
+      const transportOf = (item: unknown): SmartRpcTransport | undefined =>
+        typeof item === "object" && item !== null ? byChain.get((item as { chainId: string }).chainId) : undefined;
+      const firstTransport = transportOf(requests[0]);
       if (firstTransport?.requestBatch) {
         let uniform = true;
         for (let i = 1; i < len; i += 1) {
-          if (byChain.get(requests[i]!.chainId) !== firstTransport) {
+          if (transportOf(requests[i]) !== firstTransport) {
             uniform = false;
             break;
           }
@@ -90,6 +95,10 @@ export function createSmartRpc(options: { transports: readonly SmartRpcTransport
       const results: PromiseSettledResult<unknown>[] = new Array(len);
       const groups = new Map<SmartRpcTransport, { request: RpcRequest; index: number }[]>();
       requests.forEach((request, index) => {
+        if (typeof request !== "object" || request === null) {
+          results[index] = { status: "rejected", reason: new Error("createSmartRpc() request must be an object.") };
+          return;
+        }
         const transport = byChain.get(request.chainId);
         if (!transport) { results[index] = { status: "rejected", reason: new UnknownChainError(request.chainId) }; return; }
         const group = groups.get(transport) ?? [];

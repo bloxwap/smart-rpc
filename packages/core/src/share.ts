@@ -105,7 +105,13 @@ function lease(entry: Entry, release: () => void): RpcPool {
       ownPriority = next;
       if (previous === next) return;
       const event: RpcEvent = { type: "priority", previous, priority: next };
-      for (const listener of eventListeners) listener(event);
+      for (const listener of [...eventListeners]) {
+        try {
+          listener(event);
+        } catch {
+          // A failing listener must never break priority updates or sibling listeners.
+        }
+      }
     },
     scores: () => entry.pool.scores(),
     restoreScores: (snapshot: unknown) => unavailable() ? false : entry.pool.restoreScores(snapshot),

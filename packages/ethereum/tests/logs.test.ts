@@ -207,4 +207,14 @@ describe("requestLogs auto-range sizing and dynamic bisection", () => {
       pool.close();
     }
   });
+
+  test("rejects cleanly with AggregateError when pool.requestBatch omits entries", async () => {
+    await expect(
+      requestLogs(
+        { request: async () => [], requestBatch: async () => [] },
+        { fromBlock: "0x1", toBlock: "0x10" },
+        { maxBlockRange: 5 },
+      ),
+    ).rejects.toThrow("One or more log ranges failed; no partial result was returned.");
+  });
 });

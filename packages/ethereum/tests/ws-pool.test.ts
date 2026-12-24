@@ -1201,4 +1201,45 @@ describe("createWebSocketPool parallel replay and idle heartbeat", () => {
     expect(callMock).not.toHaveBeenCalled();
     quietPool.close();
   });
+
+  test("rejects timer options exceeding MAX_TIMER_MS and guards non-array subscription params in onData", async () => {
+    expect(() =>
+      createWebSocketPool({ endpoints: ["wss://a.example"], expectedChainId: 1, timeout: 3_000_000_000 }),
+    ).toThrow(/timeout/);
+    expect(() =>
+      createWebSocketPool({ endpoints: ["wss://a.example"], expectedChainId: 1, heartbeatInterval: 3_000_000_000 }),
+    ).toThrow(/heartbeatInterval/);
+    expect(() =>
+      createWebSocketPool({ endpoints: ["wss://a.example"], expectedChainId: 1, heartbeatTimeout: 3_000_000_000 }),
+    ).toThrow(/heartbeatTimeout/);
+
+    let pushData: ((d: unknown) => void) | undefined;
+    const received: unknown[] = [];
+    const onHead = vi.fn();
+    const pool = createWebSocketPool({
+      endpoints: ["wss://ws.example"],
+      expectedChainId: 1,
+      heartbeatInterval: false,
+      onHead,
+      connect: (url) => ({
+        url,
+        kind: "websocket",
+        call: async () => "0x1",
+        retryAfter: () => 0,
+        close: () => undefined,
+        subscribe: async (opts) => {
+          pushData = opts.onData as (d: unknown) => void;
+          return { subscriptionId: "0x1", unsubscribe: async () => ({ result: true }) as never };
+        },
+      }),
+    });
+    try {
+      await pool.subscribe({ params: undefined as never, onData: (d) => received.push(d) });
+      expect(() => pushData?.({ number: "0x1" })).not.toThrow();
+      expect(onHead).not.toHaveBeenCalled();
+      expect(received).toEqual([{ number: "0x1" }]);
+    } finally {
+      pool.close();
+    }
+  });
 });

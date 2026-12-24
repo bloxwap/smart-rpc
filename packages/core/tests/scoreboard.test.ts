@@ -156,4 +156,42 @@ describe("heads", () => {
     board.noteHead("b", 5_000);
     for (const head of collectHeads(board, Number.POSITIVE_INFINITY)) expect(head.trusted).toBe(false);
   });
+
+  test("does not overflow lag cache on lags >= 2^31 or 2^32", () => {
+    const board = new Scoreboard(
+      ["fresh", "stale"].map((id, index) => ({ id, url: id, weight: 1, index, supports: () => true })),
+      { perMethod: false, headLag: true, maxLag: 2, staleMs: 30_000, maxAhead: 5_000_000_000, now: () => 1_000 },
+    );
+    board.noteHead("fresh", 4_294_967_296);
+    const recorded = board.noteHead("stale", 0);
+    expect(recorded.lag).toBe(4_294_967_296);
+    expect(board.snapshot("eth_call").find((e) => e.id === "stale")?.lag).toBe(4_294_967_296);
+    expect(board.lagging("stale")).toBe(true);
+    expect(board.anyLagging()).toBe(true);
+
+    board.noteHead("fresh", 2_147_483_648);
+    expect(board.snapshot("eth_call").find((e) => e.id === "stale")?.lag).toBe(2_147_483_648);
+    expect(board.lagging("stale")).toBe(true);
+  });
+
+  test("keeps penalizing an untrusted liar even after honest peers advance past its forged head", () => {
+    let now = 0;
+    const board = new Scoreboard(
+      ["a", "b", "c", "d"].map((id, index) => ({ id, url: id, weight: 1, index, supports: () => true })),
+      { perMethod: false, headLag: true, maxLag: 2, staleMs: 60_000, maxAhead: 40, maxUnitsPerSecond: 2, now: () => now },
+    );
+    board.noteHead("a", 100);
+    board.noteHead("c", 250);
+    now = 1_000;
+    board.noteHead("b", 200);
+    now = 50_000;
+    board.noteHead("d", 300);
+
+    const liar = board.snapshot("eth_call").find((row) => row.id === "c")!;
+    const honest = board.snapshot("eth_call").find((row) => row.id === "d")!;
+    expect(liar.lag).toBeNull();
+    expect(board.lagging("c")).toBe(true);
+    expect(board.anyLagging()).toBe(true);
+    expect(liar.score).toBeGreaterThan(honest.score);
+  });
 });

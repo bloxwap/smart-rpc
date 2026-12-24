@@ -1,9 +1,19 @@
 import { describe, expect, test, vi } from "vitest";
 
+import { Breaker, resolveBreaker, retryAfterMs } from "../src/breaker.js";
+import { blockCadence } from "../src/cadence.js";
+import { Coalescer } from "../src/coalesce.js";
 import { BudgetExhaustedError, ChainMismatchError } from "../src/errors.js";
+import { resolvePin } from "../src/pin.js";
+import { raceCalls, resolveRace } from "../src/race.js";
+import { createSmartRpc } from "../src/router.js";
+import { validateRequestScope } from "../src/scope-common.js";
+import { computeEndpointScore, defaultScoreConfig, emptyStat, inflation, observe, observeLiveness, serviceMs } from "../src/score.js";
+import { Scoreboard } from "../src/scoreboard.js";
 import { createPoolScope } from "../src/share.js";
 import { backoffMs } from "../src/retry.js";
 import { parseQuantity } from "../src/quantity.js";
+import { WarmStart } from "../src/warmstart.js";
 import { evmPolicy, pool } from "./helpers.js";
 
 const HASH_A = `0x${"aa".repeat(32)}`;
@@ -256,5 +266,140 @@ describe("power of two choices with a bad random source", () => {
     ], { random: () => Number.NaN, routing: "p2c", retryCount: 0 });
     await expect(client.request({ method: "eth_chainId" })).resolves.toMatch(/^0x/);
     client.close();
+  });
+});
+
+describe("fuzz regression: timer caps, callbacks, null configs, and finite math", () => {
+  test("rejects saveInterval > MAX_TIMER_MS and clamps Coalescer timer without spin storms", async () => {
+    const sb = new Scoreboard([{ id: "a", url: "https://a", weight: 1, index: 0, supports: () => true }], {
+      perMethod: false, headLag: false, maxLag: 2, staleMs: 10_000, now: () => 0,
+    });
+    expect(() => new WarmStart(sb, {
+      persistence: { load: () => undefined, save: () => undefined, saveInterval: 3_000_000_000 },
+      endpoints: [{ id: "a", label: "a" }],
+      latencyCapMs: 1_000,
+      loadTimeoutMs: 1_000,
+      now: () => 0,
+      emit: () => undefined,
+    })).toThrow(/saveInterval/);
+
+    let nowCalls = 0;
+    const coalescer = new Coalescer(3_000_000_000, () => {
+      nowCalls += 1;
+      return 0;
+    });
+    let release!: (value: unknown) => void;
+    const first = coalescer.request("k", undefined, () => new Promise((resolve) => { release = resolve; }), () => undefined);
+    const second = coalescer.request("k", undefined, () => Promise.resolve("second"), () => undefined);
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    release("ok");
+    await expect(Promise.all([first, second])).resolves.toEqual(["ok", "ok"]);
+    expect(nowCalls).toBeLessThanOrEqual(3);
+  });
+
+  test("validates endpoint.budget and handles null options/requests cleanly", async () => {
+    expect(() => pool([{
+      url: "https://a.example",
+      budget: { rps: Number.NaN, burst: -10 },
+      call: async () => "0x1",
+    }], { headLag: false, verifyIdentity: false })).toThrow(/budget\.rps/);
+
+    expect(resolveBreaker(null as unknown as boolean)).toEqual(resolveBreaker(undefined));
+    expect(resolvePin(null as unknown as boolean)).toEqual(resolvePin(undefined));
+    expect(resolveRace(null as unknown as boolean)).toBe(resolveRace(undefined));
+    expect(() => validateRequestScope(null as unknown as [])).toThrow(/must be a category array or scope object/);
+
+    const client = pool([{ id: "a", url: "https://a.example", call: async () => "0x1" }], {
+      headLag: null as unknown as boolean,
+      onDemand: true,
+      cache: null as unknown as boolean,
+      verifyIdentity: false,
+    });
+    try {
+      expect(() => client.observeHead(null as unknown as { number: number })).not.toThrow();
+      await expect(client.request(null as unknown as { method: string })).rejects.toThrow(/request must be an object/);
+    } finally {
+      client.close();
+    }
+
+    const router = createSmartRpc({
+      transports: [{
+        chainIds: ["eip155:1"],
+        request: async () => "0x1",
+        requestBatch: async (reqs) => reqs.map(() => ({ status: "fulfilled" as const, value: "0x1" })),
+      }],
+    });
+    await expect(router.request(null as unknown as { chainId: string; method: string })).rejects.toThrow(/request must be an object/);
+    const batch = await router.requestBatch([
+      null as unknown as { chainId: string; method: string },
+      { chainId: "eip155:1", method: "eth_blockNumber" },
+    ]);
+    expect(batch[0]?.status).toBe("rejected");
+    expect(batch[1]).toEqual({ status: "fulfilled", value: "0x1" });
+    const mixedBatch = await router.requestBatch([
+      { chainId: "eip155:1", method: "eth_blockNumber" },
+      null as unknown as { chainId: string; method: string },
+    ]);
+    expect(mixedBatch[0]).toEqual({ status: "fulfilled", value: "0x1" });
+    expect(mixedBatch[1]?.status).toBe("rejected");
+  });
+
+  test("raceCalls settles cleanly when decisive() or failed() throws, and lease.setPriority isolates throwing listeners", async () => {
+    const throwingDecisive = raceCalls(
+      [
+        { promise: Promise.reject(new Error("first")), cancel: () => undefined, cancelled: () => false },
+        { promise: new Promise(() => undefined), cancel: () => undefined, cancelled: () => false },
+      ],
+      () => { throw new Error("decisive boom"); },
+      () => undefined,
+    );
+    await expect(throwingDecisive.promise).rejects.toThrow("decisive boom");
+
+    const throwingFailed = raceCalls(
+      [{ promise: Promise.reject(new Error("only")), cancel: () => undefined, cancelled: () => false }],
+      () => true,
+      () => { throw new Error("failed boom"); },
+    );
+    await expect(throwingFailed.promise).rejects.toThrow("failed boom");
+
+    const scope = createPoolScope();
+    const shared = pool([{ id: "a", url: "https://a.example", call: async () => "0x1" }], {
+      headLag: false,
+      now: () => 0,
+      sharing: { scope, key: "priority-isolation" },
+    });
+    let secondCalled = false;
+    shared.onEvent(() => { throw new Error("listener boom"); });
+    shared.onEvent(() => { secondCalled = true; });
+    expect(() => shared.setPriority("high")).not.toThrow();
+    expect(secondCalled).toBe(true);
+    shared.close();
+    scope.close();
+  });
+
+  test("guards score, retry, cadence, and breaker math against NaN and Infinity poisoning", () => {
+    const stat = emptyStat();
+    observe(stat, Number.NaN, true);
+    expect(Number.isFinite(serviceMs(stat))).toBe(true);
+    const stat2 = emptyStat();
+    observeLiveness(stat2, false, Number.NaN);
+    expect(Number.isFinite(stat2.tail)).toBe(true);
+    expect(inflation(Number.NaN)).toBe(1);
+    expect(Number.isFinite(computeEndpointScore(emptyStat(), undefined, false, 0, Number.NaN, Number.NaN, defaultScoreConfig))).toBe(true);
+
+    expect(backoffMs(1024, 0, Math.random)).toBe(0);
+    expect(backoffMs(1024, Number.NaN, Math.random)).toBe(0);
+    expect(backoffMs(Number.NaN, 100, () => 1)).toBe(100);
+    expect(() => blockCadence(1e-308)).toThrow(/too small/);
+
+    expect(retryAfterMs({ headers: new Headers({ "retry-after": "9".repeat(400) }) })).toBe(Number.MAX_SAFE_INTEGER);
+    expect(retryAfterMs({ headers: new Headers({ "retry-after": "Wed, 21 Oct 2030 07:28:00 GMT" }) }, Number.NaN)).toBe(0);
+
+    let clock = 1_000;
+    const br = new Breaker(resolveBreaker({}), () => clock);
+    expect(br.failure("ep", Number.NaN)).toBeUndefined();
+    expect(br.remaining("ep")).toBe(0);
+    clock = Number.NaN;
+    expect(br.failure("ep", 5_000)).toBeUndefined();
   });
 });

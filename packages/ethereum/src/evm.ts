@@ -369,7 +369,7 @@ function resolveEvmPin(
   skipPrecompiles: boolean,
 ): boolean | PinLatestOptions {
   if (value === false) return false;
-  const options = typeof value === "object" ? value : {};
+  const options = typeof value === "object" && value !== null ? value : {};
   return { ...options, skipPrecompiles: options.skipPrecompiles ?? skipPrecompiles };
 }
 

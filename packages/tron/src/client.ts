@@ -30,7 +30,9 @@ export function resolveJsonRpcUrl(baseUrl: string, explicit?: string): string {
   if (explicit !== undefined) return explicit;
   const parsed = new URL(baseUrl);
   if (parsed.search !== "" || /\/jsonrpc\/?$/i.test(parsed.pathname)) return baseUrl;
-  return `${trimTrailingSlashes(baseUrl)}/jsonrpc`;
+  parsed.pathname = `${trimTrailingSlashes(parsed.pathname)}/jsonrpc`;
+  parsed.hash = "";
+  return parsed.href;
 }
 
 /** Resolve a validated native Tron FullNode / SolidityNode HTTP path against a provider base URL. */
@@ -42,9 +44,12 @@ export function resolveHttpApiUrl(baseUrl: string, normalizedMethod: string): st
 }
 
 function normalizeHttpApiBase(baseUrl: string): string {
-  let base = trimTrailingSlashes(baseUrl);
-  if (base.toLowerCase().endsWith("/jsonrpc")) base = trimTrailingSlashes(base.slice(0, -"/jsonrpc".length));
-  return base;
+  const parsed = new URL(baseUrl);
+  let path = trimTrailingSlashes(parsed.pathname);
+  if (path.toLowerCase().endsWith("/jsonrpc")) path = trimTrailingSlashes(path.slice(0, -"/jsonrpc".length));
+  parsed.pathname = path || "/";
+  parsed.hash = "";
+  return parsed.href;
 }
 
 const UTF8_DECODER = /* @__PURE__ */ new TextDecoder("utf-8", { fatal: false });
@@ -71,9 +76,14 @@ export function tronCaller(options: TronCallerOptions): EndpointCall {
   const httpApiBase = normalizeHttpApiBase(options.url);
   const jsonRpcUrl = resolveJsonRpcUrl(options.url, options.jsonRpcUrl);
   const effectivePublicUrl = options.publicUrl ?? defaultPublicUrl(options.url);
-  const publicJsonRpcUrl = effectivePublicUrl !== undefined && effectivePublicUrl !== options.url
-    ? resolveJsonRpcUrl(effectivePublicUrl)
-    : undefined;
+  let publicJsonRpcUrl: string | undefined;
+  if (effectivePublicUrl !== undefined && effectivePublicUrl !== options.url) {
+    try {
+      publicJsonRpcUrl = resolveJsonRpcUrl(effectivePublicUrl);
+    } catch {
+      publicJsonRpcUrl = effectivePublicUrl;
+    }
+  }
   const redactionPairs = effectivePublicUrl !== undefined && effectivePublicUrl !== options.url
     ? urlRedactionPairs(options.url, effectivePublicUrl, [
         ...(publicJsonRpcUrl !== undefined && publicJsonRpcUrl !== jsonRpcUrl

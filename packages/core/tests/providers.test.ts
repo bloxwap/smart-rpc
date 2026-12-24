@@ -282,4 +282,22 @@ describe("createProviders", () => {
     expect(providers.endpointsFor("xrpl:0").map((e) => e.provider)).toEqual(["drpc"]);
     expect(providers.endpointsFor("xrpl:mainnet").map((e) => e.provider)).toEqual(["drpc"]);
   });
+
+  test("ignores Object.prototype keys in chain lookup and rejects lone surrogates or non-string keys upfront", () => {
+    const providers = createProviders({
+      alchemy: "key",
+      drpc: "key",
+      dwellir: "key",
+      onfinality: "key",
+      trongrid: "key",
+    });
+    for (const key of ["__proto__", "toString", "constructor", "valueOf"]) {
+      expect(providers.endpointsFor(key)).toEqual([]);
+      expect(providers.supports(key)).toBe(false);
+    }
+
+    expect(() => createProviders({ alchemy: "key\uD800bad" })).toThrow(/lone surrogates/);
+    expect(() => createProviders({ alchemy: null as unknown as string })).toThrow(/must be a string/);
+    expect(() => createProviders({ alchemy: { key: 123 as unknown as string } })).toThrow(/must be a string/);
+  });
 });

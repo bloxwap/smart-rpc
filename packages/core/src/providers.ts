@@ -191,7 +191,7 @@ const HYPEREVM_EXTENSION_METHODS: readonly string[] = [
   "eth_getSystemTxsByBlockNumber",
 ];
 
-const ALCHEMY_SLUGS: Readonly<Record<string, string>> = {
+const ALCHEMY_SLUGS: ReadonlyMap<string, string> = /* @__PURE__ */ new Map(Object.entries({
   "eip155:1": "eth-mainnet",
   "eip155:10": "opt-mainnet",
   "eip155:25": "cronos-mainnet",
@@ -245,9 +245,9 @@ const ALCHEMY_SLUGS: Readonly<Record<string, string>> = {
   "bitcoin:mainnet": "bitcoin-mainnet",
   "ton:mainnet": "ton-mainnet",
   "ton:-239": "ton-mainnet",
-};
+}));
 
-const DRPC_SLUGS: Readonly<Record<string, string>> = {
+const DRPC_SLUGS: ReadonlyMap<string, string> = /* @__PURE__ */ new Map(Object.entries({
   "eip155:1": "ethereum",
   "eip155:10": "optimism",
   "eip155:14": "flare",
@@ -310,9 +310,9 @@ const DRPC_SLUGS: Readonly<Record<string, string>> = {
   "ton:-3": "ton-testnet",
   "xrpl:0": "xrpl",
   "xrpl:mainnet": "xrpl",
-};
+}));
 
-const DWELLIR_SLUGS: Readonly<Record<string, string>> = {
+const DWELLIR_SLUGS: ReadonlyMap<string, string> = /* @__PURE__ */ new Map(Object.entries({
   "eip155:1": "ethereum-mainnet",
   "eip155:10": "optimism-mainnet",
   "eip155:25": "cronos-mainnet-archive",
@@ -344,9 +344,9 @@ const DWELLIR_SLUGS: Readonly<Record<string, string>> = {
   "tron:0x2b6653dc": "tron-mainnet",
   "bip122:000000000019d6689c085ae165831e93": "bitcoin-mainnet",
   "bitcoin:mainnet": "bitcoin-mainnet",
-};
+}));
 
-const ONFINALITY_PATHS: Readonly<Record<string, string>> = {
+const ONFINALITY_PATHS: ReadonlyMap<string, string> = /* @__PURE__ */ new Map(Object.entries({
   "eip155:1": "https://eth.api.onfinality.io/rpc",
   "eip155:10": "https://optimism.api.onfinality.io/rpc",
   "eip155:56": "https://bsc.api.onfinality.io/rpc",
@@ -360,16 +360,16 @@ const ONFINALITY_PATHS: Readonly<Record<string, string>> = {
   "eip155:42161": "https://arbitrum.api.onfinality.io/rpc",
   "eip155:43114": "https://avalanche.api.onfinality.io/rpc",
   "eip155:534352": "https://scroll.api.onfinality.io/rpc",
-};
+}));
 
-const TRONGRID_PATHS: Readonly<Record<string, string>> = {
+const TRONGRID_PATHS: ReadonlyMap<string, string> = /* @__PURE__ */ new Map(Object.entries({
   "tron:mainnet": "https://api.trongrid.io",
   "tron:0x2b6653dc": "https://api.trongrid.io",
   "tron:shasta": "https://api.shasta.trongrid.io",
   "tron:0x94a9059e": "https://api.shasta.trongrid.io",
   "tron:nile": "https://nile.trongrid.io",
   "tron:0xcd8690dc": "https://nile.trongrid.io",
-};
+}));
 
 /** Built-in multi-chain keyed provider definitions. */
 export const BUILTIN_PROVIDERS: readonly ProviderDefinition[] = [
@@ -378,7 +378,7 @@ export const BUILTIN_PROVIDERS: readonly ProviderDefinition[] = [
     defaultRps: 12,
     defaultBurst: 20,
     resolve(chainId, key) {
-      const slug = ALCHEMY_SLUGS[chainId];
+      const slug = ALCHEMY_SLUGS.get(chainId);
       if (!slug) return undefined;
       return {
         url: `https://${slug}.g.alchemy.com/v2/${encodeURIComponent(key)}`,
@@ -392,7 +392,7 @@ export const BUILTIN_PROVIDERS: readonly ProviderDefinition[] = [
     defaultRps: 20,
     defaultBurst: 30,
     resolve(chainId, key) {
-      const slug = DRPC_SLUGS[chainId];
+      const slug = DRPC_SLUGS.get(chainId);
       if (!slug) return undefined;
       const unsupportedMethods = chainId === "eip155:999"
         ? [...DRPC_FILTER_METHODS, ...HYPEREVM_EXTENSION_METHODS]
@@ -412,7 +412,7 @@ export const BUILTIN_PROVIDERS: readonly ProviderDefinition[] = [
     defaultRps: 15,
     defaultBurst: 20,
     resolve(chainId, key) {
-      const slug = DWELLIR_SLUGS[chainId];
+      const slug = DWELLIR_SLUGS.get(chainId);
       if (!slug) return undefined;
       return {
         url: `https://api-${slug}.n.dwellir.com/${encodeURIComponent(key)}`,
@@ -441,7 +441,7 @@ export const BUILTIN_PROVIDERS: readonly ProviderDefinition[] = [
     defaultRps: 10,
     defaultBurst: 15,
     resolve(chainId, key) {
-      const base = ONFINALITY_PATHS[chainId];
+      const base = ONFINALITY_PATHS.get(chainId);
       if (!base) return undefined;
       return {
         url: `${base}?apikey=${encodeURIComponent(key)}`,
@@ -455,7 +455,7 @@ export const BUILTIN_PROVIDERS: readonly ProviderDefinition[] = [
     defaultRps: 15,
     defaultBurst: 30,
     resolve(chainId, key) {
-      const base = TRONGRID_PATHS[chainId];
+      const base = TRONGRID_PATHS.get(chainId);
       if (!base) return undefined;
       return {
         url: base,
@@ -613,9 +613,17 @@ export function createProviders(options: ProvidersOptions = {}): RpcProviders {
 
 function normalizeKeyInput(input: ProviderKeyInput, name: string): ProviderKeyConfig | undefined {
   const config = typeof input === "string" ? { key: input } : input;
+  if (typeof config !== "object" || config === null || typeof config.key !== "string") {
+    throw new Error(`createProviders().${name}.key must be a string.`);
+  }
   const trimmed = config.key.trim();
   if (trimmed === "") return undefined;
   if (trimmed !== config.key) throw new Error(`createProviders().${name}.key must not have leading or trailing whitespace.`);
+  try {
+    encodeURIComponent(config.key);
+  } catch {
+    throw new Error(`createProviders().${name}.key must be a valid UTF-16 string without lone surrogates.`);
+  }
   return config;
 }
 

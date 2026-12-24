@@ -279,7 +279,7 @@ function buildPool(
     ? options.headLag
     : options.headLag === undefined
       ? { probeInterval: false }
-      : typeof options.headLag === "object"
+      : typeof options.headLag === "object" && options.headLag !== null
         ? { probeInterval: false, ...options.headLag }
         : options.headLag;
   const headLag = resolveHeadLag(headLagOption, policy.blockTimeMs);
@@ -593,7 +593,7 @@ function buildPool(
     ? options.cache
     : options.cache === undefined
       ? { refreshInterval: false, hotKeys: 0 }
-      : typeof options.cache === "object"
+      : typeof options.cache === "object" && options.cache !== null
         ? { refreshInterval: false, hotKeys: 0, ...options.cache }
         : options.cache;
   const cacheConfig = resolveCache(cacheOption ?? (policy.cachePolicy ? true : false));
@@ -1712,7 +1712,7 @@ function buildPool(
 
   const observeHead = (head: ObservedHead): void => {
     if (closed) throw new TransportClosedError();
-    if (!Number.isSafeInteger(head.number) || head.number < 0) return;
+    if (typeof head !== "object" || head === null || !Number.isSafeInteger(head.number) || head.number < 0) return;
     const currentTime = now();
     const peerBest = headLag.enabled ? board.newestHead(() => true) : undefined;
     if (peerBest !== undefined && head.number > peerBest.block + peerBest.ageMs * unitsPerMs + headLag.maxAhead) {
@@ -1869,6 +1869,9 @@ function buildPool(
   const execute = (request: RpcRequest, getBatchOperation?: () => Operation): Promise<unknown> => {
     try {
       if (closed) throw new TransportClosedError();
+      if (typeof request !== "object" || request === null) {
+        throw new Error("smart-rpc request must be an object.");
+      }
       if (request.chainId !== undefined && !policy.chainIds.includes(request.chainId)) {
         throw new UnknownChainError(request.chainId);
       }
@@ -1948,7 +1951,7 @@ function resolveHeadLag(value: boolean | HeadLagOptions | undefined, blockTimeMs
       maxAhead: DEFAULT_MAX_AHEAD,
     };
   }
-  const options = value === true || value === undefined ? {} : value;
+  const options = typeof value === "object" && value !== null ? value : {};
   const derived = blockTimeMs === undefined ? undefined : blockCadence(blockTimeMs).maxLag;
   const maxLag = options.maxLag ?? derived ?? DEFAULT_MAX_LAG;
   const pinMaxLag = options.maxLag ?? Math.max(derived ?? DEFAULT_MAX_LAG, DEFAULT_MAX_LAG);
@@ -2115,7 +2118,9 @@ function buildEndpoints(options: PoolOptions, verifyIdentity: boolean): BuiltEnd
     const budget =
       fallback === false
         ? undefined
-        : (endpoint.budget ?? resolveEndpointBudget(endpoint, fallback, `smart-rpc endpoints[${index}]`));
+        : endpoint.budget !== undefined
+          ? resolveDefaultBudget(endpoint.budget, `smart-rpc endpoints[${index}].budget`)
+          : resolveEndpointBudget(endpoint, fallback, `smart-rpc endpoints[${index}]`);
     return {
       id,
       snapshotLabel,

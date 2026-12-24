@@ -35,6 +35,7 @@ export async function readResponseText(
   response: Response,
   maxBytes: number = DEFAULT_MAX_RESPONSE_BYTES,
 ): Promise<string> {
+  const limit = resolveMaxResponseBytes(maxBytes, "readResponseText() maxBytes");
   if ((response.status >= 300 && response.status < 400) || response.type === "opaqueredirect") {
     await response.body?.cancel();
     const error = new Error(`HTTP redirects are not allowed for RPC endpoints (status ${response.status}).`);
@@ -44,16 +45,16 @@ export async function readResponseText(
   const contentLength = response.headers.get("content-length");
   if (contentLength !== null && contentLength.trim() !== "") {
     const declared = Number(contentLength);
-    if (Number.isFinite(declared) && declared > maxBytes) {
+    if (Number.isFinite(declared) && declared > limit) {
       await response.body?.cancel();
-      throw new Error(`RPC response exceeded maximum size of ${maxBytes} bytes.`);
+      throw new Error(`RPC response exceeded maximum size of ${limit} bytes.`);
     }
   }
   const body = response.body;
   if (!body) {
     const text = await response.text();
-    if (UTF8_ENCODER.encode(text).byteLength > maxBytes) {
-      throw new Error(`RPC response exceeded maximum size of ${maxBytes} bytes.`);
+    if (UTF8_ENCODER.encode(text).byteLength > limit) {
+      throw new Error(`RPC response exceeded maximum size of ${limit} bytes.`);
     }
     return text;
   }
@@ -66,9 +67,9 @@ export async function readResponseText(
       const chunk = await reader.read();
       if (chunk.done) return text + decoder.decode();
       total += chunk.value.byteLength;
-      if (total > maxBytes) {
+      if (total > limit) {
         await reader.cancel();
-        throw new Error(`RPC response exceeded maximum size of ${maxBytes} bytes.`);
+        throw new Error(`RPC response exceeded maximum size of ${limit} bytes.`);
       }
       text += decoder.decode(chunk.value, { stream: true });
     }
@@ -165,6 +166,16 @@ function containsAnySecret(text: string, pairs: readonly RedactionPair[]): boole
   return false;
 }
 
+const READ_ERROR = Symbol("read-error");
+
+function safeRead(record: Record<string, unknown>, key: string): unknown {
+  try {
+    return record[key];
+  } catch {
+    return READ_ERROR;
+  }
+}
+
 function scrubDataValue(value: unknown, pairs: readonly RedactionPair[], depth: number, seen: WeakSet<object>): unknown {
   if (typeof value === "string") return scrubString(value, pairs);
   if (depth >= MAX_REDACT_DEPTH || typeof value !== "object" || value === null) return value;
@@ -183,7 +194,11 @@ function scrubDataValue(value: unknown, pairs: readonly RedactionPair[], depth: 
   let changed = false;
   const copy: Record<string, unknown> = {};
   for (const key of Object.keys(record)) {
-    const original = record[key];
+    const original = safeRead(record, key);
+    if (original === READ_ERROR) {
+      changed = true;
+      continue;
+    }
     const scrubbed = scrubDataValue(original, pairs, depth + 1, seen);
     if (scrubbed !== original) changed = true;
     copy[key] = scrubbed;
@@ -197,7 +212,11 @@ function scrubSingleRecord(
 ): boolean {
   let leaked = false;
   for (const field of REDACTED_STRING_FIELDS) {
-    const value = record[field];
+    const value = safeRead(record, field);
+    if (value === READ_ERROR) {
+      leaked = true;
+      continue;
+    }
     if (typeof value !== "string" || !containsAnySecret(value, pairs)) continue;
     const redacted = scrubString(value, pairs);
     try {
@@ -205,11 +224,14 @@ function scrubSingleRecord(
     } catch {
       // Getter-only or non-writable property (e.g. DOMException.message): handled below.
     }
-    if (record[field] !== redacted) leaked = true;
+    if (safeRead(record, field) !== redacted) leaked = true;
   }
-  if (Array.isArray(record.metaMessages)) {
+  const metaMessages = safeRead(record, "metaMessages");
+  if (metaMessages === READ_ERROR) {
+    leaked = true;
+  } else if (Array.isArray(metaMessages)) {
     let changed = false;
-    const scrubbedMeta = record.metaMessages.map((entry: unknown) => {
+    const scrubbedMeta = metaMessages.map((entry: unknown) => {
       if (typeof entry !== "string") return entry;
       const redacted = scrubString(entry, pairs);
       if (redacted !== entry) changed = true;
@@ -221,18 +243,23 @@ function scrubSingleRecord(
       } catch {
         leaked = true;
       }
-      if (record.metaMessages !== scrubbedMeta) leaked = true;
+      if (safeRead(record, "metaMessages") !== scrubbedMeta) leaked = true;
     }
   }
-  if ("data" in record && record.data !== undefined) {
-    const scrubbedData = scrubDataValue(record.data, pairs, 0, new WeakSet());
-    if (scrubbedData !== record.data) {
-      try {
-        record.data = scrubbedData;
-      } catch {
-        leaked = true;
+  if ("data" in record) {
+    const data = safeRead(record, "data");
+    if (data === READ_ERROR) {
+      leaked = true;
+    } else if (data !== undefined) {
+      const scrubbedData = scrubDataValue(data, pairs, 0, new WeakSet());
+      if (scrubbedData !== data) {
+        try {
+          record.data = scrubbedData;
+        } catch {
+          leaked = true;
+        }
+        if (safeRead(record, "data") !== scrubbedData) leaked = true;
       }
-      if (record.data !== scrubbedData) leaked = true;
     }
   }
   return leaked;
@@ -243,32 +270,45 @@ function buildRedactedReplacement(
   pairs: readonly RedactionPair[],
   fallbackMessage: string,
 ): Error {
-  const rawMessage = typeof record.message === "string" ? scrubString(record.message, pairs) : fallbackMessage;
+  const message = safeRead(record, "message");
+  const rawMessage = typeof message === "string" ? scrubString(message, pairs) : fallbackMessage;
   const replacement = new Error(rawMessage);
-  if (typeof record.name === "string") replacement.name = record.name;
-  if (typeof record.status === "number") Object.defineProperty(replacement, "status", { value: record.status });
-  if (typeof record.code === "number") Object.defineProperty(replacement, "code", { value: record.code });
-  if (record.headers instanceof Headers) Object.defineProperty(replacement, "headers", { configurable: true, value: record.headers });
-  if (typeof record.shortMessage === "string") {
-    Object.defineProperty(replacement, "shortMessage", { value: scrubString(record.shortMessage, pairs), enumerable: true, writable: true, configurable: true });
+  const name = safeRead(record, "name");
+  if (typeof name === "string") replacement.name = name;
+  const status = safeRead(record, "status");
+  if (typeof status === "number") Object.defineProperty(replacement, "status", { value: status });
+  const code = safeRead(record, "code");
+  if (typeof code === "number") Object.defineProperty(replacement, "code", { value: code });
+  const headers = safeRead(record, "headers");
+  if (headers instanceof Headers) Object.defineProperty(replacement, "headers", { configurable: true, value: headers });
+  const shortMessage = safeRead(record, "shortMessage");
+  if (typeof shortMessage === "string") {
+    Object.defineProperty(replacement, "shortMessage", { value: scrubString(shortMessage, pairs), enumerable: true, writable: true, configurable: true });
   }
-  if (typeof record.details === "string") {
-    Object.defineProperty(replacement, "details", { value: scrubString(record.details, pairs), enumerable: true, writable: true, configurable: true });
+  const details = safeRead(record, "details");
+  if (typeof details === "string") {
+    Object.defineProperty(replacement, "details", { value: scrubString(details, pairs), enumerable: true, writable: true, configurable: true });
   }
-  if (typeof record.url === "string") {
-    Object.defineProperty(replacement, "url", { value: scrubString(record.url, pairs), enumerable: true, writable: true, configurable: true });
+  const url = safeRead(record, "url");
+  if (typeof url === "string") {
+    Object.defineProperty(replacement, "url", { value: scrubString(url, pairs), enumerable: true, writable: true, configurable: true });
   }
-  if (Array.isArray(record.metaMessages)) {
-    const meta = record.metaMessages.map((entry: unknown) =>
+  const metaMessages = safeRead(record, "metaMessages");
+  if (Array.isArray(metaMessages)) {
+    const meta = metaMessages.map((entry: unknown) =>
       typeof entry === "string" ? scrubString(entry, pairs) : entry,
     );
     Object.defineProperty(replacement, "metaMessages", { value: meta, enumerable: true, writable: true, configurable: true });
   }
-  if ("data" in record && record.data !== undefined) {
-    Object.defineProperty(replacement, "data", { value: scrubDataValue(record.data, pairs, 0, new WeakSet()), writable: true, configurable: true });
+  if ("data" in record) {
+    const data = safeRead(record, "data");
+    if (data !== undefined && data !== READ_ERROR) {
+      Object.defineProperty(replacement, "data", { value: scrubDataValue(data, pairs, 0, new WeakSet()), writable: true, configurable: true });
+    }
   }
-  if (typeof record.stack === "string") {
-    replacement.stack = scrubString(record.stack, pairs);
+  const stack = safeRead(record, "stack");
+  if (typeof stack === "string") {
+    replacement.stack = scrubString(stack, pairs);
   }
   return replacement;
 }
@@ -295,7 +335,12 @@ export function redactError(
     seen.add(current);
     const record = current as Record<string, unknown>;
     if (scrubSingleRecord(record, pairs)) leaked = true;
-    current = record.cause;
+    const nextCause = safeRead(record, "cause");
+    if (nextCause === READ_ERROR) {
+      leaked = true;
+      break;
+    }
+    current = nextCause;
   }
   if (!leaked) return error;
   return buildRedactedReplacement(error as Record<string, unknown>, pairs, fallbackMessage);
@@ -340,8 +385,7 @@ export function objectIdentity(value: object | undefined): string {
  * that the resolved target keeps the exact same origin and remains strictly beneath `baseUrl`'s pathname.
  */
 export function joinSafeSubpath(baseUrl: string, subpath: string): string {
-  const cleanBase = stripTrailingSlashes(baseUrl);
-  const base = new URL(cleanBase);
+  const base = new URL(baseUrl);
   const normalizedSubpath = subpath.startsWith("/") ? subpath.slice(1) : subpath;
   if (
     normalizedSubpath === "" ||
@@ -350,7 +394,7 @@ export function joinSafeSubpath(baseUrl: string, subpath: string): string {
   ) {
     throw new Error("Invalid RPC subpath.");
   }
-  const basePath = base.pathname.endsWith("/") ? base.pathname : `${base.pathname}/`;
+  const basePath = `${stripTrailingSlashes(base.pathname)}/`;
   const resolved = new URL(base.href);
   resolved.pathname = `${basePath}${normalizedSubpath}`;
   if (
@@ -361,5 +405,5 @@ export function joinSafeSubpath(baseUrl: string, subpath: string): string {
   ) {
     throw new Error("Invalid RPC subpath.");
   }
-  return base.search === "" ? `${cleanBase}/${normalizedSubpath}` : resolved.href;
+  return resolved.href;
 }

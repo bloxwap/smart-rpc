@@ -8,6 +8,7 @@
  * @module
  */
 
+import { MAX_TIMER_MS } from "./constants.js";
 import { toError } from "./error-util.js";
 import type { RpcEvent } from "./events.js";
 import type { MethodStat } from "./score.js";
@@ -114,6 +115,11 @@ export class WarmStart {
     const persistence = options.persistence;
     this.#maxAgeMs = nonNegative(persistence?.maxAge, "maxAge", DEFAULT_SCORE_MAX_AGE_MS);
     this.#saveIntervalMs = nonNegative(persistence?.saveInterval, "saveInterval", DEFAULT_SCORE_SAVE_INTERVAL_MS);
+    if (this.#saveIntervalMs > MAX_TIMER_MS) {
+      throw new Error(
+        `smart-rpc persist.saveInterval must be from 0 to ${MAX_TIMER_MS} milliseconds, got ${String(this.#saveIntervalMs)}.`,
+      );
+    }
   }
 
   scores(): ScoreSnapshot {

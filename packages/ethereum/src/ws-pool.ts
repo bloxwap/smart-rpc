@@ -6,7 +6,7 @@
  * @module
  */
 
-import { DEFAULT_MAX_AHEAD } from "@smart-rpc/core/constants";
+import { DEFAULT_MAX_AHEAD, MAX_TIMER_MS } from "@smart-rpc/core/constants";
 import { toError } from "@smart-rpc/core/error-util";
 import { redactToError, urlRedactionPairs } from "@smart-rpc/core/http-util";
 import { parseQuantity } from "@smart-rpc/core/quantity";
@@ -121,20 +121,20 @@ export function createWebSocketPool(options: WebSocketPoolOptions): WebSocketPoo
     );
   }
   const timeout = options.timeout ?? DEFAULT_TIMEOUT_MS;
-  if (!Number.isFinite(timeout) || timeout <= 0) {
-    throw new Error(`createWebSocketPool() timeout must be a positive finite number, got ${String(timeout)}.`);
+  if (!Number.isFinite(timeout) || timeout <= 0 || timeout > MAX_TIMER_MS) {
+    throw new Error(`createWebSocketPool() timeout must be a positive finite number up to ${MAX_TIMER_MS}ms, got ${String(timeout)}.`);
   }
   const heartbeatInterval =
     options.heartbeatInterval === undefined ? DEFAULT_HEARTBEAT_INTERVAL_MS : options.heartbeatInterval;
-  if (heartbeatInterval !== false && (!Number.isFinite(heartbeatInterval) || heartbeatInterval <= 0)) {
+  if (heartbeatInterval !== false && (!Number.isFinite(heartbeatInterval) || heartbeatInterval <= 0 || heartbeatInterval > MAX_TIMER_MS)) {
     throw new Error(
-      `createWebSocketPool() heartbeatInterval must be a positive finite number or false, got ${String(heartbeatInterval)}.`,
+      `createWebSocketPool() heartbeatInterval must be a positive finite number up to ${MAX_TIMER_MS}ms or false, got ${String(heartbeatInterval)}.`,
     );
   }
   const heartbeatTimeout = options.heartbeatTimeout ?? Math.min(timeout, DEFAULT_HEARTBEAT_TIMEOUT_MS);
-  if (!Number.isFinite(heartbeatTimeout) || heartbeatTimeout <= 0) {
+  if (!Number.isFinite(heartbeatTimeout) || heartbeatTimeout <= 0 || heartbeatTimeout > MAX_TIMER_MS) {
     throw new Error(
-      `createWebSocketPool() heartbeatTimeout must be a positive finite number, got ${String(heartbeatTimeout)}.`,
+      `createWebSocketPool() heartbeatTimeout must be a positive finite number up to ${MAX_TIMER_MS}ms, got ${String(heartbeatTimeout)}.`,
     );
   }
 
@@ -242,7 +242,7 @@ export function createWebSocketPool(options: WebSocketPoolOptions): WebSocketPoo
       onData: (data) => {
         if (closed || conn !== activeConnection || entry.unsubscribed) return;
         noteActivity();
-        if (onHead && entry.options.params[0] === "newHeads") {
+        if (onHead && Array.isArray(entry.options.params) && entry.options.params[0] === "newHeads") {
           const head = extractHead(data);
           if (head) {
             const nowMs = Date.now();

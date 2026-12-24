@@ -60,7 +60,7 @@ export interface PinSource {
 }
 
 export function resolvePin(value: boolean | PinLatestOptions | undefined, skipPrecompiles = false): PinConfig {
-  const options = typeof value === "object" ? value : {};
+  const options = typeof value === "object" && value !== null ? value : {};
   const freshMs = options.freshMs ?? DEFAULT_PIN_FRESH_MS;
   if (!Number.isFinite(freshMs) || freshMs < 0) {
     throw new Error(`smart-rpc pin.freshMs must be a finite number, 0 or more, got ${String(freshMs)}.`);
