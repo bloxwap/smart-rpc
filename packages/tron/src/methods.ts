@@ -31,7 +31,7 @@ export function isTronHttpMethod(method: string): boolean {
 }
 
 /** Safe read-only native Tron FullNode and SolidityNode HTTP endpoints. */
-const SAFE_TRON_HTTP_METHODS: ReadonlySet<string> = new Set([
+const SAFE_TRON_HTTP_METHODS: ReadonlySet<string> = /* @__PURE__ */ new Set([
   "wallet/getnowblock",
   "wallet/getblockbynum",
   "wallet/getblockbyid",
@@ -75,7 +75,7 @@ const SAFE_TRON_HTTP_METHODS: ReadonlySet<string> = new Set([
 ]);
 
 /** Broadcast endpoints that may fail over on transient transport/node errors. */
-const REBROADCAST_TRON_METHODS: ReadonlySet<string> = new Set([
+const REBROADCAST_TRON_METHODS: ReadonlySet<string> = /* @__PURE__ */ new Set([
   "wallet/broadcasttransaction",
   "wallet/broadcasthex",
 ]);
@@ -84,7 +84,7 @@ const REBROADCAST_TRON_METHODS: ReadonlySet<string> = new Set([
 const UNSAFE_TRON_PATTERN = /broadcast|create|deploy|freeze|unfreeze|delegate|undelegate|withdraw|vote|transfer|sign|send|submit|triggersmartcontract/i;
 
 /** Deterministic Tron broadcast error codes that must not fail over. */
-const TERMINAL_TRON_CODES: ReadonlySet<string> = new Set([
+const TERMINAL_TRON_CODES: ReadonlySet<string> = /* @__PURE__ */ new Set([
   "SIGERROR",
   "CONTRACT_VALIDATE_ERROR",
   "CONTRACT_EXE_ERROR",
@@ -98,7 +98,7 @@ const TERMINAL_TRON_CODES: ReadonlySet<string> = new Set([
 ]);
 
 /** Native Tron HTTP methods that answer from the moving head. */
-const HEAD_SENSITIVE_TRON_HTTP: ReadonlySet<string> = new Set([
+const HEAD_SENSITIVE_TRON_HTTP: ReadonlySet<string> = /* @__PURE__ */ new Set([
   "wallet/getnowblock",
   "wallet/getblockbylatestnum",
   "wallet/getaccount",
@@ -117,7 +117,7 @@ const HEAD_SENSITIVE_TRON_HTTP: ReadonlySet<string> = new Set([
 ]);
 
 /** Finalized SolidityNode HTTP queries that stay immutable once non-empty. */
-const IMMUTABLE_TRON_HTTP: ReadonlySet<string> = new Set([
+const IMMUTABLE_TRON_HTTP: ReadonlySet<string> = /* @__PURE__ */ new Set([
   "walletsolidity/getblockbynum",
   "walletsolidity/getblockbyid",
   "walletsolidity/gettransactionbyid",
@@ -126,7 +126,7 @@ const IMMUTABLE_TRON_HTTP: ReadonlySet<string> = new Set([
 ]);
 
 /** Latest-bounded native Tron HTTP queries suitable for short head-bound caching. */
-const LATEST_TRON_HTTP: ReadonlySet<string> = new Set([
+const LATEST_TRON_HTTP: ReadonlySet<string> = /* @__PURE__ */ new Set([
   "wallet/getnowblock",
   "wallet/getaccount",
   "wallet/getaccountresource",
@@ -144,7 +144,7 @@ const LATEST_TRON_HTTP: ReadonlySet<string> = new Set([
 ]);
 
 /** Safe JSON-RPC reads allowed on Tron's `/jsonrpc` endpoint. */
-const IMMUTABLE_JSONRPC_METHODS: ReadonlySet<string> = new Set([
+const IMMUTABLE_JSONRPC_METHODS: ReadonlySet<string> = /* @__PURE__ */ new Set([
   "eth_chainId",
   "net_version",
   "web3_clientVersion",

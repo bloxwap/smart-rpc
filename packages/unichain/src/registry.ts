@@ -32,54 +32,73 @@ const reviewedAt = "2026-12-17";
  */
 const blockTags = ["latest", "pending"] as const;
 
-export const UNICHAIN_MAINNET_REGISTRY: readonly UnichainPublicRpcEndpoint[] = [
+/** @internal Runtime-only defaults without documentation provenance metadata. */
+export const UNICHAIN_MAINNET_RUNTIME_ENDPOINTS: readonly EthereumEndpointConfig[] = [
   {
-    id: "unichain-official",
-    provider: "Unichain",
     url: UNICHAIN_RPC_URL,
-    sourceUrls: [officialSource, chainlistSource],
-    reviewedAt,
     unsupportedMethods: filterMethods,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 10 },
   },
   {
-    id: "unichain-drpc",
-    provider: "dRPC",
     url: "https://unichain.drpc.org",
-    webSocketUrl: "wss://unichain.drpc.org",
-    sourceUrls: [chainlistSource, "https://drpc.org/chainlist/unichain-mainnet-rpc", "https://drpc.org/docs/howitworks/ratelimiting"],
-    reviewedAt,
     unsupportedMethods: filterMethods,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 3, maxLogBlockRange: 100 },
   },
   {
-    id: "unichain-sentio",
-    provider: "Sentio",
     url: "https://unichain-mainnet.rpc.sentio.xyz",
-    sourceUrls: [chainlistSource, "https://docs.sentio.xyz/docs/supported-network"],
-    reviewedAt,
     unsupportedMethods: filterMethods,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 5, maxLogBlockRange: 100 },
   },
   {
-    id: "unichain-tenderly",
-    provider: "Tenderly",
     url: "https://unichain.gateway.tenderly.co",
-    webSocketUrl: "wss://unichain.gateway.tenderly.co",
-    sourceUrls: [chainlistSource, "https://docs.tenderly.co/node-rpc/rpc-reference"],
-    reviewedAt,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 5 },
   },
   {
-    id: "unichain-publicnode",
-    provider: "PublicNode",
     url: "https://unichain-rpc.publicnode.com",
-    webSocketUrl: "wss://unichain-rpc.publicnode.com",
-    sourceUrls: [chainlistSource, "https://unichain.publicnode.com/"],
-    reviewedAt,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: false, batch: true, maxBatchSize: 10 },
   },
 ];
 
+const UNICHAIN_MAINNET_METADATA = [
+  {
+    id: "unichain-official",
+    provider: "Unichain",
+    sourceUrls: [officialSource, chainlistSource],
+    reviewedAt,
+  },
+  {
+    id: "unichain-drpc",
+    provider: "dRPC",
+    webSocketUrl: "wss://unichain.drpc.org",
+    sourceUrls: [chainlistSource, "https://drpc.org/chainlist/unichain-mainnet-rpc", "https://drpc.org/docs/howitworks/ratelimiting"],
+    reviewedAt,
+  },
+  {
+    id: "unichain-sentio",
+    provider: "Sentio",
+    sourceUrls: [chainlistSource, "https://docs.sentio.xyz/docs/supported-network"],
+    reviewedAt,
+  },
+  {
+    id: "unichain-tenderly",
+    provider: "Tenderly",
+    webSocketUrl: "wss://unichain.gateway.tenderly.co",
+    sourceUrls: [chainlistSource, "https://docs.tenderly.co/node-rpc/rpc-reference"],
+    reviewedAt,
+  },
+  {
+    id: "unichain-publicnode",
+    provider: "PublicNode",
+    webSocketUrl: "wss://unichain-rpc.publicnode.com",
+    sourceUrls: [chainlistSource, "https://unichain.publicnode.com/"],
+    reviewedAt,
+  },
+] as const;
+
+const buildRegistry = (): readonly UnichainPublicRpcEndpoint[] =>
+  UNICHAIN_MAINNET_RUNTIME_ENDPOINTS.map((endpoint, index) => ({ ...UNICHAIN_MAINNET_METADATA[index]!, ...endpoint }));
+
+export const UNICHAIN_MAINNET_REGISTRY: readonly UnichainPublicRpcEndpoint[] = /* @__PURE__ */ buildRegistry();
+
 const endpointUrls = (entries: readonly { readonly url: string }[]): readonly string[] => entries.map(({ url }) => url);
-export const UNICHAIN_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(UNICHAIN_MAINNET_REGISTRY);
+export const UNICHAIN_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(UNICHAIN_MAINNET_RUNTIME_ENDPOINTS);

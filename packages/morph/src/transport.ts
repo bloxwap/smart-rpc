@@ -1,7 +1,7 @@
 import type { RpcPool } from "@smart-rpc/core";
 import { evmTransport, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
-import { MORPH_MAINNET_REGISTRY } from "./registry.js";
+import { MORPH_MAINNET_RUNTIME_ENDPOINTS } from "./registry.js";
 
 export const MORPH_CHAIN_ID = 2818;
 export const MORPH_MAINNET_CAIP = "eip155:2818";
@@ -18,7 +18,7 @@ export function morph(options: MorphOptions = {}): RpcPool {
     ...options,
     chainId: MORPH_CHAIN_ID,
     chainIds: [MORPH_MAINNET_CAIP],
-    endpoints: options.endpoints ?? MORPH_MAINNET_REGISTRY,
+    endpoints: options.endpoints ?? MORPH_MAINNET_RUNTIME_ENDPOINTS,
     blockTimeMs: options.blockTimeMs ?? MORPH_BLOCK_TIME_MS,
   });
 }

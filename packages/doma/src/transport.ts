@@ -1,7 +1,7 @@
 import type { RpcPool } from "@smart-rpc/core";
 import { evmTransport, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
-import { DOMA_MAINNET_REGISTRY } from "./registry.js";
+import { DOMA_MAINNET_RUNTIME_ENDPOINTS } from "./registry.js";
 
 export const DOMA_CHAIN_ID = 97477;
 export const DOMA_MAINNET_CAIP = "eip155:97477";
@@ -18,7 +18,7 @@ export function doma(options: DomaOptions = {}): RpcPool {
     ...options,
     chainId: DOMA_CHAIN_ID,
     chainIds: [DOMA_MAINNET_CAIP],
-    endpoints: options.endpoints ?? DOMA_MAINNET_REGISTRY,
+    endpoints: options.endpoints ?? DOMA_MAINNET_RUNTIME_ENDPOINTS,
     blockTimeMs: options.blockTimeMs ?? DOMA_BLOCK_TIME_MS,
   });
 }

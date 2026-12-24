@@ -29,27 +29,40 @@ const reviewedAt = "2026-12-17";
  */
 const blockTags = ["latest","pending","safe","finalized","earliest"] as const;
 
-export const DOMA_MAINNET_REGISTRY: readonly DomaPublicRpcEndpoint[] = [
+/** @internal Runtime-only defaults without documentation provenance metadata. */
+export const DOMA_MAINNET_RUNTIME_ENDPOINTS: readonly EthereumEndpointConfig[] = [
   {
-    id: "doma-official",
-    provider: "Doma",
     url: DOMA_RPC_URL,
-    sourceUrls: [chainlistSource, officialSource],
-    reviewedAt,
     unsupportedMethods: filterMethods,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 10 },
   },
   {
-    id: "doma-drpc",
-    provider: "dRPC",
     url: "https://doma.drpc.org",
-    webSocketUrl: "wss://doma.drpc.org",
-    sourceUrls: [chainlistSource, "https://drpc.org/chainlist/doma-mainnet-rpc", "https://drpc.org/docs/howitworks/ratelimiting"],
-    reviewedAt,
     unsupportedMethods: filterMethods,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 3, maxLogBlockRange: 100 },
   },
 ];
 
+const DOMA_MAINNET_METADATA = [
+  {
+    id: "doma-official",
+    provider: "Doma",
+    sourceUrls: [chainlistSource, officialSource],
+    reviewedAt,
+  },
+  {
+    id: "doma-drpc",
+    provider: "dRPC",
+    webSocketUrl: "wss://doma.drpc.org",
+    sourceUrls: [chainlistSource, "https://drpc.org/chainlist/doma-mainnet-rpc", "https://drpc.org/docs/howitworks/ratelimiting"],
+    reviewedAt,
+  },
+] as const;
+
+const buildRegistry = (): readonly DomaPublicRpcEndpoint[] =>
+  DOMA_MAINNET_RUNTIME_ENDPOINTS.map((endpoint, index) => ({ ...DOMA_MAINNET_METADATA[index]!, ...endpoint }));
+
+export const DOMA_MAINNET_REGISTRY: readonly DomaPublicRpcEndpoint[] = /* @__PURE__ */ buildRegistry();
+
 const endpointUrls = (entries: readonly { readonly url: string }[]): readonly string[] => entries.map(({ url }) => url);
-export const DOMA_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(DOMA_MAINNET_REGISTRY);
+export const DOMA_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(DOMA_MAINNET_RUNTIME_ENDPOINTS);

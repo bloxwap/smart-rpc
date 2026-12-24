@@ -32,54 +32,73 @@ const reviewedAt = "2026-12-17";
  */
 const blockTags = ["latest", "pending"] as const;
 
-export const LINEA_MAINNET_REGISTRY: readonly LineaPublicRpcEndpoint[] = [
+/** @internal Runtime-only defaults without documentation provenance metadata. */
+export const LINEA_MAINNET_RUNTIME_ENDPOINTS: readonly EthereumEndpointConfig[] = [
   {
-    id: "linea-drpc",
-    provider: "dRPC",
     url: "https://linea.drpc.org",
-    webSocketUrl: "wss://linea.drpc.org",
-    sourceUrls: [chainlistSource, "https://drpc.org/chainlist/linea-mainnet-rpc", "https://drpc.org/docs/howitworks/ratelimiting"],
-    reviewedAt,
     unsupportedMethods: filterMethods,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 3, maxLogBlockRange: 100 },
   },
   {
-    id: "linea-sentio",
-    provider: "Sentio",
     url: "https://linea.rpc.sentio.xyz",
-    sourceUrls: [chainlistSource, "https://docs.sentio.xyz/docs/supported-network"],
-    reviewedAt,
     unsupportedMethods: filterMethods,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 5, maxLogBlockRange: 100 },
   },
   {
-    id: "linea-official",
-    provider: "Linea",
     url: LINEA_RPC_URL,
-    webSocketUrl: "wss://rpc.linea.build",
-    sourceUrls: [officialSource, chainlistSource],
-    reviewedAt,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 10 },
   },
   {
-    id: "linea-publicnode",
-    provider: "PublicNode",
     url: "https://linea-rpc.publicnode.com",
-    webSocketUrl: "wss://linea-rpc.publicnode.com",
-    sourceUrls: [chainlistSource, "https://linea.publicnode.com/"],
-    reviewedAt,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: false, batch: true, maxBatchSize: 10, maxLogBlockRange: 100 },
   },
   {
-    id: "linea-tenderly",
-    provider: "Tenderly",
     url: "https://linea.gateway.tenderly.co",
-    webSocketUrl: "wss://linea.gateway.tenderly.co",
-    sourceUrls: [chainlistSource, "https://docs.tenderly.co/node-rpc/rpc-reference"],
-    reviewedAt,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 10 },
   },
 ];
 
+const LINEA_MAINNET_METADATA = [
+  {
+    id: "linea-drpc",
+    provider: "dRPC",
+    webSocketUrl: "wss://linea.drpc.org",
+    sourceUrls: [chainlistSource, "https://drpc.org/chainlist/linea-mainnet-rpc", "https://drpc.org/docs/howitworks/ratelimiting"],
+    reviewedAt,
+  },
+  {
+    id: "linea-sentio",
+    provider: "Sentio",
+    sourceUrls: [chainlistSource, "https://docs.sentio.xyz/docs/supported-network"],
+    reviewedAt,
+  },
+  {
+    id: "linea-official",
+    provider: "Linea",
+    webSocketUrl: "wss://rpc.linea.build",
+    sourceUrls: [officialSource, chainlistSource],
+    reviewedAt,
+  },
+  {
+    id: "linea-publicnode",
+    provider: "PublicNode",
+    webSocketUrl: "wss://linea-rpc.publicnode.com",
+    sourceUrls: [chainlistSource, "https://linea.publicnode.com/"],
+    reviewedAt,
+  },
+  {
+    id: "linea-tenderly",
+    provider: "Tenderly",
+    webSocketUrl: "wss://linea.gateway.tenderly.co",
+    sourceUrls: [chainlistSource, "https://docs.tenderly.co/node-rpc/rpc-reference"],
+    reviewedAt,
+  },
+] as const;
+
+const buildRegistry = (): readonly LineaPublicRpcEndpoint[] =>
+  LINEA_MAINNET_RUNTIME_ENDPOINTS.map((endpoint, index) => ({ ...LINEA_MAINNET_METADATA[index]!, ...endpoint }));
+
+export const LINEA_MAINNET_REGISTRY: readonly LineaPublicRpcEndpoint[] = /* @__PURE__ */ buildRegistry();
+
 const endpointUrls = (entries: readonly { readonly url: string }[]): readonly string[] => entries.map(({ url }) => url);
-export const LINEA_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(LINEA_MAINNET_REGISTRY);
+export const LINEA_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(LINEA_MAINNET_RUNTIME_ENDPOINTS);

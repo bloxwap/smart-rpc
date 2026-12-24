@@ -29,45 +29,62 @@ const reviewedAt = "2026-12-17";
  */
 const blockTags = ["latest","pending","safe","finalized","earliest"] as const;
 
-export const MANTA_MAINNET_REGISTRY: readonly MantaPublicRpcEndpoint[] = [
+/** @internal Runtime-only defaults without documentation provenance metadata. */
+export const MANTA_MAINNET_RUNTIME_ENDPOINTS: readonly EthereumEndpointConfig[] = [
   {
-    id: "manta-official",
-    provider: "Manta Network",
     url: MANTA_RPC_URL,
-    webSocketUrl: "wss://pacific-rpc.manta.network/ws",
-    sourceUrls: [chainlistSource, officialSource],
-    reviewedAt,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 10 },
   },
   {
-    id: "manta-sentio",
-    provider: "Sentio",
     url: "https://manta-pacific-mainnet.rpc.sentio.xyz",
-    sourceUrls: [chainlistSource, "https://docs.sentio.xyz/docs/supported-network"],
-    reviewedAt,
     unsupportedMethods: filterMethods,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 5, maxLogBlockRange: 10 },
   },
   {
-    id: "manta-caldera",
-    provider: "Caldera",
     url: "https://manta-pacific.calderachain.xyz/http",
-    webSocketUrl: "wss://manta-pacific.calderachain.xyz/ws",
-    sourceUrls: [chainlistSource, "https://docs.caldera.xyz/"],
-    reviewedAt,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 10 },
   },
   {
-    id: "manta-pocket",
-    provider: "Pocket Network",
     url: "https://manta.api.pocket.network",
-    sourceUrls: [chainlistSource, "https://pocket.network/"],
-    reviewedAt,
     rps: 33,
     unsupportedMethods: filterMethods,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 10 },
   },
 ];
 
+const MANTA_MAINNET_METADATA = [
+  {
+    id: "manta-official",
+    provider: "Manta Network",
+    webSocketUrl: "wss://pacific-rpc.manta.network/ws",
+    sourceUrls: [chainlistSource, officialSource],
+    reviewedAt,
+  },
+  {
+    id: "manta-sentio",
+    provider: "Sentio",
+    sourceUrls: [chainlistSource, "https://docs.sentio.xyz/docs/supported-network"],
+    reviewedAt,
+  },
+  {
+    id: "manta-caldera",
+    provider: "Caldera",
+    webSocketUrl: "wss://manta-pacific.calderachain.xyz/ws",
+    sourceUrls: [chainlistSource, "https://docs.caldera.xyz/"],
+    reviewedAt,
+  },
+  {
+    id: "manta-pocket",
+    provider: "Pocket Network",
+    sourceUrls: [chainlistSource, "https://pocket.network/"],
+    reviewedAt,
+  },
+] as const;
+
+const buildRegistry = (): readonly MantaPublicRpcEndpoint[] =>
+  MANTA_MAINNET_RUNTIME_ENDPOINTS.map((endpoint, index) => ({ ...MANTA_MAINNET_METADATA[index]!, ...endpoint }));
+
+export const MANTA_MAINNET_REGISTRY: readonly MantaPublicRpcEndpoint[] = /* @__PURE__ */ buildRegistry();
+
 const endpointUrls = (entries: readonly { readonly url: string }[]): readonly string[] => entries.map(({ url }) => url);
-export const MANTA_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(MANTA_MAINNET_REGISTRY);
+export const MANTA_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(MANTA_MAINNET_RUNTIME_ENDPOINTS);

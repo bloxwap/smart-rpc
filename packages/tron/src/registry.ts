@@ -95,6 +95,98 @@ export interface TronPublicRpcEndpoint extends TronEndpointConfig {
   readonly reviewedAt: string;
 }
 
+const TRON_MAINNET_RUNTIME_ENDPOINTS: readonly TronEndpointConfig[] = [
+  {
+    url: "https://tron.drpc.org",
+    jsonRpcUrl: "https://tron.drpc.org",
+    rps: 4,
+    burst: 8,
+    capabilities: { httpApi: false, jsonRpc: true, batch: true, maxBatchSize: 3 },
+  },
+  {
+    url: "https://tron.rpc.sentio.xyz",
+    jsonRpcUrl: "https://tron.rpc.sentio.xyz",
+    rps: 4,
+    burst: 8,
+    capabilities: { httpApi: false, jsonRpc: true, batch: true, maxBatchSize: 5 },
+  },
+  {
+    url: "https://tron-rpc.publicnode.com",
+    jsonRpcUrl: "https://tron-rpc.publicnode.com/jsonrpc",
+    rps: 4,
+    burst: 8,
+    capabilities: { httpApi: true, jsonRpc: true, batch: true, maxBatchSize: 10 },
+  },
+  {
+    url: "https://api.trongrid.io",
+    jsonRpcUrl: "https://api.trongrid.io/jsonrpc",
+    // Keyless TronGrid enforces a 300 credits/s burst cap with 5s suspension; keep conservative local allowance.
+    rps: 1,
+    burst: 2,
+    capabilities: { httpApi: true, jsonRpc: true, batch: false },
+  },
+  {
+    url: "https://tron.api.pocket.network",
+    jsonRpcUrl: "https://tron.api.pocket.network/jsonrpc",
+    // Published public portal limit: 2,000 requests per IP per minute (~33 rps).
+    rps: 33,
+    capabilities: { httpApi: true, jsonRpc: true, batch: true, maxBatchSize: 10 },
+  },
+];
+
+const TRON_SHASTA_RUNTIME_ENDPOINTS: readonly TronEndpointConfig[] = [
+  {
+    url: "https://api.shasta.trongrid.io",
+    jsonRpcUrl: "https://api.shasta.trongrid.io/jsonrpc",
+    rps: 1,
+    burst: 2,
+    capabilities: { httpApi: true, jsonRpc: true, batch: false },
+  },
+  {
+    url: "https://tron-shasta.drpc.org",
+    jsonRpcUrl: "https://tron-shasta.drpc.org",
+    rps: 4,
+    burst: 8,
+    capabilities: { httpApi: false, jsonRpc: true, batch: true, maxBatchSize: 3 },
+  },
+];
+
+const TRON_NILE_RUNTIME_ENDPOINTS: readonly TronEndpointConfig[] = [
+  {
+    url: "https://nile.trongrid.io",
+    jsonRpcUrl: "https://nile.trongrid.io/jsonrpc",
+    rps: 1,
+    burst: 2,
+    capabilities: { httpApi: true, jsonRpc: true, batch: false },
+  },
+  {
+    url: "https://api.nileex.io",
+    rps: 2,
+    burst: 4,
+    capabilities: { httpApi: true, jsonRpc: false, batch: false },
+  },
+  {
+    url: "https://tron-nile.drpc.org",
+    jsonRpcUrl: "https://tron-nile.drpc.org",
+    rps: 4,
+    burst: 8,
+    capabilities: { httpApi: false, jsonRpc: true, batch: true, maxBatchSize: 3 },
+  },
+];
+
+interface TronRegistryMeta {
+  readonly id: string;
+  readonly provider: string;
+  readonly sourceUrls: readonly string[];
+  readonly reviewedAt: string;
+}
+
+const buildTronRegistry = (
+  endpoints: readonly TronEndpointConfig[],
+  metadata: readonly TronRegistryMeta[],
+): readonly TronPublicRpcEndpoint[] =>
+  endpoints.map((endpoint, index) => ({ ...metadata[index]!, ...endpoint }));
+
 /**
  * Verified public Tron mainnet endpoints (live-probed 2026-12-03).
  *
@@ -102,130 +194,49 @@ export interface TronPublicRpcEndpoint extends TronEndpointConfig {
  * - dRPC serves `/jsonrpc` at root (`httpApi: false` on the keyless tier, which rejects `/wallet/*` with HTTP 400).
  * - Keyless TronGrid enforces tight credit bursts (observed HTTP 429 on 5-request bursts) and uses `rps: 1, burst: 2`.
  */
-export const TRON_MAINNET_REGISTRY: readonly TronPublicRpcEndpoint[] = [
-  {
-    id: "tron-drpc",
-    url: "https://tron.drpc.org",
-    jsonRpcUrl: "https://tron.drpc.org",
-    provider: "dRPC",
-    sourceUrls: ["https://drpc.org/chainlist/tron-mainnet-rpc"],
-    reviewedAt: "2026-12-08",
-    rps: 4,
-    burst: 8,
-    capabilities: { httpApi: false, jsonRpc: true, batch: true, maxBatchSize: 3 },
-  },
-  {
-    id: "tron-sentio",
-    url: "https://tron.rpc.sentio.xyz",
-    jsonRpcUrl: "https://tron.rpc.sentio.xyz",
-    provider: "Sentio",
-    sourceUrls: ["https://docs.sentio.xyz/docs/supported-network"],
-    reviewedAt: "2026-12-08",
-    rps: 4,
-    burst: 8,
-    capabilities: { httpApi: false, jsonRpc: true, batch: true, maxBatchSize: 5 },
-  },
-  {
-    id: "tron-publicnode",
-    url: "https://tron-rpc.publicnode.com",
-    jsonRpcUrl: "https://tron-rpc.publicnode.com/jsonrpc",
-    provider: "PublicNode",
-    sourceUrls: ["https://tron.publicnode.com/"],
-    reviewedAt: "2026-12-08",
-    rps: 4,
-    burst: 8,
-    capabilities: { httpApi: true, jsonRpc: true, batch: true, maxBatchSize: 10 },
-  },
-  {
-    id: "tron-trongrid",
-    url: "https://api.trongrid.io",
-    jsonRpcUrl: "https://api.trongrid.io/jsonrpc",
-    provider: "TronGrid",
-    sourceUrls: ["https://developers.tron.network/docs/networks", "https://www.trongrid.io/"],
-    reviewedAt: "2026-12-08",
-    // Keyless TronGrid enforces a 300 credits/s burst cap with 5s suspension; keep conservative local allowance.
-    rps: 1,
-    burst: 2,
-    capabilities: { httpApi: true, jsonRpc: true, batch: false },
-  },
-  {
-    id: "tron-pocket",
-    url: "https://tron.api.pocket.network",
-    jsonRpcUrl: "https://tron.api.pocket.network/jsonrpc",
-    provider: "Pocket Network",
-    sourceUrls: ["https://docs.pocket.network/developers/supported-chains/"],
-    reviewedAt: "2026-12-08",
-    // Published public portal limit: 2,000 requests per IP per minute (~33 rps).
-    rps: 33,
-    capabilities: { httpApi: true, jsonRpc: true, batch: true, maxBatchSize: 10 },
-  },
-];
+export const TRON_MAINNET_REGISTRY: readonly TronPublicRpcEndpoint[] = /* @__PURE__ */ buildTronRegistry(
+  TRON_MAINNET_RUNTIME_ENDPOINTS,
+  [
+    { id: "tron-drpc", provider: "dRPC", sourceUrls: ["https://drpc.org/chainlist/tron-mainnet-rpc"], reviewedAt: "2026-12-08" },
+    { id: "tron-sentio", provider: "Sentio", sourceUrls: ["https://docs.sentio.xyz/docs/supported-network"], reviewedAt: "2026-12-08" },
+    { id: "tron-publicnode", provider: "PublicNode", sourceUrls: ["https://tron.publicnode.com/"], reviewedAt: "2026-12-08" },
+    { id: "tron-trongrid", provider: "TronGrid", sourceUrls: ["https://developers.tron.network/docs/networks", "https://www.trongrid.io/"], reviewedAt: "2026-12-08" },
+    { id: "tron-pocket", provider: "Pocket Network", sourceUrls: ["https://docs.pocket.network/developers/supported-chains/"], reviewedAt: "2026-12-08" },
+  ],
+);
 
 /** Verified public Tron Shasta testnet endpoints (live-probed 2026-12-03). */
-export const TRON_SHASTA_REGISTRY: readonly TronPublicRpcEndpoint[] = [
-  {
-    id: "tron-shasta-trongrid",
-    url: "https://api.shasta.trongrid.io",
-    jsonRpcUrl: "https://api.shasta.trongrid.io/jsonrpc",
-    provider: "TronGrid",
-    sourceUrls: ["https://developers.tron.network/docs/networks"],
-    reviewedAt: "2026-12-03",
-    rps: 1,
-    burst: 2,
-    capabilities: { httpApi: true, jsonRpc: true, batch: false },
-  },
-  {
-    id: "tron-shasta-drpc",
-    url: "https://tron-shasta.drpc.org",
-    jsonRpcUrl: "https://tron-shasta.drpc.org",
-    provider: "dRPC",
-    sourceUrls: ["https://drpc.org/chainlist/tron-shasta-rpc"],
-    reviewedAt: "2026-12-03",
-    rps: 4,
-    burst: 8,
-    capabilities: { httpApi: false, jsonRpc: true, batch: true, maxBatchSize: 3 },
-  },
-];
+export const TRON_SHASTA_REGISTRY: readonly TronPublicRpcEndpoint[] = /* @__PURE__ */ buildTronRegistry(
+  TRON_SHASTA_RUNTIME_ENDPOINTS,
+  [
+    { id: "tron-shasta-trongrid", provider: "TronGrid", sourceUrls: ["https://developers.tron.network/docs/networks"], reviewedAt: "2026-12-03" },
+    { id: "tron-shasta-drpc", provider: "dRPC", sourceUrls: ["https://drpc.org/chainlist/tron-shasta-rpc"], reviewedAt: "2026-12-03" },
+  ],
+);
 
 /** Verified public Tron Nile testnet endpoints (live-probed 2026-12-03). */
-export const TRON_NILE_REGISTRY: readonly TronPublicRpcEndpoint[] = [
-  {
-    id: "tron-nile-trongrid",
-    url: "https://nile.trongrid.io",
-    jsonRpcUrl: "https://nile.trongrid.io/jsonrpc",
-    provider: "TronGrid",
-    sourceUrls: ["https://developers.tron.network/docs/networks"],
-    reviewedAt: "2026-12-03",
-    rps: 1,
-    burst: 2,
-    capabilities: { httpApi: true, jsonRpc: true, batch: false },
-  },
-  {
-    id: "tron-nile-official",
-    url: "https://api.nileex.io",
-    provider: "Nile Testnet",
-    sourceUrls: ["https://nileex.io/"],
-    reviewedAt: "2026-12-03",
-    rps: 2,
-    burst: 4,
-    capabilities: { httpApi: true, jsonRpc: false, batch: false },
-  },
-  {
-    id: "tron-nile-drpc",
-    url: "https://tron-nile.drpc.org",
-    jsonRpcUrl: "https://tron-nile.drpc.org",
-    provider: "dRPC",
-    sourceUrls: ["https://drpc.org/chainlist/tron-nile-rpc"],
-    reviewedAt: "2026-12-03",
-    rps: 4,
-    burst: 8,
-    capabilities: { httpApi: false, jsonRpc: true, batch: true, maxBatchSize: 3 },
-  },
-];
+export const TRON_NILE_REGISTRY: readonly TronPublicRpcEndpoint[] = /* @__PURE__ */ buildTronRegistry(
+  TRON_NILE_RUNTIME_ENDPOINTS,
+  [
+    { id: "tron-nile-trongrid", provider: "TronGrid", sourceUrls: ["https://developers.tron.network/docs/networks"], reviewedAt: "2026-12-03" },
+    { id: "tron-nile-official", provider: "Nile Testnet", sourceUrls: ["https://nileex.io/"], reviewedAt: "2026-12-03" },
+    { id: "tron-nile-drpc", provider: "dRPC", sourceUrls: ["https://drpc.org/chainlist/tron-nile-rpc"], reviewedAt: "2026-12-03" },
+  ],
+);
 
-export const TRON_MAINNET_ENDPOINTS: readonly string[] = TRON_MAINNET_REGISTRY.map(({ url }) => url);
-export const TRON_SHASTA_ENDPOINTS: readonly string[] = TRON_SHASTA_REGISTRY.map(({ url }) => url);
-export const TRON_NILE_ENDPOINTS: readonly string[] = TRON_NILE_REGISTRY.map(({ url }) => url);
+const endpointUrls = (entries: readonly { readonly url: string }[]): readonly string[] =>
+  entries.map(({ url }) => url);
+
+export const TRON_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(TRON_MAINNET_RUNTIME_ENDPOINTS);
+export const TRON_SHASTA_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(TRON_SHASTA_RUNTIME_ENDPOINTS);
+export const TRON_NILE_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(TRON_NILE_RUNTIME_ENDPOINTS);
+
+/** @internal Runtime-only Tron defaults without documentation provenance metadata. */
+export function defaultRuntimeEndpoints(network: TronNetwork): readonly TronEndpointConfig[] {
+  if (network === "shasta") return TRON_SHASTA_RUNTIME_ENDPOINTS;
+  if (network === "nile") return TRON_NILE_RUNTIME_ENDPOINTS;
+  return TRON_MAINNET_RUNTIME_ENDPOINTS;
+}
 
 export function defaultEndpoints(network: TronNetwork): readonly TronPublicRpcEndpoint[] {
   if (network === "shasta") return TRON_SHASTA_REGISTRY;

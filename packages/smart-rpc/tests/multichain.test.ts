@@ -113,6 +113,26 @@ const nonEvmCanaries: Readonly<Record<string, string>> = {
 };
 
 const pureConstantCases = [
+  ["ethereum", "ETHEREUM_MAINNET_CAIP"],
+  ["bsc", "BSC_CHAIN_ID"],
+  ["polygon", "POLYGON_CHAIN_ID"],
+  ["base", "BASE_CHAIN_ID"],
+  ["arbitrum", "ARBITRUM_CHAIN_ID"],
+  ["monad", "MONAD_CHAIN_ID"],
+  ["xlayer", "XLAYER_CHAIN_ID"],
+  ["robinhood", "ROBINHOOD_CHAIN_ID"],
+  ["hyperevm", "HYPEREVM_CHAIN_ID"],
+  ["plasma", "PLASMA_CHAIN_ID"],
+  ["ink", "INK_CHAIN_ID"],
+  ["optimism", "OPTIMISM_CHAIN_ID"],
+  ["opbnb", "OPBNB_CHAIN_ID"],
+  ["arc", "ARC_CHAIN_ID"],
+  ["etherlink", "ETHERLINK_CHAIN_ID"],
+  ["avalanche", "AVALANCHE_CHAIN_ID"],
+  ["celo", "CELO_CHAIN_ID"],
+  ["gnosis", "GNOSIS_CHAIN_ID"],
+  ["mantle", "MANTLE_CHAIN_ID"],
+  ["flare", "FLARE_CHAIN_ID"],
   ["unichain", "UNICHAIN_CHAIN_ID"],
   ["worldchain", "WORLDCHAIN_CHAIN_ID"],
   ["linea", "LINEA_CHAIN_ID"],
@@ -144,6 +164,8 @@ const pureConstantCases = [
   ["zora", "ZORA_CHAIN_ID"],
   ["mythos", "MYTHOS_CHAIN_ID"],
   ["zircuit", "ZIRCUIT_CHAIN_ID"],
+  ["solana", "SOLANA_MAINNET_CAIP"],
+  ["tron", "TRON_MAINNET_CHAIN_ID"],
   ["eclipse", "ECLIPSE_MAINNET_CAIP"],
   ["bitcoin", "BITCOIN_MAINNET_CAIP"],
   ["ton", "TON_MAINNET_CAIP"],
@@ -289,8 +311,41 @@ describe("all published transports", () => {
     const output = result.outputFiles[0]!.text;
     expect(output).not.toMatch(/from ["']viem/);
     expect(output).not.toContain("g.alchemy.com/v2");
+    expect(output).not.toContain("v8 ignore");
     for (const nonEvm of nonEvmChains) expect(output).not.toMatch(new RegExp(`function ${nonEvm}\\(`));
     for (const [name] of chains) expect(output).not.toMatch(new RegExp(`function ${name}\\(`));
+  });
+
+  test.concurrent("bundling a root scalar constant drops pool, providers, and coverage comments", async () => {
+    const result = await bundle({
+      stdin: { contents: 'export { DEFAULT_IDENTITY_REFRESH_MS } from "./dist/index.js";', resolveDir: directory },
+      bundle: true, write: false, format: "esm", platform: "node", external: ["viem"], treeShaking: true, minify: true, logLevel: "error",
+    });
+    const output = result.outputFiles[0]!.text;
+    expect(output.length).toBeLessThan(200);
+    expect(output).not.toContain("v8 ignore");
+    expect(output).not.toContain("g.alchemy.com");
+  });
+
+  test.concurrent("bundling a transport factory drops unread registry provenance metadata", async () => {
+    const result = await bundle({
+      stdin: {
+        contents: [
+          'export { ethereum } from "./dist/ethereum.js";',
+          'export { base } from "./dist/base.js";',
+          'export { hyperevm } from "./dist/hyperevm.js";',
+          'export { solana } from "./dist/solana.js";',
+          'export { tron } from "./dist/tron.js";',
+        ].join("\n"),
+        resolveDir: directory,
+      },
+      bundle: true, write: false, format: "esm", platform: "node", external: ["viem"], treeShaking: true, minify: true, logLevel: "error",
+    });
+    const output = result.outputFiles[0]!.text;
+    expect(output).not.toContain("sourceUrls");
+    expect(output).not.toContain("reviewedAt");
+    expect(output).not.toContain("chainlist.org");
+    expect(output).not.toContain("v8 ignore");
   });
 
   test.concurrent("bundling only createProviders from root excludes all transports, public registries, and viem", async () => {

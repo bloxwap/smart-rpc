@@ -29,42 +29,59 @@ const reviewedAt = "2026-12-17";
  */
 const blockTags = ["latest","pending","safe","finalized","earliest"] as const;
 
-export const MORPH_MAINNET_REGISTRY: readonly MorphPublicRpcEndpoint[] = [
+/** @internal Runtime-only defaults without documentation provenance metadata. */
+export const MORPH_MAINNET_RUNTIME_ENDPOINTS: readonly EthereumEndpointConfig[] = [
   {
-    id: "morph-drpc",
-    provider: "dRPC",
     url: "https://morph.drpc.org",
-    webSocketUrl: "wss://morph.drpc.org",
-    sourceUrls: [chainlistSource, "https://drpc.org/chainlist/morph-mainnet-rpc", "https://drpc.org/docs/howitworks/ratelimiting"],
-    reviewedAt,
     unsupportedMethods: filterMethods,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 3, maxLogBlockRange: 100 },
   },
   {
-    id: "morph-official",
-    provider: "Morph",
     url: MORPH_RPC_URL,
-    sourceUrls: [chainlistSource, officialSource],
-    reviewedAt,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 10 },
   },
   {
-    id: "morph-bgw",
-    provider: "Morph BGW",
     url: "https://rpc-bgw.morph.network",
-    sourceUrls: [chainlistSource, officialSource],
-    reviewedAt,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 10 },
   },
   {
-    id: "morph-quicknode",
-    provider: "Morph QuickNode",
     url: "https://rpc-quicknode.morph.network",
-    sourceUrls: [chainlistSource, officialSource],
-    reviewedAt,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 10 },
   },
 ];
 
+const MORPH_MAINNET_METADATA = [
+  {
+    id: "morph-drpc",
+    provider: "dRPC",
+    webSocketUrl: "wss://morph.drpc.org",
+    sourceUrls: [chainlistSource, "https://drpc.org/chainlist/morph-mainnet-rpc", "https://drpc.org/docs/howitworks/ratelimiting"],
+    reviewedAt,
+  },
+  {
+    id: "morph-official",
+    provider: "Morph",
+    sourceUrls: [chainlistSource, officialSource],
+    reviewedAt,
+  },
+  {
+    id: "morph-bgw",
+    provider: "Morph BGW",
+    sourceUrls: [chainlistSource, officialSource],
+    reviewedAt,
+  },
+  {
+    id: "morph-quicknode",
+    provider: "Morph QuickNode",
+    sourceUrls: [chainlistSource, officialSource],
+    reviewedAt,
+  },
+] as const;
+
+const buildRegistry = (): readonly MorphPublicRpcEndpoint[] =>
+  MORPH_MAINNET_RUNTIME_ENDPOINTS.map((endpoint, index) => ({ ...MORPH_MAINNET_METADATA[index]!, ...endpoint }));
+
+export const MORPH_MAINNET_REGISTRY: readonly MorphPublicRpcEndpoint[] = /* @__PURE__ */ buildRegistry();
+
 const endpointUrls = (entries: readonly { readonly url: string }[]): readonly string[] => entries.map(({ url }) => url);
-export const MORPH_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(MORPH_MAINNET_REGISTRY);
+export const MORPH_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(MORPH_MAINNET_RUNTIME_ENDPOINTS);

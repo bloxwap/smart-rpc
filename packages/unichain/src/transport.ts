@@ -1,7 +1,7 @@
 import type { RpcPool } from "@smart-rpc/core";
 import { evmTransport, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
-import { UNICHAIN_MAINNET_REGISTRY } from "./registry.js";
+import { UNICHAIN_MAINNET_RUNTIME_ENDPOINTS } from "./registry.js";
 
 export const UNICHAIN_CHAIN_ID = 130;
 export const UNICHAIN_MAINNET_CAIP = "eip155:130";
@@ -18,7 +18,7 @@ export function unichain(options: UnichainOptions = {}): RpcPool {
     ...options,
     chainId: UNICHAIN_CHAIN_ID,
     chainIds: [UNICHAIN_MAINNET_CAIP],
-    endpoints: options.endpoints ?? UNICHAIN_MAINNET_REGISTRY,
+    endpoints: options.endpoints ?? UNICHAIN_MAINNET_RUNTIME_ENDPOINTS,
     blockTimeMs: options.blockTimeMs ?? UNICHAIN_BLOCK_TIME_MS,
   });
 }

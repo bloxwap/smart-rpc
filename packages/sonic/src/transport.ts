@@ -1,7 +1,7 @@
 import type { RpcPool } from "@smart-rpc/core";
 import { evmTransport, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
-import { SONIC_MAINNET_REGISTRY } from "./registry.js";
+import { SONIC_MAINNET_RUNTIME_ENDPOINTS } from "./registry.js";
 
 export const SONIC_CHAIN_ID = 146;
 export const SONIC_MAINNET_CAIP = "eip155:146";
@@ -18,7 +18,7 @@ export function sonic(options: SonicOptions = {}): RpcPool {
     ...options,
     chainId: SONIC_CHAIN_ID,
     chainIds: [SONIC_MAINNET_CAIP],
-    endpoints: options.endpoints ?? SONIC_MAINNET_REGISTRY,
+    endpoints: options.endpoints ?? SONIC_MAINNET_RUNTIME_ENDPOINTS,
     blockTimeMs: options.blockTimeMs ?? SONIC_BLOCK_TIME_MS,
   });
 }

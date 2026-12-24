@@ -1,7 +1,7 @@
 import type { RpcPool } from "@smart-rpc/core";
 import { evmTransport, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
-import { RONIN_MAINNET_REGISTRY } from "./registry.js";
+import { RONIN_MAINNET_RUNTIME_ENDPOINTS } from "./registry.js";
 
 export const RONIN_CHAIN_ID = 2020;
 export const RONIN_MAINNET_CAIP = "eip155:2020";
@@ -18,7 +18,7 @@ export function ronin(options: RoninOptions = {}): RpcPool {
     ...options,
     chainId: RONIN_CHAIN_ID,
     chainIds: [RONIN_MAINNET_CAIP],
-    endpoints: options.endpoints ?? RONIN_MAINNET_REGISTRY,
+    endpoints: options.endpoints ?? RONIN_MAINNET_RUNTIME_ENDPOINTS,
     blockTimeMs: options.blockTimeMs ?? RONIN_BLOCK_TIME_MS,
   });
 }

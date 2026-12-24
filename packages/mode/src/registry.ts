@@ -29,25 +29,38 @@ const reviewedAt = "2026-12-17";
  */
 const blockTags = ["latest","pending","safe","finalized","earliest"] as const;
 
-export const MODE_MAINNET_REGISTRY: readonly ModePublicRpcEndpoint[] = [
+/** @internal Runtime-only defaults without documentation provenance metadata. */
+export const MODE_MAINNET_RUNTIME_ENDPOINTS: readonly EthereumEndpointConfig[] = [
   {
-    id: "mode-sentio",
-    provider: "Sentio",
     url: "https://mode-mainnet.rpc.sentio.xyz",
-    sourceUrls: [chainlistSource, "https://docs.sentio.xyz/docs/supported-network"],
-    reviewedAt,
     unsupportedMethods: filterMethods,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 5, maxLogBlockRange: 10 },
   },
   {
-    id: "mode-official",
-    provider: "Mode",
     url: MODE_RPC_URL,
-    sourceUrls: [chainlistSource, officialSource],
-    reviewedAt,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 10 },
   },
 ];
 
+const MODE_MAINNET_METADATA = [
+  {
+    id: "mode-sentio",
+    provider: "Sentio",
+    sourceUrls: [chainlistSource, "https://docs.sentio.xyz/docs/supported-network"],
+    reviewedAt,
+  },
+  {
+    id: "mode-official",
+    provider: "Mode",
+    sourceUrls: [chainlistSource, officialSource],
+    reviewedAt,
+  },
+] as const;
+
+const buildRegistry = (): readonly ModePublicRpcEndpoint[] =>
+  MODE_MAINNET_RUNTIME_ENDPOINTS.map((endpoint, index) => ({ ...MODE_MAINNET_METADATA[index]!, ...endpoint }));
+
+export const MODE_MAINNET_REGISTRY: readonly ModePublicRpcEndpoint[] = /* @__PURE__ */ buildRegistry();
+
 const endpointUrls = (entries: readonly { readonly url: string }[]): readonly string[] => entries.map(({ url }) => url);
-export const MODE_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(MODE_MAINNET_REGISTRY);
+export const MODE_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(MODE_MAINNET_RUNTIME_ENDPOINTS);

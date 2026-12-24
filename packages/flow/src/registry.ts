@@ -20,16 +20,27 @@ const reviewedAt = "2026-12-17";
  */
 const blockTags = ["latest","pending","safe","finalized","earliest"] as const;
 
-export const FLOW_MAINNET_REGISTRY: readonly FlowPublicRpcEndpoint[] = [
+/** @internal Runtime-only defaults without documentation provenance metadata. */
+export const FLOW_MAINNET_RUNTIME_ENDPOINTS: readonly EthereumEndpointConfig[] = [
   {
-    id: "flow-official",
-    provider: "Flow",
     url: FLOW_RPC_URL,
-    sourceUrls: [chainlistSource, officialSource],
-    reviewedAt,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 10 },
   },
 ];
 
+const FLOW_MAINNET_METADATA = [
+  {
+    id: "flow-official",
+    provider: "Flow",
+    sourceUrls: [chainlistSource, officialSource],
+    reviewedAt,
+  },
+] as const;
+
+const buildRegistry = (): readonly FlowPublicRpcEndpoint[] =>
+  FLOW_MAINNET_RUNTIME_ENDPOINTS.map((endpoint, index) => ({ ...FLOW_MAINNET_METADATA[index]!, ...endpoint }));
+
+export const FLOW_MAINNET_REGISTRY: readonly FlowPublicRpcEndpoint[] = /* @__PURE__ */ buildRegistry();
+
 const endpointUrls = (entries: readonly { readonly url: string }[]): readonly string[] => entries.map(({ url }) => url);
-export const FLOW_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(FLOW_MAINNET_REGISTRY);
+export const FLOW_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(FLOW_MAINNET_RUNTIME_ENDPOINTS);

@@ -15,7 +15,7 @@ export interface ArbitrumBlockFields {
 }
 
 /** Addresses from the official Nitro precompile reference. */
-export const ARBITRUM_PRECOMPILES = Object.freeze({
+export const ARBITRUM_PRECOMPILES = /* @__PURE__ */ Object.freeze({
   arbSys: "0x0000000000000000000000000000000000000064",
   arbGasInfo: "0x000000000000000000000000000000000000006c",
   arbWasm: "0x0000000000000000000000000000000000000071",

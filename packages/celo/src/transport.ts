@@ -1,7 +1,7 @@
 import type { RpcPool } from "@smart-rpc/core";
 import { evmTransport, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
-import { CELO_MAINNET_REGISTRY, CELO_SEPOLIA_REGISTRY } from "./registry.js";
+import { CELO_MAINNET_RUNTIME_ENDPOINTS, CELO_SEPOLIA_RUNTIME_ENDPOINTS } from "./registry.js";
 
 export const CELO_CHAIN_ID = 42220;
 export const CELO_MAINNET_CAIP = "eip155:42220";
@@ -33,7 +33,7 @@ export function celo(options: CeloOptions = {}): RpcPool {
     ...options,
     chainId,
     chainIds: [`eip155:${chainId}`],
-    endpoints: options.endpoints ?? (chainId === CELO_CHAIN_ID ? CELO_MAINNET_REGISTRY : CELO_SEPOLIA_REGISTRY),
+    endpoints: options.endpoints ?? (chainId === CELO_CHAIN_ID ? CELO_MAINNET_RUNTIME_ENDPOINTS : CELO_SEPOLIA_RUNTIME_ENDPOINTS),
     blockTimeMs: options.blockTimeMs ?? CELO_BLOCK_TIME_MS,
   });
 }

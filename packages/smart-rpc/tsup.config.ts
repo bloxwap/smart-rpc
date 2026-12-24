@@ -72,10 +72,14 @@ export default defineConfig({
     resolve: [/^@smart-rpc\//],
   },
   clean: true,
-  sourcemap: true,
+  sourcemap: false,
+  minifySyntax: true,
   treeshake: true,
   splitting: true,
   target: "es2022",
   external: ["viem"],
   noExternal: [/^@smart-rpc\//],
+  esbuildOptions(options) {
+    options.legalComments = "none";
+  },
 });

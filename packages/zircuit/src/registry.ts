@@ -29,25 +29,38 @@ const reviewedAt = "2026-12-17";
  */
 const blockTags = ["latest","pending","safe","finalized","earliest"] as const;
 
-export const ZIRCUIT_MAINNET_REGISTRY: readonly ZircuitPublicRpcEndpoint[] = [
+/** @internal Runtime-only defaults without documentation provenance metadata. */
+export const ZIRCUIT_MAINNET_RUNTIME_ENDPOINTS: readonly EthereumEndpointConfig[] = [
   {
-    id: "zircuit-official",
-    provider: "Zircuit",
     url: ZIRCUIT_RPC_URL,
-    sourceUrls: [chainlistSource, officialSource],
-    reviewedAt,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: false, batch: true, maxBatchSize: 10 },
   },
   {
-    id: "zircuit-sentio",
-    provider: "Sentio",
     url: "https://zircuit.rpc.sentio.xyz",
-    sourceUrls: [chainlistSource, "https://docs.sentio.xyz/docs/supported-network"],
-    reviewedAt,
     unsupportedMethods: filterMethods,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 5, maxLogBlockRange: 10 },
   },
 ];
 
+const ZIRCUIT_MAINNET_METADATA = [
+  {
+    id: "zircuit-official",
+    provider: "Zircuit",
+    sourceUrls: [chainlistSource, officialSource],
+    reviewedAt,
+  },
+  {
+    id: "zircuit-sentio",
+    provider: "Sentio",
+    sourceUrls: [chainlistSource, "https://docs.sentio.xyz/docs/supported-network"],
+    reviewedAt,
+  },
+] as const;
+
+const buildRegistry = (): readonly ZircuitPublicRpcEndpoint[] =>
+  ZIRCUIT_MAINNET_RUNTIME_ENDPOINTS.map((endpoint, index) => ({ ...ZIRCUIT_MAINNET_METADATA[index]!, ...endpoint }));
+
+export const ZIRCUIT_MAINNET_REGISTRY: readonly ZircuitPublicRpcEndpoint[] = /* @__PURE__ */ buildRegistry();
+
 const endpointUrls = (entries: readonly { readonly url: string }[]): readonly string[] => entries.map(({ url }) => url);
-export const ZIRCUIT_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(ZIRCUIT_MAINNET_REGISTRY);
+export const ZIRCUIT_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(ZIRCUIT_MAINNET_RUNTIME_ENDPOINTS);

@@ -1,7 +1,7 @@
 import type { RpcPool } from "@smart-rpc/core";
 import { evmTransport, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
-import { GENSYN_MAINNET_REGISTRY } from "./registry.js";
+import { GENSYN_MAINNET_RUNTIME_ENDPOINTS } from "./registry.js";
 
 export const GENSYN_CHAIN_ID = 685689;
 export const GENSYN_MAINNET_CAIP = "eip155:685689";
@@ -18,7 +18,7 @@ export function gensyn(options: GensynOptions = {}): RpcPool {
     ...options,
     chainId: GENSYN_CHAIN_ID,
     chainIds: [GENSYN_MAINNET_CAIP],
-    endpoints: options.endpoints ?? GENSYN_MAINNET_REGISTRY,
+    endpoints: options.endpoints ?? GENSYN_MAINNET_RUNTIME_ENDPOINTS,
     blockTimeMs: options.blockTimeMs ?? GENSYN_BLOCK_TIME_MS,
   });
 }

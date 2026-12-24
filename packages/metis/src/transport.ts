@@ -1,7 +1,7 @@
 import type { RpcPool } from "@smart-rpc/core";
 import { evmTransport, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
-import { METIS_MAINNET_REGISTRY } from "./registry.js";
+import { METIS_MAINNET_RUNTIME_ENDPOINTS } from "./registry.js";
 
 export const METIS_CHAIN_ID = 1088;
 export const METIS_MAINNET_CAIP = "eip155:1088";
@@ -18,7 +18,7 @@ export function metis(options: MetisOptions = {}): RpcPool {
     ...options,
     chainId: METIS_CHAIN_ID,
     chainIds: [METIS_MAINNET_CAIP],
-    endpoints: options.endpoints ?? METIS_MAINNET_REGISTRY,
+    endpoints: options.endpoints ?? METIS_MAINNET_RUNTIME_ENDPOINTS,
     blockTimeMs: options.blockTimeMs ?? METIS_BLOCK_TIME_MS,
   });
 }

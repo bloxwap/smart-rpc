@@ -2,7 +2,7 @@ import { evmCachePolicy } from "@smart-rpc/core/evm-cache";
 import type { RpcPool } from "@smart-rpc/core/types";
 import { evmTransport, type EthereumEndpoint, type EthereumEndpointConfig, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
-import { AVALANCHE_MAINNET_REGISTRY, AVALANCHE_READ_METHODS, AVALANCHE_RPC_METHODS } from "./registry.js";
+import { AVALANCHE_MAINNET_RUNTIME_ENDPOINTS, AVALANCHE_READ_METHODS, AVALANCHE_RPC_METHODS } from "./registry.js";
 
 export const AVALANCHE_CHAIN_ID = 43114;
 export const AVALANCHE_MAINNET_CAIP = "eip155:43114";
@@ -22,7 +22,7 @@ export function avalanche(options: AvalancheOptions = {}): RpcPool {
     ...options,
     chainId: AVALANCHE_CHAIN_ID,
     chainIds: [AVALANCHE_MAINNET_CAIP],
-    endpoints: (options.endpoints ?? AVALANCHE_MAINNET_REGISTRY).map(endpointConfig),
+    endpoints: (options.endpoints ?? AVALANCHE_MAINNET_RUNTIME_ENDPOINTS).map(endpointConfig),
     cachePolicy: options.cachePolicy ?? evmCachePolicy({ logs: false }),
     safeMethods: [...AVALANCHE_READ_METHODS, ...(options.safeMethods ?? [])],
     blockTimeMs: options.blockTimeMs ?? AVALANCHE_BLOCK_TIME_MS,
@@ -38,7 +38,7 @@ function endpointConfig(input: EthereumEndpoint): EthereumEndpointConfig {
        path !== (url.protocol.startsWith("ws") ? "/ext/bc/C/ws" : "/ext/bc/C/rpc"))) {
     throw new Error("avalanche() requires a C-Chain execution RPC endpoint; atomic, P-Chain and X-Chain APIs are separate.");
   }
-  const known = AVALANCHE_MAINNET_REGISTRY.find(({ url: endpoint }) => endpoint.replace(/\/+$/, "") === config.url.replace(/\/+$/, ""));
+  const known = AVALANCHE_MAINNET_RUNTIME_ENDPOINTS.find(({ url: endpoint }) => endpoint.replace(/\/+$/, "") === config.url.replace(/\/+$/, ""));
   const supportedMethods = config.supportedMethods ?? known?.supportedMethods ?? AVALANCHE_RPC_METHODS;
   if (supportedMethods.some((method) => !/^(?:eth_|net_|web3_|debug_|trace_|txpool_)/.test(method))) {
     throw new Error("avalanche() only accepts C-Chain execution methods; use a separate client for Avalanche atomic and consensus APIs.");

@@ -29,27 +29,40 @@ const reviewedAt = "2026-12-17";
  */
 const blockTags = ["latest","pending","safe","finalized","earliest"] as const;
 
-export const PLUME_MAINNET_REGISTRY: readonly PlumePublicRpcEndpoint[] = [
+/** @internal Runtime-only defaults without documentation provenance metadata. */
+export const PLUME_MAINNET_RUNTIME_ENDPOINTS: readonly EthereumEndpointConfig[] = [
   {
-    id: "plume-drpc",
-    provider: "dRPC",
     url: "https://plume-mainnet.drpc.org",
-    webSocketUrl: "wss://plume-mainnet.drpc.org",
-    sourceUrls: [chainlistSource, "https://drpc.org/chainlist/plume-mainnet-rpc", "https://drpc.org/docs/howitworks/ratelimiting"],
-    reviewedAt,
     unsupportedMethods: filterMethods,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: false, batch: true, maxBatchSize: 3, maxLogBlockRange: 100 },
   },
   {
-    id: "plume-official",
-    provider: "Plume",
     url: PLUME_RPC_URL,
-    webSocketUrl: "wss://rpc.plume.org",
-    sourceUrls: [chainlistSource, officialSource],
-    reviewedAt,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 10 },
   },
 ];
 
+const PLUME_MAINNET_METADATA = [
+  {
+    id: "plume-drpc",
+    provider: "dRPC",
+    webSocketUrl: "wss://plume-mainnet.drpc.org",
+    sourceUrls: [chainlistSource, "https://drpc.org/chainlist/plume-mainnet-rpc", "https://drpc.org/docs/howitworks/ratelimiting"],
+    reviewedAt,
+  },
+  {
+    id: "plume-official",
+    provider: "Plume",
+    webSocketUrl: "wss://rpc.plume.org",
+    sourceUrls: [chainlistSource, officialSource],
+    reviewedAt,
+  },
+] as const;
+
+const buildRegistry = (): readonly PlumePublicRpcEndpoint[] =>
+  PLUME_MAINNET_RUNTIME_ENDPOINTS.map((endpoint, index) => ({ ...PLUME_MAINNET_METADATA[index]!, ...endpoint }));
+
+export const PLUME_MAINNET_REGISTRY: readonly PlumePublicRpcEndpoint[] = /* @__PURE__ */ buildRegistry();
+
 const endpointUrls = (entries: readonly { readonly url: string }[]): readonly string[] => entries.map(({ url }) => url);
-export const PLUME_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(PLUME_MAINNET_REGISTRY);
+export const PLUME_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(PLUME_MAINNET_RUNTIME_ENDPOINTS);

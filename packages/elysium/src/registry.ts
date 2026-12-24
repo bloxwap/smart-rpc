@@ -31,35 +31,50 @@ const reviewedAt = "2026-12-17";
  */
 const blockTags = ["latest", "pending", "safe", "finalized", "earliest"] as const;
 
-export const ELYSIUM_MAINNET_REGISTRY: readonly ElysiumPublicRpcEndpoint[] = [
+/** @internal Runtime-only defaults without documentation provenance metadata. */
+export const ELYSIUM_MAINNET_RUNTIME_ENDPOINTS: readonly EthereumEndpointConfig[] = [
   {
-    id: "elysium-drpc",
-    provider: "dRPC",
     url: "https://elysium.drpc.org",
-    webSocketUrl: "wss://elysium.drpc.org",
-    sourceUrls: [chainlistSource, "https://drpc.org/chainlist/elysium-mainnet-rpc", "https://drpc.org/docs/howitworks/ratelimiting"],
-    reviewedAt,
     unsupportedMethods: filterMethods,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 3, maxLogBlockRange: 100 },
   },
   {
-    id: "elysium-publicnode",
-    provider: "PublicNode",
     url: "https://elysium-rpc.publicnode.com",
-    webSocketUrl: "wss://elysium-rpc.publicnode.com",
-    sourceUrls: [chainlistSource, "https://www.publicnode.com/"],
-    reviewedAt,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: false, batch: true, maxBatchSize: 10 },
   },
   {
-    id: "elysium-official",
-    provider: "Elysium",
     url: ELYSIUM_RPC_URL,
-    sourceUrls: [officialSource, chainlistSource],
-    reviewedAt,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 10 },
   },
 ];
 
+const ELYSIUM_MAINNET_METADATA = [
+  {
+    id: "elysium-drpc",
+    provider: "dRPC",
+    webSocketUrl: "wss://elysium.drpc.org",
+    sourceUrls: [chainlistSource, "https://drpc.org/chainlist/elysium-mainnet-rpc", "https://drpc.org/docs/howitworks/ratelimiting"],
+    reviewedAt,
+  },
+  {
+    id: "elysium-publicnode",
+    provider: "PublicNode",
+    webSocketUrl: "wss://elysium-rpc.publicnode.com",
+    sourceUrls: [chainlistSource, "https://www.publicnode.com/"],
+    reviewedAt,
+  },
+  {
+    id: "elysium-official",
+    provider: "Elysium",
+    sourceUrls: [officialSource, chainlistSource],
+    reviewedAt,
+  },
+] as const;
+
+const buildRegistry = (): readonly ElysiumPublicRpcEndpoint[] =>
+  ELYSIUM_MAINNET_RUNTIME_ENDPOINTS.map((endpoint, index) => ({ ...ELYSIUM_MAINNET_METADATA[index]!, ...endpoint }));
+
+export const ELYSIUM_MAINNET_REGISTRY: readonly ElysiumPublicRpcEndpoint[] = /* @__PURE__ */ buildRegistry();
+
 const endpointUrls = (entries: readonly { readonly url: string }[]): readonly string[] => entries.map(({ url }) => url);
-export const ELYSIUM_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(ELYSIUM_MAINNET_REGISTRY);
+export const ELYSIUM_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(ELYSIUM_MAINNET_RUNTIME_ENDPOINTS);

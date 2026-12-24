@@ -32,55 +32,74 @@ const reviewedAt = "2026-12-17";
  */
 const blockTags = ["latest", "pending"] as const;
 
-export const SCROLL_MAINNET_REGISTRY: readonly ScrollPublicRpcEndpoint[] = [
+/** @internal Runtime-only defaults without documentation provenance metadata. */
+export const SCROLL_MAINNET_RUNTIME_ENDPOINTS: readonly EthereumEndpointConfig[] = [
   {
-    id: "scroll-drpc",
-    provider: "dRPC",
     url: "https://scroll.drpc.org",
-    webSocketUrl: "wss://scroll.drpc.org",
-    sourceUrls: [chainlistSource, "https://drpc.org/chainlist/scroll-mainnet-rpc", "https://drpc.org/docs/howitworks/ratelimiting"],
-    reviewedAt,
     unsupportedMethods: filterMethods,
     capabilities: { blockTags, archive: true, debug: false, trace: false, subscriptions: false, pinning: false, batch: true, maxBatchSize: 3, maxLogBlockRange: 100 },
   },
   {
-    id: "scroll-sentio",
-    provider: "Sentio",
     url: "https://scroll.rpc.sentio.xyz",
-    sourceUrls: [chainlistSource, "https://docs.sentio.xyz/docs/supported-network"],
-    reviewedAt,
     unsupportedMethods: filterMethods,
     capabilities: { blockTags, archive: true, debug: false, trace: false, subscriptions: false, pinning: false, batch: true, maxBatchSize: 5, maxLogBlockRange: 100 },
   },
   {
-    id: "scroll-publicnode",
-    provider: "PublicNode",
     url: "https://scroll-rpc.publicnode.com",
-    webSocketUrl: "wss://scroll-rpc.publicnode.com",
-    sourceUrls: [chainlistSource, "https://scroll.publicnode.com/"],
-    reviewedAt,
     capabilities: { blockTags, archive: true, debug: false, trace: false, subscriptions: false, pinning: false, batch: true, maxBatchSize: 10 },
   },
   {
-    id: "scroll-pocket",
-    provider: "Pocket Network",
     url: "https://scroll.api.pocket.network",
-    sourceUrls: [chainlistSource, "https://pocket.network/"],
-    reviewedAt,
     rps: 33,
     unsupportedMethods: filterMethods,
     capabilities: { blockTags, archive: true, debug: false, trace: false, subscriptions: false, pinning: false, batch: true, maxBatchSize: 10 },
   },
   {
-    id: "scroll-official",
-    provider: "Scroll",
     url: SCROLL_RPC_URL,
-    sourceUrls: [officialSource, chainlistSource],
-    reviewedAt,
     unsupportedMethods: filterMethods,
     capabilities: { blockTags, archive: true, debug: false, trace: false, subscriptions: false, pinning: false, batch: true, maxBatchSize: 10 },
   },
 ];
 
+const SCROLL_MAINNET_METADATA = [
+  {
+    id: "scroll-drpc",
+    provider: "dRPC",
+    webSocketUrl: "wss://scroll.drpc.org",
+    sourceUrls: [chainlistSource, "https://drpc.org/chainlist/scroll-mainnet-rpc", "https://drpc.org/docs/howitworks/ratelimiting"],
+    reviewedAt,
+  },
+  {
+    id: "scroll-sentio",
+    provider: "Sentio",
+    sourceUrls: [chainlistSource, "https://docs.sentio.xyz/docs/supported-network"],
+    reviewedAt,
+  },
+  {
+    id: "scroll-publicnode",
+    provider: "PublicNode",
+    webSocketUrl: "wss://scroll-rpc.publicnode.com",
+    sourceUrls: [chainlistSource, "https://scroll.publicnode.com/"],
+    reviewedAt,
+  },
+  {
+    id: "scroll-pocket",
+    provider: "Pocket Network",
+    sourceUrls: [chainlistSource, "https://pocket.network/"],
+    reviewedAt,
+  },
+  {
+    id: "scroll-official",
+    provider: "Scroll",
+    sourceUrls: [officialSource, chainlistSource],
+    reviewedAt,
+  },
+] as const;
+
+const buildRegistry = (): readonly ScrollPublicRpcEndpoint[] =>
+  SCROLL_MAINNET_RUNTIME_ENDPOINTS.map((endpoint, index) => ({ ...SCROLL_MAINNET_METADATA[index]!, ...endpoint }));
+
+export const SCROLL_MAINNET_REGISTRY: readonly ScrollPublicRpcEndpoint[] = /* @__PURE__ */ buildRegistry();
+
 const endpointUrls = (entries: readonly { readonly url: string }[]): readonly string[] => entries.map(({ url }) => url);
-export const SCROLL_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(SCROLL_MAINNET_REGISTRY);
+export const SCROLL_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(SCROLL_MAINNET_RUNTIME_ENDPOINTS);

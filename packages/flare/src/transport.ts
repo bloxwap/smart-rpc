@@ -1,7 +1,7 @@
 import type { HeadLagOptions, RpcPool } from "@smart-rpc/core";
 import { evmTransport, type EthereumEndpoint, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
-import { FLARE_MAINNET_REGISTRY } from "./registry.js";
+import { FLARE_MAINNET_RUNTIME_ENDPOINTS } from "./registry.js";
 
 export const FLARE_CHAIN_ID = 14;
 export const FLARE_MAINNET_CAIP = "eip155:14";
@@ -19,7 +19,7 @@ export interface FlareOptions extends Omit<EthereumOptions, "chainId" | "chainId
 
 /** Flare execution JSON-RPC. FTSO/FDC/DA services are separate APIs. */
 export function flare(options: FlareOptions = {}): RpcPool {
-  const endpoints = (options.endpoints ?? FLARE_MAINNET_REGISTRY).map(checkEndpoint);
+  const endpoints = (options.endpoints ?? FLARE_MAINNET_RUNTIME_ENDPOINTS).map(checkEndpoint);
   return evmTransport({
     ...options,
     chainId: FLARE_CHAIN_ID,
@@ -41,7 +41,7 @@ function checkEndpoint(endpoint: EthereumEndpoint): EthereumEndpoint {
   if (separateService || wrongOfficialPath) {
     throw new Error("flare() requires an execution JSON-RPC endpoint; DA/FDC verifier and other-chain APIs are separate services.");
   }
-  const known = FLARE_MAINNET_REGISTRY.find((entry) => entry.url.replace(/\/$/, "") === url.href.replace(/\/$/, ""));
+  const known = FLARE_MAINNET_RUNTIME_ENDPOINTS.find((entry) => entry.url.replace(/\/$/, "") === url.href.replace(/\/$/, ""));
   if (!known) return endpoint;
   if (typeof endpoint === "string") return known;
   return { ...known, ...endpoint, capabilities: { ...known.capabilities, ...endpoint.capabilities } };

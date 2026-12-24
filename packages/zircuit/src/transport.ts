@@ -1,7 +1,7 @@
 import type { RpcPool } from "@smart-rpc/core";
 import { evmTransport, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
-import { ZIRCUIT_MAINNET_REGISTRY } from "./registry.js";
+import { ZIRCUIT_MAINNET_RUNTIME_ENDPOINTS } from "./registry.js";
 
 export const ZIRCUIT_CHAIN_ID = 48900;
 export const ZIRCUIT_MAINNET_CAIP = "eip155:48900";
@@ -18,7 +18,7 @@ export function zircuit(options: ZircuitOptions = {}): RpcPool {
     ...options,
     chainId: ZIRCUIT_CHAIN_ID,
     chainIds: [ZIRCUIT_MAINNET_CAIP],
-    endpoints: options.endpoints ?? ZIRCUIT_MAINNET_REGISTRY,
+    endpoints: options.endpoints ?? ZIRCUIT_MAINNET_RUNTIME_ENDPOINTS,
     blockTimeMs: options.blockTimeMs ?? ZIRCUIT_BLOCK_TIME_MS,
   });
 }

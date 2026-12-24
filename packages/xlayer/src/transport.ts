@@ -1,7 +1,7 @@
 import type { RpcPool } from "@smart-rpc/core";
 import { evmTransport, type EthereumEndpoint, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
-import { XLAYER_MAINNET_REGISTRY } from "./registry.js";
+import { XLAYER_MAINNET_RUNTIME_ENDPOINTS } from "./registry.js";
 
 export const XLAYER_CHAIN_ID = 196;
 export const XLAYER_MAINNET_CAIP = "eip155:196";
@@ -18,7 +18,7 @@ export function xlayer(options: XLayerOptions = {}): RpcPool {
     ...options,
     chainId: XLAYER_CHAIN_ID,
     chainIds: [XLAYER_MAINNET_CAIP],
-    endpoints: (options.endpoints ?? XLAYER_MAINNET_REGISTRY).map(withPublicDefaults),
+    endpoints: (options.endpoints ?? XLAYER_MAINNET_RUNTIME_ENDPOINTS).map(withPublicDefaults),
     blockTimeMs: options.blockTimeMs ?? XLAYER_BLOCK_TIME_MS,
   });
 }
@@ -26,7 +26,7 @@ export function xlayer(options: XLayerOptions = {}): RpcPool {
 /** Reusing a public URL keeps its shared quota and capability defaults; explicit options win. */
 function withPublicDefaults(endpoint: EthereumEndpoint): EthereumEndpoint {
   const config = typeof endpoint === "string" ? { url: endpoint } : endpoint;
-  const known = XLAYER_MAINNET_REGISTRY.find(({ url }) => config.url.replace(/\/$/, "") === url);
+  const known = XLAYER_MAINNET_RUNTIME_ENDPOINTS.find(({ url }) => config.url.replace(/\/$/, "") === url);
   if (!known) return endpoint;
   return {
     ...known,

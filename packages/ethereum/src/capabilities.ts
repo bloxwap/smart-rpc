@@ -46,10 +46,10 @@ const BLOCK_SLOTS: ReadonlyMap<string, number> = /* @__PURE__ */ new Map([
   ["trace_block", 0],
 ]);
 
-const TAGS: ReadonlySet<string> = new Set(["latest", "pending", "safe", "finalized", "earliest"]);
+const TAGS: ReadonlySet<string> = /* @__PURE__ */ new Set(["latest", "pending", "safe", "finalized", "earliest"]);
 
 /** Methods that execute a call object in params[0], so a call to a precompile needs `precompiles` support. */
-const PRECOMPILE_CALL_METHODS: ReadonlySet<string> = new Set([
+const PRECOMPILE_CALL_METHODS: ReadonlySet<string> = /* @__PURE__ */ new Set([
   "eth_call",
   "eth_estimateGas",
   "eth_createAccessList",

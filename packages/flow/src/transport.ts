@@ -1,7 +1,7 @@
 import type { RpcPool } from "@smart-rpc/core";
 import { evmTransport, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
-import { FLOW_MAINNET_REGISTRY } from "./registry.js";
+import { FLOW_MAINNET_RUNTIME_ENDPOINTS } from "./registry.js";
 
 export const FLOW_CHAIN_ID = 747;
 export const FLOW_MAINNET_CAIP = "eip155:747";
@@ -18,7 +18,7 @@ export function flow(options: FlowOptions = {}): RpcPool {
     ...options,
     chainId: FLOW_CHAIN_ID,
     chainIds: [FLOW_MAINNET_CAIP],
-    endpoints: options.endpoints ?? FLOW_MAINNET_REGISTRY,
+    endpoints: options.endpoints ?? FLOW_MAINNET_RUNTIME_ENDPOINTS,
     blockTimeMs: options.blockTimeMs ?? FLOW_BLOCK_TIME_MS,
   });
 }

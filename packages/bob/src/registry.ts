@@ -29,45 +29,62 @@ const reviewedAt = "2026-12-17";
  */
 const blockTags = ["latest","pending","safe","finalized","earliest"] as const;
 
-export const BOB_MAINNET_REGISTRY: readonly BobPublicRpcEndpoint[] = [
+/** @internal Runtime-only defaults without documentation provenance metadata. */
+export const BOB_MAINNET_RUNTIME_ENDPOINTS: readonly EthereumEndpointConfig[] = [
   {
-    id: "bob-official",
-    provider: "BOB",
     url: BOB_RPC_URL,
-    webSocketUrl: "wss://rpc.gobob.xyz",
-    sourceUrls: [chainlistSource, officialSource],
-    reviewedAt,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 10 },
   },
   {
-    id: "bob-drpc",
-    provider: "dRPC",
     url: "https://bob.drpc.org",
-    webSocketUrl: "wss://bob.drpc.org",
-    sourceUrls: [chainlistSource, "https://drpc.org/chainlist/bob-mainnet-rpc", "https://drpc.org/docs/howitworks/ratelimiting"],
-    reviewedAt,
     unsupportedMethods: filterMethods,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 3, maxLogBlockRange: 100 },
   },
   {
-    id: "bob-sentio",
-    provider: "Sentio",
     url: "https://bob.rpc.sentio.xyz",
-    sourceUrls: [chainlistSource, "https://docs.sentio.xyz/docs/supported-network"],
-    reviewedAt,
     unsupportedMethods: filterMethods,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 5, maxLogBlockRange: 10 },
   },
   {
-    id: "bob-tenderly",
-    provider: "Tenderly",
     url: "https://bob.gateway.tenderly.co",
-    webSocketUrl: "wss://bob.gateway.tenderly.co",
-    sourceUrls: [chainlistSource, "https://docs.tenderly.co/node-rpc/rpc-reference"],
-    reviewedAt,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 10, maxLogBlockRange: 1 },
   },
 ];
 
+const BOB_MAINNET_METADATA = [
+  {
+    id: "bob-official",
+    provider: "BOB",
+    webSocketUrl: "wss://rpc.gobob.xyz",
+    sourceUrls: [chainlistSource, officialSource],
+    reviewedAt,
+  },
+  {
+    id: "bob-drpc",
+    provider: "dRPC",
+    webSocketUrl: "wss://bob.drpc.org",
+    sourceUrls: [chainlistSource, "https://drpc.org/chainlist/bob-mainnet-rpc", "https://drpc.org/docs/howitworks/ratelimiting"],
+    reviewedAt,
+  },
+  {
+    id: "bob-sentio",
+    provider: "Sentio",
+    sourceUrls: [chainlistSource, "https://docs.sentio.xyz/docs/supported-network"],
+    reviewedAt,
+  },
+  {
+    id: "bob-tenderly",
+    provider: "Tenderly",
+    webSocketUrl: "wss://bob.gateway.tenderly.co",
+    sourceUrls: [chainlistSource, "https://docs.tenderly.co/node-rpc/rpc-reference"],
+    reviewedAt,
+  },
+] as const;
+
+const buildRegistry = (): readonly BobPublicRpcEndpoint[] =>
+  BOB_MAINNET_RUNTIME_ENDPOINTS.map((endpoint, index) => ({ ...BOB_MAINNET_METADATA[index]!, ...endpoint }));
+
+export const BOB_MAINNET_REGISTRY: readonly BobPublicRpcEndpoint[] = /* @__PURE__ */ buildRegistry();
+
 const endpointUrls = (entries: readonly { readonly url: string }[]): readonly string[] => entries.map(({ url }) => url);
-export const BOB_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(BOB_MAINNET_REGISTRY);
+export const BOB_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(BOB_MAINNET_RUNTIME_ENDPOINTS);

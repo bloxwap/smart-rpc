@@ -9,13 +9,13 @@
 import type { CacheKind, CachePolicy } from "@smart-rpc/core/cache";
 import { isRateLimitError } from "@smart-rpc/core/evm-methods";
 
-const REBROADCAST = new Set(["sendTransaction", "sendRawTransaction"]);
+const REBROADCAST = /* @__PURE__ */ new Set(["sendTransaction", "sendRawTransaction"]);
 
 /**
  * Known idempotent Solana reads. Anything else, including `sendBundle` and `requestAirdrop`,
  * is sent once: not raced, retried, or coalesced.
  */
-const SAFE_SOLANA_METHODS = new Set([
+const SAFE_SOLANA_METHODS = /* @__PURE__ */ new Set([
   "getAccountInfo",
   "getBalance",
   "getBlock",
@@ -76,7 +76,7 @@ const UNSAFE_SOLANA = /send|sign|submit|airdrop/i;
  * `getSignatureStatuses` are coalesced but not cached: a cached "latest" history query becomes a hot key the read
  * cache would refresh every tick against the expensive history index.
  */
-const CACHEABLE = new Set([
+const CACHEABLE = /* @__PURE__ */ new Set([
   "getBalance",
   "getBlock",
   "getBlockHeight",
@@ -108,10 +108,10 @@ const CACHEABLE = new Set([
   "isBlockhashValid",
 ]);
 
-const IMMUTABLE = new Set(["getGenesisHash", "getEpochSchedule", "getIdentity", "getVersion"]);
+const IMMUTABLE = /* @__PURE__ */ new Set(["getGenesisHash", "getEpochSchedule", "getIdentity", "getVersion"]);
 
 /** Reads of a fixed slot, signature, or cluster constant: a lagging endpoint answers them as well as a fresh one. */
-const FIXED_READS = new Set([
+const FIXED_READS = /* @__PURE__ */ new Set([
   "getBlock",
   "getBlockTime",
   "getBlocks",

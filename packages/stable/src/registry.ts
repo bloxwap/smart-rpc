@@ -29,44 +29,61 @@ const reviewedAt = "2026-12-17";
  */
 const blockTags = ["latest","pending","safe","finalized"] as const;
 
-export const STABLE_MAINNET_REGISTRY: readonly StablePublicRpcEndpoint[] = [
+/** @internal Runtime-only defaults without documentation provenance metadata. */
+export const STABLE_MAINNET_RUNTIME_ENDPOINTS: readonly EthereumEndpointConfig[] = [
   {
-    id: "stable-sentio",
-    provider: "Sentio",
     url: "https://stable-mainnet.rpc.sentio.xyz",
-    sourceUrls: [chainlistSource, "https://docs.sentio.xyz/docs/supported-network"],
-    reviewedAt,
     unsupportedMethods: filterMethods,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 5, maxLogBlockRange: 10 },
   },
   {
-    id: "stable-drpc",
-    provider: "dRPC",
     url: "https://stable-mainnet.drpc.org",
-    webSocketUrl: "wss://stable-mainnet.drpc.org",
-    sourceUrls: [chainlistSource, "https://drpc.org/chainlist/stable-mainnet-rpc", "https://drpc.org/docs/howitworks/ratelimiting"],
-    reviewedAt,
     unsupportedMethods: filterMethods,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: false, batch: true, maxBatchSize: 3, maxLogBlockRange: 1 },
   },
   {
-    id: "stable-tenderly",
-    provider: "Tenderly",
     url: "https://stable.gateway.tenderly.co",
-    webSocketUrl: "wss://stable.gateway.tenderly.co",
-    sourceUrls: [chainlistSource, "https://docs.tenderly.co/node-rpc/rpc-reference"],
-    reviewedAt,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 10, maxLogBlockRange: 10 },
   },
   {
-    id: "stable-official",
-    provider: "Stable",
     url: STABLE_RPC_URL,
-    sourceUrls: [chainlistSource, officialSource],
-    reviewedAt,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: false, batch: true, maxBatchSize: 10 },
   },
 ];
 
+const STABLE_MAINNET_METADATA = [
+  {
+    id: "stable-sentio",
+    provider: "Sentio",
+    sourceUrls: [chainlistSource, "https://docs.sentio.xyz/docs/supported-network"],
+    reviewedAt,
+  },
+  {
+    id: "stable-drpc",
+    provider: "dRPC",
+    webSocketUrl: "wss://stable-mainnet.drpc.org",
+    sourceUrls: [chainlistSource, "https://drpc.org/chainlist/stable-mainnet-rpc", "https://drpc.org/docs/howitworks/ratelimiting"],
+    reviewedAt,
+  },
+  {
+    id: "stable-tenderly",
+    provider: "Tenderly",
+    webSocketUrl: "wss://stable.gateway.tenderly.co",
+    sourceUrls: [chainlistSource, "https://docs.tenderly.co/node-rpc/rpc-reference"],
+    reviewedAt,
+  },
+  {
+    id: "stable-official",
+    provider: "Stable",
+    sourceUrls: [chainlistSource, officialSource],
+    reviewedAt,
+  },
+] as const;
+
+const buildRegistry = (): readonly StablePublicRpcEndpoint[] =>
+  STABLE_MAINNET_RUNTIME_ENDPOINTS.map((endpoint, index) => ({ ...STABLE_MAINNET_METADATA[index]!, ...endpoint }));
+
+export const STABLE_MAINNET_REGISTRY: readonly StablePublicRpcEndpoint[] = /* @__PURE__ */ buildRegistry();
+
 const endpointUrls = (entries: readonly { readonly url: string }[]): readonly string[] => entries.map(({ url }) => url);
-export const STABLE_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(STABLE_MAINNET_REGISTRY);
+export const STABLE_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(STABLE_MAINNET_RUNTIME_ENDPOINTS);

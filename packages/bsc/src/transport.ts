@@ -6,7 +6,7 @@ import {
   type EthereumOptions,
 } from "@smart-rpc/ethereum/evm";
 
-import { BSC_EXTENSION_METHODS, BSC_MAINNET_REGISTRY } from "./registry.js";
+import { BSC_EXTENSION_METHODS, BSC_MAINNET_RUNTIME_ENDPOINTS } from "./registry.js";
 
 export const BSC_CHAIN_ID = 56;
 export const BSC_MAINNET_CAIP = "eip155:56";
@@ -23,7 +23,7 @@ export function bsc(options: BscOptions = {}): RpcPool {
     ...options,
     chainId: BSC_CHAIN_ID,
     chainIds: [BSC_MAINNET_CAIP],
-    endpoints: (options.endpoints ?? BSC_MAINNET_REGISTRY).map(configureEndpoint),
+    endpoints: (options.endpoints ?? BSC_MAINNET_RUNTIME_ENDPOINTS).map(configureEndpoint),
     blockTimeMs: options.blockTimeMs ?? BSC_BLOCK_TIME_MS,
     nonIdempotentMethods: ["eth_newFinalizedHeaderFilter", ...(options.nonIdempotentMethods ?? [])],
   });
@@ -32,7 +32,7 @@ export function bsc(options: BscOptions = {}): RpcPool {
 /** Preserve documented restrictions/budgets when a public default is supplied as a URL. */
 function configureEndpoint(endpoint: EthereumEndpoint): EthereumEndpoint {
   const config: EthereumEndpointConfig = typeof endpoint === "string" ? { url: endpoint } : endpoint;
-  const known = BSC_MAINNET_REGISTRY.find(({ url }) => url.replace(/\/$/, "") === config.url.replace(/\/$/, ""));
+  const known = BSC_MAINNET_RUNTIME_ENDPOINTS.find(({ url }) => url.replace(/\/$/, "") === config.url.replace(/\/$/, ""));
   const undeclaredExtensions = BSC_EXTENSION_METHODS.filter((method) => !config.supportedMethods?.includes(method));
   return {
     ...known,

@@ -29,35 +29,50 @@ const reviewedAt = "2026-12-17";
  */
 const blockTags = ["latest","pending","safe","finalized","earliest"] as const;
 
-export const APECHAIN_MAINNET_REGISTRY: readonly ApeChainPublicRpcEndpoint[] = [
+/** @internal Runtime-only defaults without documentation provenance metadata. */
+export const APECHAIN_MAINNET_RUNTIME_ENDPOINTS: readonly EthereumEndpointConfig[] = [
   {
-    id: "apechain-drpc",
-    provider: "dRPC",
     url: "https://apechain.drpc.org",
-    webSocketUrl: "wss://apechain.drpc.org",
-    sourceUrls: [chainlistSource, "https://drpc.org/chainlist/apechain-mainnet-rpc", "https://drpc.org/docs/howitworks/ratelimiting"],
-    reviewedAt,
     unsupportedMethods: filterMethods,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 3, maxLogBlockRange: 100 },
   },
   {
-    id: "apechain-official",
-    provider: "ApeChain",
     url: APECHAIN_RPC_URL,
-    sourceUrls: [chainlistSource, officialSource],
-    reviewedAt,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 10 },
   },
   {
-    id: "apechain-caldera",
-    provider: "Caldera",
     url: "https://apechain.calderachain.xyz/http",
-    webSocketUrl: "wss://apechain.calderachain.xyz/ws",
-    sourceUrls: [chainlistSource, "https://docs.caldera.xyz/"],
-    reviewedAt,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 10 },
   },
 ];
 
+const APECHAIN_MAINNET_METADATA = [
+  {
+    id: "apechain-drpc",
+    provider: "dRPC",
+    webSocketUrl: "wss://apechain.drpc.org",
+    sourceUrls: [chainlistSource, "https://drpc.org/chainlist/apechain-mainnet-rpc", "https://drpc.org/docs/howitworks/ratelimiting"],
+    reviewedAt,
+  },
+  {
+    id: "apechain-official",
+    provider: "ApeChain",
+    sourceUrls: [chainlistSource, officialSource],
+    reviewedAt,
+  },
+  {
+    id: "apechain-caldera",
+    provider: "Caldera",
+    webSocketUrl: "wss://apechain.calderachain.xyz/ws",
+    sourceUrls: [chainlistSource, "https://docs.caldera.xyz/"],
+    reviewedAt,
+  },
+] as const;
+
+const buildRegistry = (): readonly ApeChainPublicRpcEndpoint[] =>
+  APECHAIN_MAINNET_RUNTIME_ENDPOINTS.map((endpoint, index) => ({ ...APECHAIN_MAINNET_METADATA[index]!, ...endpoint }));
+
+export const APECHAIN_MAINNET_REGISTRY: readonly ApeChainPublicRpcEndpoint[] = /* @__PURE__ */ buildRegistry();
+
 const endpointUrls = (entries: readonly { readonly url: string }[]): readonly string[] => entries.map(({ url }) => url);
-export const APECHAIN_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(APECHAIN_MAINNET_REGISTRY);
+export const APECHAIN_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(APECHAIN_MAINNET_RUNTIME_ENDPOINTS);

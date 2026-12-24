@@ -191,7 +191,11 @@ const HYPEREVM_EXTENSION_METHODS: readonly string[] = [
   "eth_getSystemTxsByBlockNumber",
 ];
 
-const ALCHEMY_SLUGS: ReadonlyMap<string, string> = /* @__PURE__ */ new Map(Object.entries({
+function stringMap(entries: Readonly<Record<string, string>>): ReadonlyMap<string, string> {
+  return new Map(Object.entries(entries));
+}
+
+const ALCHEMY_SLUGS: ReadonlyMap<string, string> = /* @__PURE__ */ stringMap({
   "eip155:1": "eth-mainnet",
   "eip155:10": "opt-mainnet",
   "eip155:25": "cronos-mainnet",
@@ -245,9 +249,9 @@ const ALCHEMY_SLUGS: ReadonlyMap<string, string> = /* @__PURE__ */ new Map(Objec
   "bitcoin:mainnet": "bitcoin-mainnet",
   "ton:mainnet": "ton-mainnet",
   "ton:-239": "ton-mainnet",
-}));
+});
 
-const DRPC_SLUGS: ReadonlyMap<string, string> = /* @__PURE__ */ new Map(Object.entries({
+const DRPC_SLUGS: ReadonlyMap<string, string> = /* @__PURE__ */ stringMap({
   "eip155:1": "ethereum",
   "eip155:10": "optimism",
   "eip155:14": "flare",
@@ -310,9 +314,9 @@ const DRPC_SLUGS: ReadonlyMap<string, string> = /* @__PURE__ */ new Map(Object.e
   "ton:-3": "ton-testnet",
   "xrpl:0": "xrpl",
   "xrpl:mainnet": "xrpl",
-}));
+});
 
-const DWELLIR_SLUGS: ReadonlyMap<string, string> = /* @__PURE__ */ new Map(Object.entries({
+const DWELLIR_SLUGS: ReadonlyMap<string, string> = /* @__PURE__ */ stringMap({
   "eip155:1": "ethereum-mainnet",
   "eip155:10": "optimism-mainnet",
   "eip155:25": "cronos-mainnet-archive",
@@ -344,9 +348,9 @@ const DWELLIR_SLUGS: ReadonlyMap<string, string> = /* @__PURE__ */ new Map(Objec
   "tron:0x2b6653dc": "tron-mainnet",
   "bip122:000000000019d6689c085ae165831e93": "bitcoin-mainnet",
   "bitcoin:mainnet": "bitcoin-mainnet",
-}));
+});
 
-const ONFINALITY_PATHS: ReadonlyMap<string, string> = /* @__PURE__ */ new Map(Object.entries({
+const ONFINALITY_PATHS: ReadonlyMap<string, string> = /* @__PURE__ */ stringMap({
   "eip155:1": "https://eth.api.onfinality.io/rpc",
   "eip155:10": "https://optimism.api.onfinality.io/rpc",
   "eip155:56": "https://bsc.api.onfinality.io/rpc",
@@ -360,16 +364,16 @@ const ONFINALITY_PATHS: ReadonlyMap<string, string> = /* @__PURE__ */ new Map(Ob
   "eip155:42161": "https://arbitrum.api.onfinality.io/rpc",
   "eip155:43114": "https://avalanche.api.onfinality.io/rpc",
   "eip155:534352": "https://scroll.api.onfinality.io/rpc",
-}));
+});
 
-const TRONGRID_PATHS: ReadonlyMap<string, string> = /* @__PURE__ */ new Map(Object.entries({
+const TRONGRID_PATHS: ReadonlyMap<string, string> = /* @__PURE__ */ stringMap({
   "tron:mainnet": "https://api.trongrid.io",
   "tron:0x2b6653dc": "https://api.trongrid.io",
   "tron:shasta": "https://api.shasta.trongrid.io",
   "tron:0x94a9059e": "https://api.shasta.trongrid.io",
   "tron:nile": "https://nile.trongrid.io",
   "tron:0xcd8690dc": "https://nile.trongrid.io",
-}));
+});
 
 /** Built-in multi-chain keyed provider definitions. */
 export const BUILTIN_PROVIDERS: readonly ProviderDefinition[] = [

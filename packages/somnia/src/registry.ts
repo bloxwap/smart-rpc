@@ -20,33 +20,48 @@ const reviewedAt = "2026-12-17";
  */
 const blockTags = ["latest","pending","safe","finalized"] as const;
 
-export const SOMNIA_MAINNET_REGISTRY: readonly SomniaPublicRpcEndpoint[] = [
+/** @internal Runtime-only defaults without documentation provenance metadata. */
+export const SOMNIA_MAINNET_RUNTIME_ENDPOINTS: readonly EthereumEndpointConfig[] = [
   {
-    id: "somnia-publicnode",
-    provider: "PublicNode",
     url: "https://somnia-rpc.publicnode.com",
-    webSocketUrl: "wss://somnia-rpc.publicnode.com",
-    sourceUrls: [chainlistSource, "https://somnia.publicnode.com/"],
-    reviewedAt,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: false, batch: true, maxBatchSize: 10 },
   },
   {
-    id: "somnia-official",
-    provider: "Somnia",
     url: SOMNIA_RPC_URL,
-    sourceUrls: [chainlistSource, officialSource],
-    reviewedAt,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 10 },
   },
   {
-    id: "somnia-ankr",
-    provider: "Ankr",
     url: "https://rpc.ankr.com/somnia_mainnet",
-    sourceUrls: [chainlistSource, "https://www.ankr.com/rpc/"],
-    reviewedAt,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 10 },
   },
 ];
 
+const SOMNIA_MAINNET_METADATA = [
+  {
+    id: "somnia-publicnode",
+    provider: "PublicNode",
+    webSocketUrl: "wss://somnia-rpc.publicnode.com",
+    sourceUrls: [chainlistSource, "https://somnia.publicnode.com/"],
+    reviewedAt,
+  },
+  {
+    id: "somnia-official",
+    provider: "Somnia",
+    sourceUrls: [chainlistSource, officialSource],
+    reviewedAt,
+  },
+  {
+    id: "somnia-ankr",
+    provider: "Ankr",
+    sourceUrls: [chainlistSource, "https://www.ankr.com/rpc/"],
+    reviewedAt,
+  },
+] as const;
+
+const buildRegistry = (): readonly SomniaPublicRpcEndpoint[] =>
+  SOMNIA_MAINNET_RUNTIME_ENDPOINTS.map((endpoint, index) => ({ ...SOMNIA_MAINNET_METADATA[index]!, ...endpoint }));
+
+export const SOMNIA_MAINNET_REGISTRY: readonly SomniaPublicRpcEndpoint[] = /* @__PURE__ */ buildRegistry();
+
 const endpointUrls = (entries: readonly { readonly url: string }[]): readonly string[] => entries.map(({ url }) => url);
-export const SOMNIA_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(SOMNIA_MAINNET_REGISTRY);
+export const SOMNIA_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(SOMNIA_MAINNET_RUNTIME_ENDPOINTS);

@@ -29,43 +29,60 @@ const reviewedAt = "2026-12-17";
  */
 const blockTags = ["latest","pending","finalized","earliest"] as const;
 
-export const KATANA_MAINNET_REGISTRY: readonly KatanaPublicRpcEndpoint[] = [
+/** @internal Runtime-only defaults without documentation provenance metadata. */
+export const KATANA_MAINNET_RUNTIME_ENDPOINTS: readonly EthereumEndpointConfig[] = [
   {
-    id: "katana-katanarpc",
-    provider: "Katana RPC",
     url: "https://rpc.katanarpc.com",
-    sourceUrls: [chainlistSource, officialSource],
-    reviewedAt,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 10 },
   },
   {
-    id: "katana-official",
-    provider: "Katana",
     url: KATANA_RPC_URL,
-    sourceUrls: [chainlistSource, officialSource],
-    reviewedAt,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 10 },
   },
   {
-    id: "katana-sentio",
-    provider: "Sentio",
     url: "https://katana.rpc.sentio.xyz",
-    sourceUrls: [chainlistSource, "https://docs.sentio.xyz/docs/supported-network"],
-    reviewedAt,
     unsupportedMethods: filterMethods,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 5, maxLogBlockRange: 10 },
   },
   {
-    id: "katana-drpc",
-    provider: "dRPC",
     url: "https://katana.drpc.org",
-    webSocketUrl: "wss://katana.drpc.org",
-    sourceUrls: [chainlistSource, "https://drpc.org/chainlist/katana-mainnet-rpc", "https://drpc.org/docs/howitworks/ratelimiting"],
-    reviewedAt,
     unsupportedMethods: filterMethods,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 3, maxLogBlockRange: 100 },
   },
 ];
 
+const KATANA_MAINNET_METADATA = [
+  {
+    id: "katana-katanarpc",
+    provider: "Katana RPC",
+    sourceUrls: [chainlistSource, officialSource],
+    reviewedAt,
+  },
+  {
+    id: "katana-official",
+    provider: "Katana",
+    sourceUrls: [chainlistSource, officialSource],
+    reviewedAt,
+  },
+  {
+    id: "katana-sentio",
+    provider: "Sentio",
+    sourceUrls: [chainlistSource, "https://docs.sentio.xyz/docs/supported-network"],
+    reviewedAt,
+  },
+  {
+    id: "katana-drpc",
+    provider: "dRPC",
+    webSocketUrl: "wss://katana.drpc.org",
+    sourceUrls: [chainlistSource, "https://drpc.org/chainlist/katana-mainnet-rpc", "https://drpc.org/docs/howitworks/ratelimiting"],
+    reviewedAt,
+  },
+] as const;
+
+const buildRegistry = (): readonly KatanaPublicRpcEndpoint[] =>
+  KATANA_MAINNET_RUNTIME_ENDPOINTS.map((endpoint, index) => ({ ...KATANA_MAINNET_METADATA[index]!, ...endpoint }));
+
+export const KATANA_MAINNET_REGISTRY: readonly KatanaPublicRpcEndpoint[] = /* @__PURE__ */ buildRegistry();
+
 const endpointUrls = (entries: readonly { readonly url: string }[]): readonly string[] => entries.map(({ url }) => url);
-export const KATANA_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(KATANA_MAINNET_REGISTRY);
+export const KATANA_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(KATANA_MAINNET_RUNTIME_ENDPOINTS);

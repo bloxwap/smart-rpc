@@ -19,24 +19,104 @@ export interface EtherlinkPublicRpcEndpoint extends EthereumEndpointConfig {
   readonly limits: typeof ETHERLINK_PUBLIC_LIMITS;
 }
 
-/** Disabled (-32075 "Method disabled") on every keyless endpoint in live probes. */
-const DISABLED_FILTER_METHODS = [
+/** Disabled filters (-32075) plus eth_getProof (-32004 "Method not supported") on every keyless endpoint. */
+const UNSUPPORTED_METHODS: readonly string[] = [
   "eth_newFilter",
   "eth_newBlockFilter",
   "eth_newPendingTransactionFilter",
   "eth_getFilterChanges",
   "eth_getFilterLogs",
   "eth_uninstallFilter",
-] as const;
-
-/** Filters plus eth_getProof, which returns -32004 "Method not supported" everywhere. */
-const UNSUPPORTED_METHODS: readonly string[] = [...DISABLED_FILTER_METHODS, "eth_getProof"];
+  "eth_getProof",
+];
 
 /**
  * Etherlink nodes reject `safe` with terminal -32600, and answer `finalized`,
  * `pending` and `earliest` for blocks and state (live probes 2026-11-08).
  */
 const VERIFIED_BLOCK_TAGS = ["latest", "pending", "finalized", "earliest"] as const;
+
+const etherlinkCapabilities = {
+  archive: true,
+  blockTags: VERIFIED_BLOCK_TAGS,
+  pinning: false,
+  batch: false,
+  debug: false,
+  trace: false,
+  subscriptions: false,
+  maxLogBlockRange: 500,
+} as const;
+
+/** @internal Runtime-only Etherlink defaults without documentation provenance metadata. */
+export const ETHERLINK_MAINNET_RUNTIME_ENDPOINTS: readonly EthereumEndpointConfig[] = [
+  {
+    url: "https://etherlink.rpc.sentio.xyz",
+    unsupportedMethods: UNSUPPORTED_METHODS,
+    rps: 16,
+    burst: 4,
+    providerGroup: "etherlink-sentio-public",
+    providerBudget: { rps: 16, burst: 4 },
+    capabilities: etherlinkCapabilities,
+  },
+  {
+    url: "https://rpc.ankr.com/etherlink_mainnet",
+    unsupportedMethods: UNSUPPORTED_METHODS,
+    rps: 16,
+    burst: 4,
+    providerGroup: "etherlink-ankr-public",
+    providerBudget: { rps: 16, burst: 4 },
+    capabilities: etherlinkCapabilities,
+  },
+  {
+    url: ETHERLINK_RPC_URL,
+    unsupportedMethods: UNSUPPORTED_METHODS,
+    rps: 16,
+    burst: 4,
+    providerGroup: "etherlink-public",
+    providerBudget: { rps: 16, burst: 4 },
+    capabilities: etherlinkCapabilities,
+  },
+];
+
+const ETHERLINK_MAINNET_METADATA = [
+  {
+    id: "etherlink-sentio-public",
+    provider: "Sentio",
+    sourceUrls: [
+      "https://docs.sentio.xyz/docs/supported-network",
+      "https://chainlist.org/chain/42793",
+    ],
+    reviewedAt: "2026-12-08",
+    limits: ETHERLINK_PUBLIC_LIMITS,
+  },
+  {
+    id: "etherlink-ankr-public",
+    provider: "Ankr",
+    sourceUrls: [
+      "https://chainlist.org/chain/42793",
+      "https://www.ankr.com/docs/rpc-service/chains/chains-api/etherlink/",
+    ],
+    reviewedAt: "2026-12-08",
+    limits: ETHERLINK_PUBLIC_LIMITS,
+  },
+  {
+    id: "etherlink-mainnet",
+    provider: "Etherlink",
+    sourceUrls: [
+      "https://docs.etherlink.com/evm/get-started/network-information/",
+      "https://docs.etherlink.com/evm/tools/node-providers/",
+      "https://chainlist.org/chain/42793",
+    ],
+    reviewedAt: "2026-12-08",
+    limits: ETHERLINK_PUBLIC_LIMITS,
+  },
+] as const;
+
+const buildRegistry = (): readonly EtherlinkPublicRpcEndpoint[] =>
+  ETHERLINK_MAINNET_RUNTIME_ENDPOINTS.map((endpoint, index) => ({
+    ...ETHERLINK_MAINNET_METADATA[index]!,
+    ...endpoint,
+  }));
 
 /**
  * The 16 requests/second, burst 4 client budget stays below 1000/minute.
@@ -48,86 +128,11 @@ const VERIFIED_BLOCK_TAGS = ["latest", "pending", "finalized", "earliest"] as co
  * runs. Its free tier also rejects batches larger than 3 and log ranges over
  * about 100 blocks.
  */
-export const ETHERLINK_MAINNET_REGISTRY: readonly EtherlinkPublicRpcEndpoint[] = [
-  {
-    id: "etherlink-sentio-public",
-    url: "https://etherlink.rpc.sentio.xyz",
-    provider: "Sentio",
-    sourceUrls: [
-      "https://docs.sentio.xyz/docs/supported-network",
-      "https://chainlist.org/chain/42793",
-    ],
-    reviewedAt: "2026-12-08",
-    unsupportedMethods: UNSUPPORTED_METHODS,
-    rps: 16,
-    burst: 4,
-    providerGroup: "etherlink-sentio-public",
-    providerBudget: { rps: 16, burst: 4 },
-    limits: ETHERLINK_PUBLIC_LIMITS,
-    capabilities: {
-      archive: true,
-      blockTags: VERIFIED_BLOCK_TAGS,
-      pinning: false,
-      batch: false,
-      debug: false,
-      trace: false,
-      subscriptions: false,
-      maxLogBlockRange: ETHERLINK_PUBLIC_LIMITS.maxLogBlockRange,
-    },
-  },
-  {
-    id: "etherlink-ankr-public",
-    url: "https://rpc.ankr.com/etherlink_mainnet",
-    provider: "Ankr",
-    sourceUrls: [
-      "https://chainlist.org/chain/42793",
-      "https://www.ankr.com/docs/rpc-service/chains/chains-api/etherlink/",
-    ],
-    reviewedAt: "2026-12-08",
-    unsupportedMethods: UNSUPPORTED_METHODS,
-    rps: 16,
-    burst: 4,
-    providerGroup: "etherlink-ankr-public",
-    providerBudget: { rps: 16, burst: 4 },
-    limits: ETHERLINK_PUBLIC_LIMITS,
-    capabilities: {
-      archive: true,
-      blockTags: VERIFIED_BLOCK_TAGS,
-      pinning: false,
-      batch: false,
-      debug: false,
-      trace: false,
-      subscriptions: false,
-      maxLogBlockRange: ETHERLINK_PUBLIC_LIMITS.maxLogBlockRange,
-    },
-  },
-  {
-    id: "etherlink-mainnet",
-    url: ETHERLINK_RPC_URL,
-    provider: "Etherlink",
-    sourceUrls: [
-      "https://docs.etherlink.com/evm/get-started/network-information/",
-      "https://docs.etherlink.com/evm/tools/node-providers/",
-      "https://chainlist.org/chain/42793",
-    ],
-    reviewedAt: "2026-12-08",
-    unsupportedMethods: UNSUPPORTED_METHODS,
-    rps: 16,
-    burst: 4,
-    providerGroup: "etherlink-public",
-    providerBudget: { rps: 16, burst: 4 },
-    limits: ETHERLINK_PUBLIC_LIMITS,
-    capabilities: {
-      archive: true,
-      blockTags: VERIFIED_BLOCK_TAGS,
-      pinning: false,
-      batch: false,
-      debug: false,
-      trace: false,
-      subscriptions: false,
-      maxLogBlockRange: ETHERLINK_PUBLIC_LIMITS.maxLogBlockRange,
-    },
-  },
-];
+export const ETHERLINK_MAINNET_REGISTRY: readonly EtherlinkPublicRpcEndpoint[] =
+  /* @__PURE__ */ buildRegistry();
 
-export const ETHERLINK_MAINNET_ENDPOINTS: readonly string[] = ETHERLINK_MAINNET_REGISTRY.map(({ url }) => url);
+const endpointUrls = (entries: readonly { readonly url: string }[]): readonly string[] =>
+  entries.map(({ url }) => url);
+
+export const ETHERLINK_MAINNET_ENDPOINTS: readonly string[] =
+  /* @__PURE__ */ endpointUrls(ETHERLINK_MAINNET_RUNTIME_ENDPOINTS);

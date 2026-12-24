@@ -32,46 +32,63 @@ const reviewedAt = "2026-12-17";
  */
 const blockTags = ["latest", "pending", "safe", "finalized", "earliest"] as const;
 
-export const TEMPO_MAINNET_REGISTRY: readonly TempoPublicRpcEndpoint[] = [
+/** @internal Runtime-only defaults without documentation provenance metadata. */
+export const TEMPO_MAINNET_RUNTIME_ENDPOINTS: readonly EthereumEndpointConfig[] = [
   {
-    id: "tempo-drpc",
-    provider: "dRPC",
     url: "https://tempo-mainnet.drpc.org",
-    webSocketUrl: "wss://tempo-mainnet.drpc.org",
-    sourceUrls: [chainlistSource, "https://drpc.org/chainlist/tempo-mainnet-rpc", "https://drpc.org/docs/howitworks/ratelimiting"],
-    reviewedAt,
     unsupportedMethods: filterMethods,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 3, maxLogBlockRange: 100 },
   },
   {
-    id: "tempo-tenderly",
-    provider: "Tenderly",
     url: "https://tempo.gateway.tenderly.co",
-    webSocketUrl: "wss://tempo.gateway.tenderly.co",
-    sourceUrls: [chainlistSource, "https://docs.tenderly.co/node-rpc/rpc-reference"],
-    reviewedAt,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 10 },
   },
   {
-    id: "tempo-publicnode",
-    provider: "PublicNode",
     url: "https://tempo-rpc.publicnode.com",
-    webSocketUrl: "wss://tempo-rpc.publicnode.com",
-    sourceUrls: [chainlistSource, "https://www.publicnode.com/"],
-    reviewedAt,
     unsupportedMethods: ["eth_getLogs"],
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: false, batch: true, maxBatchSize: 10 },
   },
   {
-    id: "tempo-official",
-    provider: "Tempo",
     url: TEMPO_RPC_URL,
-    webSocketUrl: "wss://rpc.tempo.xyz",
-    sourceUrls: [officialSource, chainlistSource],
-    reviewedAt,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 10 },
   },
 ];
 
+const TEMPO_MAINNET_METADATA = [
+  {
+    id: "tempo-drpc",
+    provider: "dRPC",
+    webSocketUrl: "wss://tempo-mainnet.drpc.org",
+    sourceUrls: [chainlistSource, "https://drpc.org/chainlist/tempo-mainnet-rpc", "https://drpc.org/docs/howitworks/ratelimiting"],
+    reviewedAt,
+  },
+  {
+    id: "tempo-tenderly",
+    provider: "Tenderly",
+    webSocketUrl: "wss://tempo.gateway.tenderly.co",
+    sourceUrls: [chainlistSource, "https://docs.tenderly.co/node-rpc/rpc-reference"],
+    reviewedAt,
+  },
+  {
+    id: "tempo-publicnode",
+    provider: "PublicNode",
+    webSocketUrl: "wss://tempo-rpc.publicnode.com",
+    sourceUrls: [chainlistSource, "https://www.publicnode.com/"],
+    reviewedAt,
+  },
+  {
+    id: "tempo-official",
+    provider: "Tempo",
+    webSocketUrl: "wss://rpc.tempo.xyz",
+    sourceUrls: [officialSource, chainlistSource],
+    reviewedAt,
+  },
+] as const;
+
+const buildRegistry = (): readonly TempoPublicRpcEndpoint[] =>
+  TEMPO_MAINNET_RUNTIME_ENDPOINTS.map((endpoint, index) => ({ ...TEMPO_MAINNET_METADATA[index]!, ...endpoint }));
+
+export const TEMPO_MAINNET_REGISTRY: readonly TempoPublicRpcEndpoint[] = /* @__PURE__ */ buildRegistry();
+
 const endpointUrls = (entries: readonly { readonly url: string }[]): readonly string[] => entries.map(({ url }) => url);
-export const TEMPO_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(TEMPO_MAINNET_REGISTRY);
+export const TEMPO_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(TEMPO_MAINNET_RUNTIME_ENDPOINTS);

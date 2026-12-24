@@ -1,7 +1,7 @@
 import type { RpcPool } from "@smart-rpc/core";
 import { evmTransport, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
-import { BOB_MAINNET_REGISTRY } from "./registry.js";
+import { BOB_MAINNET_RUNTIME_ENDPOINTS } from "./registry.js";
 
 export const BOB_CHAIN_ID = 60808;
 export const BOB_MAINNET_CAIP = "eip155:60808";
@@ -18,7 +18,7 @@ export function bob(options: BobOptions = {}): RpcPool {
     ...options,
     chainId: BOB_CHAIN_ID,
     chainIds: [BOB_MAINNET_CAIP],
-    endpoints: options.endpoints ?? BOB_MAINNET_REGISTRY,
+    endpoints: options.endpoints ?? BOB_MAINNET_RUNTIME_ENDPOINTS,
     blockTimeMs: options.blockTimeMs ?? BOB_BLOCK_TIME_MS,
   });
 }

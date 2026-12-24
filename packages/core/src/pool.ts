@@ -2278,8 +2278,12 @@ function untilAborted<T>(promise: Promise<T>, signal: AbortSignal | undefined): 
   });
 }
 
+function createCallSettledError(): Error {
+  return Object.freeze(Object.assign(new Error("The RPC call already settled."), { name: "AbortError" }));
+}
+
 /** The abort reason a finished call's signal carries: an `AbortError`, built once rather than once per call. */
-const CALL_SETTLED: Error = Object.freeze(Object.assign(new Error("The RPC call already settled."), { name: "AbortError" }));
+const CALL_SETTLED: Error = /* @__PURE__ */ createCallSettledError();
 
 function unrefTimer(timer: ReturnType<typeof setTimeout> | ReturnType<typeof setInterval>): void {
   if (typeof timer === "object" && timer !== null && "unref" in timer && typeof timer.unref === "function") {

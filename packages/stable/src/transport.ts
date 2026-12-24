@@ -1,7 +1,7 @@
 import type { RpcPool } from "@smart-rpc/core";
 import { evmTransport, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
-import { STABLE_MAINNET_REGISTRY } from "./registry.js";
+import { STABLE_MAINNET_RUNTIME_ENDPOINTS } from "./registry.js";
 
 export const STABLE_CHAIN_ID = 988;
 export const STABLE_MAINNET_CAIP = "eip155:988";
@@ -18,7 +18,7 @@ export function stable(options: StableOptions = {}): RpcPool {
     ...options,
     chainId: STABLE_CHAIN_ID,
     chainIds: [STABLE_MAINNET_CAIP],
-    endpoints: options.endpoints ?? STABLE_MAINNET_REGISTRY,
+    endpoints: options.endpoints ?? STABLE_MAINNET_RUNTIME_ENDPOINTS,
     blockTimeMs: options.blockTimeMs ?? STABLE_BLOCK_TIME_MS,
   });
 }

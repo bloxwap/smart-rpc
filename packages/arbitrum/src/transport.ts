@@ -1,11 +1,11 @@
 import type { RpcPool } from "@smart-rpc/core";
 import { evmTransport, type EthereumEndpoint, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
-import { ARBITRUM_MAINNET_REGISTRY } from "./registry.js";
+import { ARBITRUM_MAINNET_RUNTIME_ENDPOINTS } from "./registry.js";
 
 export const ARBITRUM_CHAIN_ID = 42161;
 export const ARBITRUM_MAINNET_CAIP = "eip155:42161";
-export const ARBITRUM_NATIVE_CURRENCY = Object.freeze({ name: "Ether", symbol: "ETH", decimals: 18 });
+export const ARBITRUM_NATIVE_CURRENCY = /* @__PURE__ */ Object.freeze({ name: "Ether", symbol: "ETH", decimals: 18 });
 
 /**
  * Nominal 250ms blocks (measured 2026-11-08: 1,000 blocks in 298s, timestamps in whole seconds). Lag tolerance is
@@ -17,7 +17,7 @@ export interface ArbitrumOptions extends Omit<EthereumOptions, "chainId" | "chai
 
 /** Arbitrum One uses the shared EVM adapter and core routing policy. */
 export function arbitrum(options: ArbitrumOptions = {}): RpcPool {
-  const endpoints = options.endpoints ?? ARBITRUM_MAINNET_REGISTRY;
+  const endpoints = options.endpoints ?? ARBITRUM_MAINNET_RUNTIME_ENDPOINTS;
   for (const endpoint of endpoints) validateEndpoint(endpoint);
   return evmTransport({
     ...options,

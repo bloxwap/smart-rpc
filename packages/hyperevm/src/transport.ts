@@ -30,17 +30,17 @@ import {
 } from "@smart-rpc/ethereum/evm";
 
 import {
-  HYPEREVM_MAINNET_REGISTRY,
+  HYPEREVM_MAINNET_RUNTIME_ENDPOINTS,
   HYPEREVM_OFFICIAL_CAPABILITIES,
   HYPEREVM_RPC_URL,
   HYPEREVM_SAFE_METHODS,
-  HYPEREVM_TESTNET_REGISTRY,
+  HYPEREVM_TESTNET_RUNTIME_ENDPOINTS,
   HYPEREVM_TESTNET_RPC_URL,
 } from "./registry.js";
 import { endpointKey } from "./registry/policy.js";
 
 /** One policy object so repeated acquires of the same sharing key compare equal. */
-const HYPEREVM_CACHE_POLICY = evmCachePolicy({ immutable: true, isTimedCall: isPrecompileCall });
+const HYPEREVM_CACHE_POLICY = /* @__PURE__ */ evmCachePolicy({ immutable: true, isTimedCall: isPrecompileCall });
 
 export { HYPEREVM_RPC_URL, HYPEREVM_SAFE_METHODS, HYPEREVM_TESTNET_RPC_URL } from "./registry.js";
 
@@ -169,12 +169,7 @@ function configuredEndpoints(options: HyperEvmOptions, chainId: 999 | 998): read
 function endpointsFor(options: HyperEvmOptions, chainId: 999 | 998): readonly EthereumEndpoint[] {
   const configured = configuredEndpoints(options, chainId);
   if (configured !== undefined) return configured.map((endpoint) => tagOfficial(endpoint));
-  const registry = chainId === 999 ? HYPEREVM_MAINNET_REGISTRY : HYPEREVM_TESTNET_REGISTRY;
-  return registry
-    .filter((endpoint) => endpoint.eligible && endpoint.weight > 0)
-    .map(({ url, weight, rps, burst, unsupportedMethods, capabilities }) => ({
-      url, weight, rps, burst, unsupportedMethods, capabilities,
-    }));
+  return chainId === 999 ? HYPEREVM_MAINNET_RUNTIME_ENDPOINTS : HYPEREVM_TESTNET_RUNTIME_ENDPOINTS;
 }
 
 /** Keep documented official restrictions and the reference budget for both networks. */

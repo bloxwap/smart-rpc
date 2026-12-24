@@ -29,45 +29,62 @@ const reviewedAt = "2026-12-17";
  */
 const blockTags = ["latest","pending","safe","finalized"] as const;
 
-export const CRONOS_MAINNET_REGISTRY: readonly CronosPublicRpcEndpoint[] = [
+/** @internal Runtime-only defaults without documentation provenance metadata. */
+export const CRONOS_MAINNET_RUNTIME_ENDPOINTS: readonly EthereumEndpointConfig[] = [
   {
-    id: "cronos-drpc",
-    provider: "dRPC",
     url: "https://cronos.drpc.org",
-    webSocketUrl: "wss://cronos.drpc.org",
-    sourceUrls: [chainlistSource, "https://drpc.org/chainlist/cronos-mainnet-rpc", "https://drpc.org/docs/howitworks/ratelimiting"],
-    reviewedAt,
     unsupportedMethods: filterMethods,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 3, maxLogBlockRange: 100 },
   },
   {
-    id: "cronos-publicnode",
-    provider: "PublicNode",
     url: "https://cronos-evm-rpc.publicnode.com",
-    webSocketUrl: "wss://cronos-evm-rpc.publicnode.com",
-    sourceUrls: [chainlistSource, "https://cronos-evm.publicnode.com/"],
-    reviewedAt,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: false, batch: true, maxBatchSize: 10 },
   },
   {
-    id: "cronos-official",
-    provider: "Cronos",
     url: CRONOS_RPC_URL,
-    sourceUrls: [chainlistSource, officialSource],
-    reviewedAt,
     unsupportedMethods: filterMethods,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 10 },
   },
   {
-    id: "cronos-vvs",
-    provider: "VVS Finance",
     url: "https://rpc.vvs.finance",
-    sourceUrls: [chainlistSource, "https://vvs.finance/"],
-    reviewedAt,
     unsupportedMethods: filterMethods,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 10 },
   },
 ];
 
+const CRONOS_MAINNET_METADATA = [
+  {
+    id: "cronos-drpc",
+    provider: "dRPC",
+    webSocketUrl: "wss://cronos.drpc.org",
+    sourceUrls: [chainlistSource, "https://drpc.org/chainlist/cronos-mainnet-rpc", "https://drpc.org/docs/howitworks/ratelimiting"],
+    reviewedAt,
+  },
+  {
+    id: "cronos-publicnode",
+    provider: "PublicNode",
+    webSocketUrl: "wss://cronos-evm-rpc.publicnode.com",
+    sourceUrls: [chainlistSource, "https://cronos-evm.publicnode.com/"],
+    reviewedAt,
+  },
+  {
+    id: "cronos-official",
+    provider: "Cronos",
+    sourceUrls: [chainlistSource, officialSource],
+    reviewedAt,
+  },
+  {
+    id: "cronos-vvs",
+    provider: "VVS Finance",
+    sourceUrls: [chainlistSource, "https://vvs.finance/"],
+    reviewedAt,
+  },
+] as const;
+
+const buildRegistry = (): readonly CronosPublicRpcEndpoint[] =>
+  CRONOS_MAINNET_RUNTIME_ENDPOINTS.map((endpoint, index) => ({ ...CRONOS_MAINNET_METADATA[index]!, ...endpoint }));
+
+export const CRONOS_MAINNET_REGISTRY: readonly CronosPublicRpcEndpoint[] = /* @__PURE__ */ buildRegistry();
+
 const endpointUrls = (entries: readonly { readonly url: string }[]): readonly string[] => entries.map(({ url }) => url);
-export const CRONOS_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(CRONOS_MAINNET_REGISTRY);
+export const CRONOS_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(CRONOS_MAINNET_RUNTIME_ENDPOINTS);
