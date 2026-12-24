@@ -199,7 +199,7 @@ describe("fresh and immutable entries", () => {
     const endpoint = node("a", { value: 100 });
     const client = opened([endpoint.config], { isActive: () => false, now: () => 0 }, evmPolicy(1, false));
     const newestHead = vi.spyOn(Scoreboard.prototype, "newestHead");
-    const heads = vi.spyOn(Scoreboard.prototype, "heads");
+    const forEachHead = vi.spyOn(Scoreboard.prototype, "forEachHead");
     try {
       await client.probe();
       const latest = { method: "eth_getBalance", params: [ADDRESS, "latest"] };
@@ -207,17 +207,17 @@ describe("fresh and immutable entries", () => {
       await client.request(latest);
       await client.request(immutable);
       newestHead.mockClear();
-      heads.mockClear();
+      forEachHead.mockClear();
       await client.request(latest);
       expect(newestHead).toHaveBeenCalledTimes(1);
-      expect(heads).not.toHaveBeenCalled();
+      expect(forEachHead).not.toHaveBeenCalled();
       newestHead.mockClear();
       await client.request(immutable);
       expect(newestHead).not.toHaveBeenCalled();
       expect(client.cacheStats().hits).toBe(2);
     } finally {
       newestHead.mockRestore();
-      heads.mockRestore();
+      forEachHead.mockRestore();
       client.close();
     }
   });

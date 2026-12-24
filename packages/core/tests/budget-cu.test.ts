@@ -109,14 +109,16 @@ describe("method-cost budget validation", () => {
 });
 
 describe("Budgets method-cost weighting", () => {
-  test("costFor resolves endpoint overrides, falls back to provider group, then 1", () => {
-    const budgets = new Budgets(() => 0);
+  test("charges endpoint overrides, provider-group costs, defaultCost, and fallback 1 per bucket", () => {
+    let now = 0;
+    const budgets = new Budgets(() => now);
 
-    // Unbudgeted endpoint without group defaults to 1.
+    // Unbudgeted endpoint without group stays unlimited.
     budgets.configure("free", undefined);
-    expect(budgets.costFor("free")).toBe(1);
-    expect(budgets.costFor("free", "eth_getLogs")).toBe(1);
-    expect(budgets.costFor("unknown", "eth_call")).toBe(1);
+    expect(budgets.remaining("free")).toBeNull();
+    expect(budgets.take("free", { methods: ["eth_getLogs"] })).toBe(true);
+    expect(budgets.remaining("unknown")).toBeNull();
+    expect(budgets.take("unknown", { methods: ["eth_call"] })).toBe(true);
 
     // Endpoint with own costByMethod and defaultCost.
     budgets.configure("ep-full", {
@@ -125,14 +127,19 @@ describe("Budgets method-cost weighting", () => {
       costByMethod: { eth_getLogs: 75, eth_call: 26 },
       defaultCost: 10,
     });
-    expect(budgets.costFor("ep-full", "eth_getLogs")).toBe(75);
-    expect(budgets.costFor("ep-full", "eth_call")).toBe(26);
-    expect(budgets.costFor("ep-full", "eth_blockNumber")).toBe(10);
-    expect(budgets.costFor("ep-full")).toBe(10);
-    // Prototype keys on costByMethod are ignored cleanly.
-    expect(budgets.costFor("ep-full", "toString")).toBe(10);
+    expect(budgets.take("ep-full", { methods: ["eth_getLogs"] })).toBe(true);
+    expect(budgets.remaining("ep-full")).toBe(585);
+    expect(budgets.take("ep-full", { methods: ["eth_call"] })).toBe(true);
+    expect(budgets.remaining("ep-full")).toBe(559);
+    expect(budgets.take("ep-full", { methods: ["eth_blockNumber"] })).toBe(true);
+    expect(budgets.remaining("ep-full")).toBe(549);
+    expect(budgets.take("ep-full", { methods: [undefined] })).toBe(true);
+    expect(budgets.remaining("ep-full")).toBe(539);
+    // Prototype keys on costByMethod are ignored cleanly and fall back to defaultCost.
+    expect(budgets.take("ep-full", { methods: ["toString"] })).toBe(true);
+    expect(budgets.remaining("ep-full")).toBe(529);
 
-    // Provider group with CU costs shared by endpoints without their own cost overrides.
+    // Provider group with CU costs shared by endpoints with and without their own cost overrides.
     const providerBudget = {
       rps: 330,
       burst: 660,
@@ -154,28 +161,39 @@ describe("Budgets method-cost weighting", () => {
       providerBudget,
     );
 
-    expect(budgets.costFor("alchemy-unbudgeted", "eth_getLogs")).toBe(75);
-    expect(budgets.costFor("alchemy-unbudgeted", "eth_blockNumber")).toBe(10);
-    expect(budgets.costFor("alchemy-unbudgeted")).toBe(10);
+    expect(budgets.take("alchemy-unbudgeted", { methods: ["eth_getLogs"] })).toBe(true);
+    expect(budgets.remaining("alchemy-unbudgeted")).toBe(585);
+    expect(budgets.take("alchemy-unbudgeted", { methods: ["eth_blockNumber"] })).toBe(true);
+    expect(budgets.remaining("alchemy-unbudgeted")).toBe(575);
+    expect(budgets.take("alchemy-unbudgeted", { methods: [undefined] })).toBe(true);
+    expect(budgets.remaining("alchemy-unbudgeted")).toBe(565);
 
-    expect(budgets.costFor("alchemy-no-cost", "eth_call")).toBe(26);
-    expect(budgets.costFor("alchemy-no-cost", "eth_chainId")).toBe(10);
+    // Endpoint without own cost settings charges 1/request on its own bucket and provider CU on the shared bucket.
+    expect(budgets.take("alchemy-no-cost", { methods: ["eth_call"] })).toBe(true);
+    expect(budgets.remaining("alchemy-no-cost")).toBe(199);
+    expect(budgets.remaining("alchemy-unbudgeted")).toBe(539);
 
-    // Partial endpoint costByMethod uses endpoint cost for eth_getLogs, falls back to provider for others.
-    expect(budgets.costFor("alchemy-partial", "eth_getLogs")).toBe(120);
-    expect(budgets.costFor("alchemy-partial", "eth_call")).toBe(26);
-    expect(budgets.costFor("alchemy-partial", "eth_chainId")).toBe(10);
+    // Partial endpoint costByMethod charges 120 on its own bucket and 75 on the provider bucket.
+    expect(budgets.take("alchemy-partial", { methods: ["eth_getLogs"] })).toBe(true);
+    expect(budgets.remaining("alchemy-partial")).toBe(80);
+    expect(budgets.remaining("alchemy-unbudgeted")).toBe(464);
 
-    // Endpoint with explicit defaultCost takes precedence over provider group.
-    expect(budgets.costFor("alchemy-override-default", "eth_getLogs")).toBe(3);
+    // Endpoint with explicit defaultCost charges 3 on its own bucket and 75 on the provider bucket.
+    expect(budgets.take("alchemy-override-default", { methods: ["eth_getLogs"] })).toBe(true);
+    expect(budgets.remaining("alchemy-override-default")).toBe(197);
+    expect(budgets.remaining("alchemy-unbudgeted")).toBe(389);
 
-    // Group with no provider budget falls back to 1.
+    // Group with no provider budget remains unlimited.
     budgets.configure("group-only", undefined, "empty-group");
-    expect(budgets.costFor("group-only", "eth_getLogs")).toBe(1);
+    expect(budgets.remaining("group-only")).toBeNull();
+    expect(budgets.take("group-only", { methods: ["eth_getLogs"] })).toBe(true);
 
-    // Learned bucket on unbudgeted endpoint still falls back to provider group's cost.
+    // Learned bucket on unbudgeted endpoint still charges provider group's CU cost after cooldown.
     budgets.rateLimited("alchemy-unbudgeted", 1_000);
-    expect(budgets.costFor("alchemy-unbudgeted", "eth_getLogs")).toBe(75);
+    now = 3_000;
+    const beforeLearnedTake = budgets.remaining("alchemy-unbudgeted");
+    expect(beforeLearnedTake).not.toBeNull();
+    expect(budgets.take("alchemy-unbudgeted", { methods: ["eth_getLogs"] })).toBe(true);
   });
 
   test("has, take, and refillMs deduct and compute waits by request cost", () => {
@@ -188,9 +206,9 @@ describe("Budgets method-cost weighting", () => {
       defaultCost: 10,
     });
 
-    const logsCost = budgets.costFor("alchemy", "eth_getLogs");
-    const callCost = budgets.costFor("alchemy", "eth_call");
-    const defaultCost = budgets.costFor("alchemy", "eth_blockNumber");
+    const logsCost = { methods: ["eth_getLogs"] };
+    const callCost = { methods: ["eth_call"] };
+    const defaultCost = { methods: ["eth_blockNumber"] };
 
     expect(budgets.has("alchemy", logsCost)).toBe(true);
     expect(budgets.take("alchemy", logsCost)).toBe(true);
@@ -225,8 +243,7 @@ describe("Budgets method-cost weighting", () => {
       costByMethod: { eth_getLogs: 75 },
     });
 
-    const heavy = budgets.costFor("small", "eth_getLogs");
-    expect(heavy).toBe(75);
+    const heavy = { methods: ["eth_getLogs"] };
 
     // Bucket starts full at capacity (20): the heavy request goes and leaves the bucket 55 tokens in debt.
     expect(budgets.has("small", heavy)).toBe(true);

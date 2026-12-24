@@ -86,7 +86,11 @@ describe("scoreboard edges", () => {
     }
     const latest = scoreboard.noteHead("b", 120);
     expect(latest).toEqual({ best: 120, lag: 0, trusted: true });
-    expect(scoreboard.heads(30_000)).toEqual([
+    const visited: { id: string; head: number; ageMs: number; trusted: boolean }[] = [];
+    scoreboard.forEachHead(30_000, (id, head, ageMs, trusted) => {
+      visited.push({ id, head, ageMs, trusted });
+    });
+    expect(visited).toEqual([
       { id: "a", head: 120, ageMs: 0, trusted: true },
       { id: "b", head: 120, ageMs: 0, trusted: true },
     ]);

@@ -21,7 +21,7 @@ export interface MethodStat {
   n: number;
 }
 
-/** Knobs for {@link endpointScore}. Defaults match the HyperEVM transport. */
+/** Knobs for {@link computeEndpointScore}. Defaults match the HyperEVM transport. */
 export interface ScoreConfig {
   /** Weight of the mean EWMA inside the service estimate. The rest is the tail. */
   latencyMix: number;
@@ -200,16 +200,6 @@ export function inflation(inflight: number, queueWeight: number = defaultScoreCo
   return 1 + 0.25 * queue + queueWeight * queue * queue;
 }
 
-export interface EndpointScoreInput {
-  global: MethodStat;
-  method: MethodStat | undefined;
-  perMethod: boolean;
-  inflight: number;
-  lagPenalty: number;
-  weight: number;
-  config?: ScoreConfig | undefined;
-}
-
 /** Allocation-free flat-argument score calculation used by {@link Scoreboard} hot loops. @internal */
 export function computeEndpointScore(
   global: MethodStat,
@@ -233,17 +223,4 @@ export function computeEndpointScore(
   const lag = lagPenalty < 1 ? 1 : lagPenalty;
   const effectiveWeight = weight > 0 ? weight : 1;
   return (service * inflation(inflight, config.queueWeight) * penalty * lag) / effectiveWeight;
-}
-
-/** Lower is better. Weight above 1 prefers an endpoint the caller already trusts. */
-export function endpointScore(input: EndpointScoreInput): number {
-  return computeEndpointScore(
-    input.global,
-    input.method,
-    input.perMethod,
-    input.inflight,
-    input.lagPenalty,
-    input.weight,
-    input.config ?? defaultScoreConfig,
-  );
 }

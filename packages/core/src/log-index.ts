@@ -107,15 +107,6 @@ export interface LogIndexStats {
   bytes: number;
 }
 
-export interface LogIndexMetadata {
-  key: string;
-  from: number;
-  to: number;
-  logCount: number;
-  bytes: number;
-  updatedAt: number;
-}
-
 interface StoredLog {
   blockNumber: number;
   logIndex: number;
@@ -207,12 +198,6 @@ export function planLogQuery(params: unknown): LogQueryPlan | undefined {
   return new RollingLogPlan(key, from, to, raw);
 }
 
-/** Canonical range-free identity for a rolling filter. Block-hash filters have no rolling identity. */
-export function canonicalLogFilterKey(filter: unknown): string | undefined {
-  if (!isRecord(filter) || (filter.blockHash !== undefined && filter.blockHash !== null)) return undefined;
-  return normalizedFilterKey(filter, true);
-}
-
 export function resolveLogIndexConfig(options: LogIndexOptions = {}): LogIndexConfig {
   const config: LogIndexConfig = {
     window: options.window ?? DEFAULT_LOG_INDEX_WINDOW,
@@ -259,19 +244,6 @@ export class LogIndex {
 
   stats(): LogIndexStats {
     return { entries: this.#entries.size, logs: this.#logs, bytes: this.#bytes };
-  }
-
-  metadata(key: string): LogIndexMetadata | undefined {
-    const entry = this.#entries.peek(key);
-    if (!entry) return undefined;
-    return {
-      key,
-      from: entry.from,
-      to: entry.to,
-      logCount: entry.logs.length,
-      bytes: entry.bytes,
-      updatedAt: entry.updatedAt,
-    };
   }
 
   /**
@@ -349,10 +321,6 @@ export class LogIndex {
   /** Release every noted answer once its callers have filled. */
   forgetAnswers(): void {
     this.#answers.clear();
-  }
-
-  reset(): void {
-    this.invalidate();
   }
 
   /** Evict least-recently-used indexes until both supplied shared-cache allowances are met. */

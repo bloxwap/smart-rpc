@@ -7,12 +7,18 @@ import {
   LatestPin,
   pinParams,
   resolvePin,
-  type HeadReading,
   type PinSource,
 } from "../src/pin.js";
 
 const PRECOMPILE = "0x0000000000000000000000000000000000000801";
 const CONTRACT = "0x00000000000000000000000000000000000000aa";
+
+interface HeadReading {
+  readonly id: string;
+  readonly head: number;
+  readonly ageMs: number;
+  readonly trusted: boolean;
+}
 
 function reading(id: string, head: number, ageMs = 0, trusted = true): HeadReading {
   return { id, head, ageMs, trusted };

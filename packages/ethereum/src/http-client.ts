@@ -413,7 +413,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export function rateLimitResetMs(headers: Headers, now: number): number {
+function rateLimitResetMs(headers: Headers, now: number): number {
   const raw = headers.get("x-ratelimit-reset") ?? headers.get("ratelimit-reset");
   if (raw === null) return 0;
   const n = Number(raw);
@@ -426,7 +426,7 @@ export function rateLimitResetMs(headers: Headers, now: number): number {
   return Math.min(MAX_RATE_LIMIT_RESET_MS, ms);
 }
 
-export function retryHint(): { record: (response: Response) => void; take: () => number } {
+function retryHint(): { record: (response: Response) => void; take: () => number } {
   let until = 0;
   return {
     record(response: Response): void {

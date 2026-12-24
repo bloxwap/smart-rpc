@@ -7,7 +7,7 @@
  * the heads its peers had already reported when its own head arrived, never with blocks produced after it
  * was last sampled. On a fast chain a head sampled a few seconds earlier is otherwise mistaken for lag.
  * Power-of-two-choices draws two candidates and keeps the lower score, with the in-flight penalty applied
- * inside {@link endpointScore}.
+ * inside {@link computeEndpointScore}.
  * @module
  */
 
@@ -374,18 +374,6 @@ export class Scoreboard {
       if (held === undefined || endpoint.head < held) held = endpoint.head;
     }
     return held;
-  }
-
-  /**
-   * Heads seen in the last `maxAgeMs`, capped at `staleMs`. `trusted` is false when no reference is believed
-   * or the head is ignored as implausible.
-   */
-  heads(maxAgeMs: number): { id: string; head: number; ageMs: number; trusted: boolean }[] {
-    const readings: { id: string; head: number; ageMs: number; trusted: boolean }[] = [];
-    this.forEachHead(maxAgeMs, (id, head, ageMs, trusted) => {
-      readings.push({ id, head, ageMs, trusted });
-    });
-    return readings;
   }
 
   /**

@@ -1,5 +1,5 @@
 export { jsonRpcCaller, type FetchLike } from "./client.js";
-export { isSafeSolanaMethod, isSolanaRebroadcast, parseSlot, solanaCachePolicy } from "./methods.js";
+export { isSolanaRebroadcast, parseSlot, solanaCachePolicy } from "./methods.js";
 export {
   DEVNET_ENDPOINTS,
   DEVNET_GENESIS_HASH,

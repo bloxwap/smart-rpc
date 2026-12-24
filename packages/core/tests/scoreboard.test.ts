@@ -72,6 +72,17 @@ describe("power of two choices", () => {
   });
 });
 
+function collectHeads(
+  board: Scoreboard,
+  maxAgeMs: number,
+): { id: string; head: number; ageMs: number; trusted: boolean }[] {
+  const readings: { id: string; head: number; ageMs: number; trusted: boolean }[] = [];
+  board.forEachHead(maxAgeMs, (id, head, ageMs, trusted) => {
+    readings.push({ id, head, ageMs, trusted });
+  });
+  return readings;
+}
+
 describe("heads", () => {
   test("rejects a stale head and an outlier that leads the others by more than maxAhead", () => {
     let now = 1_000;
@@ -82,7 +93,7 @@ describe("heads", () => {
     board.noteHead("a", 100);
     board.noteHead("b", 101);
     board.noteHead("c", 5_000);
-    const fresh = board.heads(Number.POSITIVE_INFINITY);
+    const fresh = collectHeads(board, Number.POSITIVE_INFINITY);
     expect(fresh.find((head) => head.id === "c")?.trusted).toBe(false);
     expect(fresh.find((head) => head.id === "b")?.trusted).toBe(true);
     const liar = board.snapshot("eth_call").find((row) => row.id === "c");
@@ -91,7 +102,7 @@ describe("heads", () => {
     expect(liar?.score).toBeGreaterThan(honest?.score ?? 0);
 
     now = 1_000 + 30_001;
-    expect(board.heads(Number.POSITIVE_INFINITY)).toEqual([]);
+    expect(collectHeads(board, Number.POSITIVE_INFINITY)).toEqual([]);
     const aged = board.snapshot("eth_call").find((row) => row.id === "a");
     expect(aged?.lag).toBeNull();
   });
@@ -143,6 +154,6 @@ describe("heads", () => {
     );
     board.noteHead("a", 100);
     board.noteHead("b", 5_000);
-    for (const head of board.heads(Number.POSITIVE_INFINITY)) expect(head.trusted).toBe(false);
+    for (const head of collectHeads(board, Number.POSITIVE_INFINITY)) expect(head.trusted).toBe(false);
   });
 });

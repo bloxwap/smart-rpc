@@ -150,17 +150,6 @@ export function isSolanaRateLimit(error: Error): boolean {
   return status === 429 || /rate[- ]?limit|too many requests/i.test(error.message);
 }
 
-/** True when the method may be raced and retried. Sends fail over only as rebroadcasts. */
-export function isSafeSolanaMethod(
-  method: string,
-  blocked: readonly string[] = [],
-  allowed: readonly string[] = [],
-): boolean {
-  if (blocked.includes(method)) return false;
-  if (SAFE_SOLANA_METHODS.has(method)) return true;
-  return allowed.includes(method) && !UNSAFE_SOLANA.test(method);
-}
-
 /** Precompile a zero-allocation `isSafeMethod` predicate for `solana()`. */
 export function compileSafeSolanaMethod(
   blocked?: readonly string[],

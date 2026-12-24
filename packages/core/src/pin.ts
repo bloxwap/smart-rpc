@@ -40,16 +40,6 @@ export interface PinConfig {
   skipPrecompiles: boolean;
 }
 
-/** One endpoint's head, as the scoreboard reports it. */
-export interface HeadReading {
-  readonly id: string;
-  readonly head: number;
-  /** Milliseconds since the head was seen. */
-  readonly ageMs: number;
-  /** False when no reference head is believed or this head is ignored as implausible. */
-  readonly trusted: boolean;
-}
-
 /** A block to pin to, and the endpoints known to hold it. */
 export interface PinTarget {
   readonly block: number;

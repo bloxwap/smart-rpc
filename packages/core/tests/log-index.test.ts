@@ -1,7 +1,6 @@
 import { describe, expect, test } from "vitest";
 
 import {
-  canonicalLogFilterKey,
   LogIndex,
   planLogQuery,
   resolveLogIndexConfig,
@@ -90,15 +89,6 @@ describe("log query planning", () => {
     expect(first.filter).not.toHaveProperty("toBlock");
     expect(second.from).toBe(0);
     expect(second.to).toBe(32);
-    expect(
-      canonicalLogFilterKey({
-        address: ADDRESS,
-        topics: [HASH, null, [ADDRESS]],
-        fromBlock: "0x1",
-        toBlock: "0x2",
-      }),
-    ).toBe(first.key);
-    expect(canonicalLogFilterKey({ blockHash: HASH })).toBeUndefined();
   });
 
   test("block-hash filters are separate and unsupported bounds never enter the rolling index", () => {
@@ -212,7 +202,11 @@ describe("rolling log index", () => {
     seed(index, 90, 100, [log(95, 0)]);
     const pending = miss(index, range(110, 110), 110);
     expect(pending.fetch.fill([log(110, 0)])).toBe(true);
-    expect(index.metadata(rolling(range(90, 100)).key)).toMatchObject({ from: 110, to: 110, logCount: 1 });
+    expect(index.lookup(rolling(range(110, 110)), { head: 110, now: 0 })).toMatchObject({
+      hit: true,
+      result: [log(110, 0)],
+    });
+    expect(index.stats()).toMatchObject({ entries: 1, logs: 1 });
     const gap = miss(index, range(95, 100));
     expect(gap.fetch).toMatchObject({ kind: "range", from: 95, to: 100 });
   });
@@ -220,8 +214,11 @@ describe("rolling log index", () => {
   test("trims logs and coverage to the configured rolling window", () => {
     const index = new LogIndex({ window: 5 });
     seed(index, 90, 100, [log(95, 0), log(96, 0), log(100, 0)]);
-    expect(index.metadata(rolling(range(90, 100)).key)).toMatchObject({ from: 96, to: 100, logCount: 2 });
-    expect(index.lookup(rolling(range(96, 100)), { head: 100, now: 0 })?.hit).toBe(true);
+    expect(index.lookup(rolling(range(96, 100)), { head: 100, now: 0 })).toMatchObject({
+      hit: true,
+      result: [log(96, 0), log(100, 0)],
+    });
+    expect(index.stats()).toMatchObject({ entries: 1, logs: 2 });
     expect(miss(index, range(95, 100)).fetch).toMatchObject({ from: 95, to: 100 });
   });
 
@@ -251,9 +248,16 @@ describe("rolling log index", () => {
     expect(pending.fetch.fill(null)).toBe(false);
     expect(pending.fetch.fill([log(104, 0)])).toBe(false);
     expect(pending.fetch.fill([log(101, 0, { data: "0x01" }), log(101, 0, { data: "0x02" })])).toBe(false);
-    expect(index.metadata(rolling(range(90)).key)).toMatchObject({ from: 90, to: 100, logCount: 1 });
+    expect(index.lookup(rolling(range(90, 100)), { head: 103, now: 0 })).toMatchObject({
+      hit: true,
+      result: [log(100, 0)],
+    });
+    expect(index.lookup(rolling(range(90, 101)), { head: 103, now: 0 })?.hit).toBe(false);
     expect(pending.fetch.fill([log(101, 0)])).toBe(true);
-    expect(index.metadata(rolling(range(90)).key)).toMatchObject({ from: 90, to: 103, logCount: 2 });
+    expect(index.lookup(rolling(range(90, 103)), { head: 103, now: 0 })).toMatchObject({
+      hit: true,
+      result: [log(100, 0), log(101, 0)],
+    });
   });
 
   test("a fill based on a replaced index or an invalidated generation is rejected", () => {
@@ -269,7 +273,7 @@ describe("rolling log index", () => {
     index.invalidate();
     expect(outstanding.fetch.fill([log(101, 0)])).toBe(false);
     expect(index.stats()).toEqual({ entries: 0, logs: 0, bytes: 0 });
-    index.reset();
+    index.invalidate();
     expect(miss(index, range(102, 102), 102).fetch.fill([log(102, 0)])).toBe(true);
   });
 
@@ -277,9 +281,9 @@ describe("rolling log index", () => {
     const index = new LogIndex({ maxEntries: 1 });
     const first = rolling(range(1, 1, { address: "0x01" }));
     seed(index, 1, 1, [log(1, 0, { address: "0x01" })], range(1, 1, { address: "0x01" }));
-    expect(index.metadata(first.key)).toBeDefined();
+    expect(index.lookup(first, { head: 1, now: 0 })?.hit).toBe(true);
     seed(index, 2, 2, [log(2, 0, { address: "0x02" })], range(2, 2, { address: "0x02" }));
-    expect(index.metadata(first.key)).toBeUndefined();
+    expect(index.lookup(first, { head: 2, now: 0 })?.hit).toBe(false);
     expect(index.stats()).toMatchObject({ entries: 1, logs: 1 });
     const bytes = index.stats().bytes;
     index.invalidate();

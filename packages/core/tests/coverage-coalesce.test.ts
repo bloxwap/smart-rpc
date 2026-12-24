@@ -126,13 +126,13 @@ describe("Coalescer", () => {
     const joined = vi.fn();
     const a = coalescer.request("k", undefined, first.run, noJoin);
     const b = coalescer.request("k", undefined, second.run, joined);
-    expect(coalescer.size).toBe(1);
+    expect(coalescer.waiting("k")).toBe(2);
     expect(joined).toHaveBeenCalledTimes(1);
     first.resolve("shared");
     await expect(Promise.all([a, b])).resolves.toEqual(["shared", "shared"]);
     expect(first.run).toHaveBeenCalledTimes(1);
     expect(second.run).not.toHaveBeenCalled();
-    expect(coalescer.size).toBe(0);
+    expect(coalescer.waiting("k")).toBe(0);
     expect(vi.getTimerCount()).toBe(0);
 
     // Nothing is cached: the next call starts a new request.
@@ -147,7 +147,8 @@ describe("Coalescer", () => {
     const second = upstream();
     const a = coalescer.request("a", undefined, first.run, noJoin);
     const b = coalescer.request("b", undefined, second.run, noJoin);
-    expect(coalescer.size).toBe(2);
+    expect(coalescer.waiting("a")).toBe(1);
+    expect(coalescer.waiting("b")).toBe(1);
     first.resolve(1);
     second.resolve(2);
     await expect(Promise.all([a, b])).resolves.toEqual([1, 2]);
@@ -163,7 +164,7 @@ describe("Coalescer", () => {
     first.reject(boom);
     await expect(a).rejects.toBe(boom);
     await expect(b).rejects.toBe(boom);
-    expect(coalescer.size).toBe(0);
+    expect(coalescer.waiting("k")).toBe(0);
     expect(first.signal().aborted).toBe(false);
   });
 
@@ -174,7 +175,7 @@ describe("Coalescer", () => {
       throw boom;
     });
     await expect(coalescer.request("k", undefined, run, noJoin)).rejects.toBe(boom);
-    expect(coalescer.size).toBe(0);
+    expect(coalescer.waiting("k")).toBe(0);
   });
 
   test("an already aborted caller is rejected without starting or joining anything", async () => {
@@ -185,7 +186,7 @@ describe("Coalescer", () => {
     controller.abort(reason);
     await expect(coalescer.request("k", controller.signal, first.run, noJoin)).rejects.toBe(reason);
     expect(first.run).not.toHaveBeenCalled();
-    expect(coalescer.size).toBe(0);
+    expect(coalescer.waiting("k")).toBe(0);
   });
 
   test("the only waiter aborting cancels the shared request", async () => {
@@ -204,7 +205,7 @@ describe("Coalescer", () => {
     expect((error as Error).name).toBe("AbortError");
     expect((error as Error).message).toBe("This operation was aborted");
     expect(first.signal().aborted).toBe(true);
-    expect(coalescer.size).toBe(0);
+    expect(coalescer.waiting("k")).toBe(0);
 
     // A late upstream answer is ignored.
     first.resolve("late");
@@ -222,13 +223,13 @@ describe("Coalescer", () => {
     one.abort(reasonOne);
     await expect(a).rejects.toBe(reasonOne);
     expect(first.signal().aborted).toBe(false);
-    expect(coalescer.size).toBe(1);
+    expect(coalescer.waiting("k")).toBe(1);
 
     const reasonTwo = new Error("two left");
     two.abort(reasonTwo);
     await expect(b).rejects.toBe(reasonTwo);
     expect(first.signal().aborted).toBe(true);
-    expect(coalescer.size).toBe(0);
+    expect(coalescer.waiting("k")).toBe(0);
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -265,7 +266,7 @@ describe("Coalescer", () => {
     expect(second.run).toHaveBeenCalledTimes(1);
     // The retry is a fresh request, not a second join.
     expect(joined).toHaveBeenCalledTimes(1);
-    expect(coalescer.size).toBe(1);
+    expect(coalescer.waiting("k")).toBe(1);
     // The starter still waits, so the stalled request is not cancelled.
     expect(first.signal().aborted).toBe(false);
 
@@ -273,7 +274,7 @@ describe("Coalescer", () => {
     await expect(b).resolves.toBe("fresh");
     first.resolve("slow");
     await expect(a).resolves.toBe("slow");
-    expect(coalescer.size).toBe(0);
+    expect(coalescer.waiting("k")).toBe(0);
   });
 
   test("a call that arrives after the deadline starts its own request instead of joining", async () => {
@@ -285,7 +286,7 @@ describe("Coalescer", () => {
     vi.advanceTimersByTime(100);
     const b = coalescer.request("k", undefined, second.run, noJoin);
     expect(second.run).toHaveBeenCalledTimes(1);
-    expect(coalescer.size).toBe(1);
+    expect(coalescer.waiting("k")).toBe(1);
 
     // The stale request's last waiter leaving cancels it without evicting its replacement.
     const reason = new Error("stale waiter left");
@@ -293,7 +294,7 @@ describe("Coalescer", () => {
     await expect(a).rejects.toBe(reason);
     expect(first.signal().aborted).toBe(true);
     expect(second.signal().aborted).toBe(false);
-    expect(coalescer.size).toBe(1);
+    expect(coalescer.waiting("k")).toBe(1);
 
     const joined = vi.fn();
     const c = coalescer.request("k", undefined, upstream().run, joined);
@@ -342,14 +343,14 @@ describe("Coalescer", () => {
     vi.advanceTimersByTime(50);
     expect(second.run).toHaveBeenCalledTimes(1);
     expect(third.run).not.toHaveBeenCalled();
-    expect(coalescer.size).toBe(1);
+    expect(coalescer.waiting("k")).toBe(2);
     expect(first.signal().aborted).toBe(false);
 
     // Once the starter leaves too, nobody waits on the stalled request and it is cancelled.
     controller.abort(new Error("starter left"));
     await expect(a).rejects.toThrow("starter left");
     expect(first.signal().aborted).toBe(true);
-    expect(coalescer.size).toBe(1);
+    expect(coalescer.waiting("k")).toBe(2);
 
     second.resolve("retried");
     await expect(Promise.all([b, c])).resolves.toEqual(["retried", "retried"]);

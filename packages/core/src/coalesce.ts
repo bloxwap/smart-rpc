@@ -266,10 +266,6 @@ export class Coalescer {
     this.#now = now;
   }
 
-  get size(): number {
-    return this.#entries.size;
-  }
-
   /** Callers waiting for the in-flight request for `key`. */
   waiting(key: string): number {
     return this.#entries.get(key)?.waiting ?? 0;

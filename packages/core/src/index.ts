@@ -63,7 +63,6 @@ export {
 } from "./coalesce.js";
 export {
   type BlockHashLogQueryPlan,
-  canonicalLogFilterKey,
   DEFAULT_LOG_INDEX_MAX_BYTES,
   DEFAULT_LOG_INDEX_MAX_ENTRIES,
   DEFAULT_LOG_INDEX_WINDOW,
@@ -78,7 +77,6 @@ export {
   type LogIndexFetch,
   type LogIndexHit,
   type LogIndexLookupContext,
-  type LogIndexMetadata,
   type LogIndexMiss,
   type LogIndexOptions,
   type LogIndexStats,
@@ -148,7 +146,6 @@ export {
   LatestPin,
   pinParams,
   resolvePin,
-  type HeadReading,
   type PinConfig,
   type PinLatestOptions,
   type PinnedParams,
@@ -229,12 +226,10 @@ export {
   defaultScoreConfig,
   resolveScoreConfig,
   emptyStat,
-  endpointScore,
   inflation,
   observe,
   observeLiveness,
   serviceMs,
-  type EndpointScoreInput,
   type MethodStat,
   type ScoreConfig,
 } from "./score.js";

@@ -3,7 +3,7 @@
  * rendered on the landing page showcase. Reproduced offline with `pnpm bench` on Node 24.
  */
 
-export interface CoreThroughputMetric {
+interface CoreThroughputMetric {
   readonly scenario: "plan" | "cache-mixed" | "cache" | "logs" | "logs-cache" | "router";
   readonly label: string;
   readonly detail: string;
@@ -14,15 +14,14 @@ export interface CoreThroughputMetric {
   readonly delta?: string;
 }
 
-export interface BundleSizeMetric {
+interface BundleSizeMetric {
   readonly entry: string;
-  readonly label: string;
   readonly minifiedKb: number;
   readonly gzipKb: number;
   readonly note: string;
 }
 
-export interface RoutingHighlight {
+interface RoutingHighlight {
   readonly label: string;
   readonly value: string;
   readonly detail: string;
@@ -30,7 +29,6 @@ export interface RoutingHighlight {
 
 export const BENCHMARK_META = {
   runtime: "Node.js 24 · darwin/arm64",
-  packageVersion: "0.7.0",
   command: "pnpm bench",
   footnote: "Offline esbuild ESM minified + gzip-9 bundles (viem externalized); shared core dist chunk 184.5 kB raw / 44.9 kB gzip.",
 } as const;
@@ -95,28 +93,24 @@ export const CORE_THROUGHPUT: readonly CoreThroughputMetric[] = [
 export const BUNDLE_SIZES: readonly BundleSizeMetric[] = [
   {
     entry: "@bloxwap/smart-rpc/solana",
-    label: "Core + Solana",
     minifiedKb: 87.2,
     gzipKb: 29.5,
     note: "Native fetch, zero viem, zero EVM log-index/pinning (−10.2% gzip)",
   },
   {
     entry: "@bloxwap/smart-rpc",
-    label: "Root core & router",
     minifiedKb: 96.5,
     gzipKb: 32.2,
     note: "Router, pool & providers; zero chain transports (−3.7% gzip)",
   },
   {
     entry: "@bloxwap/smart-rpc/tron",
-    label: "Core + Tron",
     minifiedKb: 98.6,
     gzipKb: 32.4,
     note: "Native /wallet/* HTTP + /jsonrpc, zero viem (−6.2% gzip)",
   },
   {
     entry: "@bloxwap/smart-rpc/base",
-    label: "Core + Base (EVM)",
     minifiedKb: 113.2,
     gzipKb: 37.3,
     note: "Core + EVM engine + Base registry (shared EVM chunk across chains)",

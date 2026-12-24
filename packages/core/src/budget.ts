@@ -214,8 +214,7 @@ function admitCost(bucket: Bucket, cost: number): number {
   return Math.max(0, Math.min(cost, bucket.burst));
 }
 
-function bucketCost(bucket: Bucket | undefined, method: string | undefined): number | undefined {
-  if (!bucket) return undefined;
+function bucketCost(bucket: Bucket, method: string | undefined): number | undefined {
   if (method !== undefined && bucket.costByMethod !== undefined && Object.hasOwn(bucket.costByMethod, method)) {
     return bucket.costByMethod[method];
   }
@@ -289,18 +288,6 @@ export class Budgets {
       }
       if (!existing) this.#providers.set(group, this.#make(provider, false));
     }
-  }
-
-  /**
-   * Token cost for `method` on endpoint `id`.
-   * Uses the endpoint's `costByMethod[method] ?? defaultCost`, falling back to its provider group's cost, else `1`.
-   */
-  costFor(id: string, method?: string): number {
-    const own = bucketCost(this.#buckets.get(id), method);
-    if (own !== undefined) return own;
-    const group = this.#groups.get(id);
-    const shared = group === undefined ? undefined : this.#providers.get(group);
-    return bucketCost(shared, method) ?? 1;
   }
 
   /**

@@ -1,17 +1,17 @@
 import { describe, expect, test } from "vitest";
 
-import { compileSafeSolanaMethod, isSafeSolanaMethod, parseSlot, solanaCachePolicy } from "../src/methods.js";
+import { compileSafeSolanaMethod, parseSlot, solanaCachePolicy } from "../src/methods.js";
 
 describe("Solana method classification", () => {
   test("an unknown method is safe only when the caller allows it, and a block or a send name wins", () => {
-    expect(isSafeSolanaMethod("getCustomIndex")).toBe(false);
-    expect(isSafeSolanaMethod("getCustomIndex", [], ["getCustomIndex"])).toBe(true);
-    expect(isSafeSolanaMethod("getCustomIndex", ["getCustomIndex"], ["getCustomIndex"])).toBe(false);
-    expect(isSafeSolanaMethod("sendTransaction", [], ["sendTransaction"])).toBe(false);
-    expect(isSafeSolanaMethod("customSignTransaction", [], ["customSignTransaction"])).toBe(false);
-    expect(isSafeSolanaMethod("getSlot")).toBe(true);
-    expect(isSafeSolanaMethod("getSlot", ["getSlot"])).toBe(false);
-    expect(isSafeSolanaMethod("getSignatureStatuses", ["getSignatureStatuses"])).toBe(false);
+    expect(compileSafeSolanaMethod()("getCustomIndex")).toBe(false);
+    expect(compileSafeSolanaMethod([], ["getCustomIndex"])("getCustomIndex")).toBe(true);
+    expect(compileSafeSolanaMethod(["getCustomIndex"], ["getCustomIndex"])("getCustomIndex")).toBe(false);
+    expect(compileSafeSolanaMethod([], ["sendTransaction"])("sendTransaction")).toBe(false);
+    expect(compileSafeSolanaMethod([], ["customSignTransaction"])("customSignTransaction")).toBe(false);
+    expect(compileSafeSolanaMethod()("getSlot")).toBe(true);
+    expect(compileSafeSolanaMethod(["getSlot"])("getSlot")).toBe(false);
+    expect(compileSafeSolanaMethod(["getSignatureStatuses"])("getSignatureStatuses")).toBe(false);
 
     const compiled = compileSafeSolanaMethod(["getSlot"], ["getCustomIndex", "sendTransaction"]);
     expect(compiled("getSlot")).toBe(false);

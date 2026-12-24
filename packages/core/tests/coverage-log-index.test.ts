@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import {
-  canonicalLogFilterKey,
   completeLogResult,
   LogIndex,
   planLogQuery,
@@ -66,11 +65,10 @@ afterEach(() => {
 });
 
 describe("log query planning rejects filters it cannot identify", () => {
-  test("a cyclic filter has no plan and no canonical key", () => {
+  test("a cyclic filter has no plan", () => {
     const cyclic: LogFilter = { address: ADDRESS, fromBlock: "0x1" };
     cyclic.self = cyclic;
     expect(planLogQuery([cyclic])).toBeUndefined();
-    expect(canonicalLogFilterKey(cyclic)).toBeUndefined();
 
     const topics: unknown[] = [T0];
     topics.push(topics);
@@ -86,12 +84,12 @@ describe("log query planning rejects filters it cannot identify", () => {
     expect(planLogQuery([{ blockHash: HASH, address: unserializable() }])).toBeUndefined();
   });
 
-  test("only filter objects have a canonical rolling key", () => {
-    expect(canonicalLogFilterKey("0x1")).toBeUndefined();
-    expect(canonicalLogFilterKey(null)).toBeUndefined();
-    expect(canonicalLogFilterKey([{ address: ADDRESS }])).toBeUndefined();
-    expect(canonicalLogFilterKey({ address: ADDRESS, fromBlock: "0x1" })).toBe(
-      canonicalLogFilterKey({ address: ADDRESS.toLowerCase(), toBlock: "0x9" }),
+  test("only filter objects produce a rolling plan", () => {
+    expect(planLogQuery(["0x1"])).toBeUndefined();
+    expect(planLogQuery([null])).toBeUndefined();
+    expect(planLogQuery([[{ address: ADDRESS }]])).toBeUndefined();
+    expect(rolling({ address: ADDRESS, fromBlock: "0x1" }).key).toBe(
+      rolling({ address: ADDRESS.toLowerCase(), toBlock: "0x9" }).key,
     );
   });
 
@@ -159,16 +157,19 @@ describe("a fetched response must match the filter it was fetched for", () => {
     // Reading planA promotes it past planB so inserting planC evicts planB.
     expect(lru.lookup(planA, { head: 2, now: 0 })?.hit).toBe(true);
     miss(lru, { address: "0x00000000000000000000000000000000000000cc", fromBlock: "0x1", toBlock: "0x2" }, 2).fetch.fill([], 0);
-    expect(lru.metadata(planA.key)).toBeDefined();
-    expect(lru.metadata(planB.key)).toBeUndefined();
-    expect(lru.metadata(planC.key)).toBeDefined();
+    expect(lru.lookup(planB, { head: 2, now: 0 })?.hit).toBe(false);
+    expect(lru.lookup(planA, { head: 2, now: 0 })?.hit).toBe(true);
+    expect(lru.lookup(planC, { head: 2, now: 0 })?.hit).toBe(true);
+    expect(lru.stats().entries).toBe(2);
     // Tail rollover where window drops all of base.logs and trims incoming too.
     const tailMiss = lru.lookup(rolling({ address: ADDRESS, fromBlock: "0x1", toBlock: "0xa" }), { head: 10, now: 0 });
     expect(tailMiss && !tailMiss.hit && tailMiss.fetch.kind === "tail").toBe(true);
     if (tailMiss && !tailMiss.hit) {
       expect(tailMiss.fetch.fill([log(3, 0), log(8, 0), log(10, 0)], 0)).toBe(true);
     }
-    expect(lru.metadata(planA.key)).toMatchObject({ from: 8, to: 10, logCount: 2 });
+    const rolledHit = lru.lookup(rolling({ address: ADDRESS, fromBlock: "0x8", toBlock: "0xa" }), { head: 10, now: 0 });
+    expect(rolledHit?.hit && rolledHit.result.map((item) => item.blockNumber)).toEqual(["0x8", "0xa"]);
+    expect(lru.lookup(rolling({ address: ADDRESS, fromBlock: "0x7", toBlock: "0xa" }), { head: 10, now: 0 })?.hit).toBe(false);
     // Overlapping merge that retains logs both before `from` and after `to` while replacing the middle.
     const overlap = new LogIndex({ window: 20 });
     const baseSeed = miss(overlap, { address: ADDRESS, fromBlock: "0x1", toBlock: "0xa" }, 10);
