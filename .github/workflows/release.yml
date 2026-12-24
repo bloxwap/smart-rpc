@@ -84,8 +84,12 @@ jobs:
           node-version: "24"
 
       - name: Install
-        if: steps.gate.outputs.run_install == 'true'
+        if: steps.gate.outputs.publish == 'true'
         run: pnpm install --frozen-lockfile --filter=!@bloxwap/smart-rpc-docs
+
+      - name: Install changesets CLI
+        if: steps.gate.outputs.has_changesets == 'true'
+        run: pnpm install --frozen-lockfile --filter=.
 
       - name: Prepare isolated HOME for changesets
         if: steps.gate.outputs.has_changesets == 'true'

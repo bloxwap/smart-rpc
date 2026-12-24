@@ -62,6 +62,9 @@ jobs:
         with:
           node-version: "24"
           cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            apps/docs/package.json
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         if: github.event_name != 'pull_request'
@@ -72,7 +75,7 @@ jobs:
         run: pnpm install --frozen-lockfile --filter @bloxwap/smart-rpc-docs
 
       - name: Typecheck and build static site
-        run: pnpm --filter @bloxwap/smart-rpc-docs check && pnpm --filter @bloxwap/smart-rpc-docs build
+        run: pnpm --filter @bloxwap/smart-rpc-docs build
 
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'

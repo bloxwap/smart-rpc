@@ -1,16 +1,23 @@
 name: CI
 
 on:
+  # No paths-ignore on pull_request so CI / check always reports and never stalls required PR status checks.
   pull_request:
   push:
     branches: [main]
+    paths-ignore:
+      - "apps/docs/**"
+      - "README.md"
+      - "SECURITY.md"
+      - "LICENSE"
+      - "reports/**"
   workflow_dispatch:
 
 permissions: {}
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
@@ -36,27 +43,16 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile --filter=!@bloxwap/smart-rpc-docs
 
-      - name: Build and typecheck in parallel
-        run: |
-          set -euo pipefail
-          rc=0
-          pnpm --filter @bloxwap/smart-rpc build & p_build=$!
-          pnpm typecheck & p_typecheck=$!
-          wait "$p_build" || rc=1
-          wait "$p_typecheck" || rc=1
-          exit "$rc"
-
-      # Runs after packages/smart-rpc/dist exists.
       # Coverage runs the full Vitest suite once with 100% V8 thresholds (vitest.config.ts).
-      - name: Verify coverage, scripts, package dry-run, and release plan
+      # Build unblocks coverage/scripts/pack immediately without waiting on typecheck or changeset status.
+      - name: Build, typecheck, and verify coverage, scripts, package dry-run, and release plan
         env:
           PR_HEAD_REF: ${{ github.head_ref }}
         run: |
           set -euo pipefail
           rc=0
-          pnpm coverage & p_cov=$!
-          node --test scripts/check-rpcs.test.mjs scripts/release.test.cjs & p_scripts=$!
-          npm pack ./packages/smart-rpc --dry-run --ignore-scripts & p_pack=$!
+          pnpm --filter @bloxwap/smart-rpc build & p_build=$!
+          pnpm typecheck & p_typecheck=$!
           p_cs=""
           # The version branch has already consumed its changesets. Requiring a new
           # one would block the release pull request that changesets/action prepares.
@@ -72,9 +68,17 @@ jobs:
               pnpm changeset status --since=origin/main
             ) & p_cs=$!
           fi
-          wait "$p_cov" || rc=1
-          wait "$p_scripts" || rc=1
-          wait "$p_pack" || rc=1
+          if wait "$p_build"; then
+            pnpm coverage --coverage.reporter=text-summary & p_cov=$!
+            node --test scripts/check-rpcs.test.mjs scripts/release.test.cjs & p_scripts=$!
+            npm pack ./packages/smart-rpc --dry-run --ignore-scripts & p_pack=$!
+            wait "$p_cov" || rc=1
+            wait "$p_scripts" || rc=1
+            wait "$p_pack" || rc=1
+          else
+            rc=1
+          fi
+          wait "$p_typecheck" || rc=1
           if [ -n "$p_cs" ]; then
             wait "$p_cs" || rc=1
           fi
