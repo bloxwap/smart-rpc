@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { build } from "esbuild";
+import { build, type BuildOptions } from "esbuild";
 import { describe, expect, test } from "vitest";
 
 import { createSmartRpc, type RpcPool } from "../src/index.js";
@@ -26,8 +26,25 @@ const chains = [
 const nonEvmChains = ["solana", "tron", "eclipse", "bitcoin", "ton", "xrpl"] as const;
 
 const directory = fileURLToPath(new URL("../", import.meta.url));
+function limiter(max: number): <T>(task: () => Promise<T>) => Promise<T> {
+  let active = 0;
+  const queue: (() => void)[] = [];
+  return async <T>(task: () => Promise<T>): Promise<T> => {
+    if (active >= max) await new Promise<void>((resolve) => queue.push(resolve));
+    active += 1;
+    try {
+      return await task();
+    } finally {
+      active -= 1;
+      queue.shift()?.();
+    }
+  };
+}
+const runImport = limiter(8);
+const runBuild = limiter(4);
+const bundle = (options: BuildOptions & { write: false }) => runBuild(() => build(options));
 const factory = async (name: string): Promise<(options: Record<string, unknown>) => RpcPool> => {
-  const module = await import(new URL(`../dist/${name}.js`, import.meta.url).href);
+  const module = await runImport(() => import(new URL(`../dist/${name}.js`, import.meta.url).href));
   expect(typeof module[name]).toBe("function");
   return module[name];
 };
@@ -184,7 +201,7 @@ describe("all published transports", () => {
   });
 
   test.concurrent.each(chains)("bundling %s excludes unrelated transport factories, RPC registries, and keyed providers", async (name) => {
-    const result = await build({
+    const result = await bundle({
       stdin: { contents: `export { ${name} } from "./dist/${name}.js";`, resolveDir: directory },
       bundle: true, write: false, format: "esm", platform: "node", external: ["viem"], treeShaking: true, logLevel: "error",
     });
@@ -203,7 +220,7 @@ describe("all published transports", () => {
   });
 
   test.concurrent.each(nonEvmChains)("bundling %s excludes all EVM transports, viem, keyed providers, and sibling non-EVM chains", async (name) => {
-    const result = await build({
+    const result = await bundle({
       stdin: { contents: `export { ${name} } from "./dist/${name}.js";`, resolveDir: directory },
       bundle: true, write: false, format: "esm", platform: "node", external: ["viem"], treeShaking: true, logLevel: "error",
     });
@@ -224,7 +241,7 @@ describe("all published transports", () => {
   });
 
   test.concurrent("bundling a selective multi-chain set includes only imported chains", async () => {
-    const result = await build({
+    const result = await bundle({
       stdin: {
         contents: [
           'export { createSmartRpc } from "./dist/index.js";',
@@ -254,7 +271,7 @@ describe("all published transports", () => {
   });
 
   test.concurrent.each(pureConstantCases)("bundling %s constant %s drops the registry, pool, and viem", async (name, symbol) => {
-    const result = await build({
+    const result = await bundle({
       stdin: { contents: `export { ${symbol} } from "./dist/${name}.js";`, resolveDir: directory },
       bundle: true, write: false, format: "esm", platform: "node", external: ["viem"], treeShaking: true, minify: true, logLevel: "error",
     });
@@ -265,7 +282,7 @@ describe("all published transports", () => {
   });
 
   test.concurrent("bundling only createSmartRpc from root excludes all transports, providers, and viem", async () => {
-    const result = await build({
+    const result = await bundle({
       stdin: { contents: 'export { createSmartRpc } from "./dist/index.js";', resolveDir: directory },
       bundle: true, write: false, format: "esm", platform: "node", external: ["viem"], treeShaking: true, logLevel: "error",
     });
@@ -277,7 +294,7 @@ describe("all published transports", () => {
   });
 
   test.concurrent("bundling only createProviders from root excludes all transports, public registries, and viem", async () => {
-    const result = await build({
+    const result = await bundle({
       stdin: { contents: 'export { createProviders } from "./dist/index.js";', resolveDir: directory },
       bundle: true, write: false, format: "esm", platform: "node", external: ["viem"], treeShaking: true, logLevel: "error",
     });
@@ -295,7 +312,7 @@ describe("all published transports", () => {
   });
 
   test.concurrent("bundling the core root loads no transport or viem", async () => {
-    const result = await build({
+    const result = await bundle({
       stdin: { contents: 'export * from "./dist/index.js";', resolveDir: directory },
       bundle: true, write: false, format: "esm", platform: "node", external: ["viem"], treeShaking: true, logLevel: "error",
     });

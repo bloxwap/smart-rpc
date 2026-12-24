@@ -154,6 +154,8 @@ describe("hyperevm public defaults", () => {
       chainId,
       fetchFn: mock.fetchFn,
       headLag: { probeInterval: false },
+      cache: { refreshInterval: false },
+      now: () => 10_000,
       routing: "best",
       race: false,
       onEvent: (event) => events.push(event),
@@ -168,7 +170,7 @@ describe("hyperevm public defaults", () => {
       // Rate limited is not unhealthy: the endpoint cools down for its Retry-After instead of being ejected.
       const limited = client.snapshot?.().find((row) => new URL(row.url).href === new URL(primary).href);
       expect(limited?.ejected).toBe(false);
-      expect(limited?.throttledMs).toBeGreaterThan(4_000);
+      expect(limited?.throttledMs).toBe(5_000);
       expect(events).toContainEqual(expect.objectContaining({ type: "throttle", endpoint: primary, cooldownMs: 5_000 }));
       expect(events).toContainEqual(expect.objectContaining({ type: "failover", from: primary }));
     } finally {

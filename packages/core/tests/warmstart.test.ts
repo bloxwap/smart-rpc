@@ -90,8 +90,8 @@ function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
   return { promise, resolve };
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+async function settle(): Promise<void> {
+  for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
 }
 
 function persistEvents(events: RpcEvent[]): Extract<RpcEvent, { type: "persist" }>[] {
@@ -403,7 +403,7 @@ describe("persist", () => {
     await call(transport);
     expect(nodes[0]?.calls).toContain("eth_call");
     pending.resolve(learned(time));
-    await sleep(0);
+    await settle();
     expect(book(transport, "node1")?.n).toBe(2);
     expect(book(transport, "node0")).toEqual({ ewma: 400, tail: 400, error: 0, n: 1 });
     transport.close();
@@ -418,7 +418,7 @@ describe("persist", () => {
     controller.abort();
     await expect(call(transport, "eth_call", controller.signal)).rejects.toThrow();
     pending.resolve(learned(time));
-    await sleep(0);
+    await settle();
     await call(transport);
     expect(nodes[1]?.calls).toContain("eth_call");
     transport.close();
@@ -442,7 +442,7 @@ describe("persist", () => {
         onEvent: (event) => events.push(event),
       });
       await expect(call(transport)).resolves.toBe("0x1");
-      await sleep(0);
+      await settle();
       seen.push(...persistEvents(events).map((event) => `${event.operation}:${event.error.message}`));
       transport.close();
     }
@@ -581,6 +581,8 @@ describe("persist", () => {
   });
 
   test("close() saves nothing before the first request or while the load is pending", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(START);
     const time = clock();
     let saves = 0;
     let loads = 0;
@@ -601,13 +603,17 @@ describe("persist", () => {
     const transport = open(time, [mockEndpoint("a", time, 1)], {
       persist: { load: () => pending.promise, save, saveInterval: 0 },
     });
-    await call(transport);
-    await sleep(10);
-    transport.close();
-    expect(saves).toBe(0);
-    pending.resolve(learned(time));
-    await sleep(0);
-    expect(book(transport, "node1")).toBeUndefined();
+    try {
+      await call(transport);
+      await vi.advanceTimersByTimeAsync(10);
+      transport.close();
+      expect(saves).toBe(0);
+      pending.resolve(learned(time));
+      await settle();
+      expect(book(transport, "node1")).toBeUndefined();
+    } finally {
+      transport.close();
+    }
   });
 
   test("a load that never settles stops holding saves back after one timeout", async () => {
@@ -639,6 +645,8 @@ describe("persist", () => {
   });
 
   test("a save timer the runtime dropped is armed again by a later request", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(START);
     const time = clock();
     let saves = 0;
     const transport = open(time, [mockEndpoint("a", time, 1)], {
@@ -650,25 +658,22 @@ describe("persist", () => {
         saveInterval: 40,
       },
     });
-    const realSetTimeout = globalThis.setTimeout;
-    globalThis.setTimeout = ((handler: () => void, ms?: number) =>
-      ms !== undefined && ms > 0 && ms <= 40
-        ? realSetTimeout(() => undefined, 0)
-        : realSetTimeout(handler, ms)) as typeof setTimeout;
     try {
       await call(transport);
+      // Simulate a Worker runtime dropping pending timers without firing their callbacks.
+      vi.clearAllTimers();
+      vi.setSystemTime(START + 60);
+      expect(saves).toBe(0);
+      await call(transport);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(saves).toBe(1);
     } finally {
-      globalThis.setTimeout = realSetTimeout;
+      transport.close();
     }
-    await sleep(60);
-    expect(saves).toBe(0);
-    await call(transport);
-    await sleep(10);
-    expect(saves).toBe(1);
-    transport.close();
   });
 
   test("save errors fire a persist event and calls keep working", async () => {
+    vi.useFakeTimers();
     for (const save of [
       (): void => {
         throw new Error("quota exceeded");
@@ -676,20 +681,26 @@ describe("persist", () => {
       (): Promise<void> => Promise.reject(new Error("kv write failed")),
       (): Promise<void> => Promise.reject(),
     ] satisfies ScorePersistence["save"][]) {
+      vi.clearAllTimers();
+      vi.setSystemTime(START);
       const time = clock();
       const events: RpcEvent[] = [];
       const transport = open(time, [mockEndpoint("a", time, 1)], {
         persist: { load: () => undefined, save, saveInterval: 0 },
         onEvent: (event) => events.push(event),
       });
-      await call(transport);
-      await sleep(10);
-      await expect(call(transport)).resolves.toBe("0x1");
-      transport.close();
-      await sleep(0);
-      const errors = persistEvents(events);
-      expect(errors.length).toBeGreaterThanOrEqual(2);
-      expect(errors.every((event) => event.operation === "save")).toBe(true);
+      try {
+        await call(transport);
+        await vi.advanceTimersByTimeAsync(0);
+        await expect(call(transport)).resolves.toBe("0x1");
+        transport.close();
+        await vi.advanceTimersByTimeAsync(0);
+        const errors = persistEvents(events);
+        expect(errors.length).toBeGreaterThanOrEqual(2);
+        expect(errors.every((event) => event.operation === "save")).toBe(true);
+      } finally {
+        transport.close();
+      }
     }
   });
 

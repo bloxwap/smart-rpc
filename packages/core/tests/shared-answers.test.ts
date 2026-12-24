@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { ReadCache, resolveCache } from "../src/cache.js";
 import { Coalescer } from "../src/coalesce.js";
@@ -11,6 +11,8 @@ import { blockNumberFromResult, parseQuantity } from "../src/quantity.js";
 
 const ADDRESS = `0x${"ab".repeat(20)}`;
 const hex = (value: number): string => `0x${value.toString(16)}`;
+
+afterEach(() => vi.useRealTimers());
 
 /** A log whose `data` reads are counted, to tell one parse from many. */
 function countedLogs(count: number, reads: { n: number }): Record<string, unknown>[] {
@@ -187,6 +189,7 @@ describe("ReadCache shared answers", () => {
   });
 
   test("an answer is forgotten once its burst of fills is over, even while a caller keeps it", async () => {
+    vi.useFakeTimers();
     const cache = new ReadCache(resolveCache({ refreshInterval: false }), evmCachePolicy());
     const reads = { n: 0 };
     const block = { number: "0x1", get hash(): string { reads.n += 1; return "0xaa"; } };
@@ -206,7 +209,7 @@ describe("ReadCache shared answers", () => {
     cache.answered(logs);
     expect(fill()).toBe(separately);
     expect(fill()).toBe(0);
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await vi.advanceTimersByTimeAsync(0);
     expect(fill()).toBe(separately);
   });
 

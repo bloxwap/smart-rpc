@@ -190,13 +190,26 @@ test("malformed JSON-RPC, body limits, timeouts, network errors, and invalid sta
   assert.equal(invalid.latency.getBalance.failures, 3);
   t.mock.restoreAll();
 
-  // Timeout via AbortController
-  t.mock.method(globalThis, "fetch", (_url, init) => new Promise((_resolve, reject) => {
-    init.signal.addEventListener("abort", () => reject(new Error("aborted")));
-  }));
-  const timedOut = await checkEndpoint(group, entry, { timeout: 5, samples: 1, state: false }, async () => {});
-  assert.equal(timedOut.checks[0].category, "timeout");
-  t.mock.restoreAll();
+  // Timeout via AbortController (deterministic mock timers)
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    let fetchStarted;
+    const started = new Promise((resolve) => { fetchStarted = resolve; });
+    t.mock.method(globalThis, "fetch", (_url, init) => {
+      fetchStarted();
+      return new Promise((_resolve, reject) => {
+        init.signal.addEventListener("abort", () => reject(new Error("aborted")));
+      });
+    });
+    const pendingTimeout = checkEndpoint(group, entry, { timeout: 5, samples: 1, state: false }, async () => {});
+    await started;
+    t.mock.timers.tick(5);
+    const timedOut = await pendingTimeout;
+    assert.equal(timedOut.checks[0].category, "timeout");
+  } finally {
+    t.mock.timers.reset();
+    t.mock.restoreAll();
+  }
 
   // Network error with cause.code and non-Error rejection
   t.mock.method(globalThis, "fetch", async () => {
@@ -222,20 +235,35 @@ test("malformed JSON-RPC, body limits, timeouts, network errors, and invalid sta
 });
 
 test("providerPacer paces shared provider groups and honors conservative budgets", async () => {
-  const pace = providerPacer([
+  let clock = 100;
+  const waits = [];
+  const pace = providerPacer(
+    [
+      {
+        entries: [
+          { provider: "a", providerGroup: "shared", rps: 200 },
+          { provider: "b", providerGroup: "shared", rps: 500, providerBudget: { rps: 200 } },
+          { provider: "c" },
+        ],
+      },
+    ],
     {
-      entries: [
-        { provider: "a", providerGroup: "shared", rps: 200 },
-        { provider: "b", providerGroup: "shared", rps: 500, providerBudget: { rps: 200 } },
-        { provider: "c" },
-      ],
+      now: () => clock,
+      sleep: async (ms) => {
+        waits.push(ms);
+        clock += ms;
+      },
     },
-  ]);
-  const started = performance.now();
+  );
   await pace({ provider: "a", providerGroup: "shared" });
   await pace({ provider: "b", providerGroup: "shared" });
-  assert.ok(performance.now() - started >= 3);
+  assert.deepEqual(waits, [5]);
   await pace({ provider: "c" });
+  assert.deepEqual(waits, [5]);
+
+  // Verify default clock/sleep wiring on an immediate unpaced first call.
+  const defaultPace = providerPacer([{ entries: [{ provider: "d", rps: 100 }] }]);
+  await defaultPace({ provider: "d" });
 });
 
 test("loadRegistries loads built registries and validateGroups rejects malformed exports", async () => {
@@ -273,14 +301,17 @@ test("main and runCli report JSON output, exit codes, help, and build errors", a
   // Passing run (exit code 0) with state: false and default setExitCode
   out = "";
   const prevExitCode = process.exitCode;
-  await main(["--protocol", "ethereum", "--concurrency", "2"], {
-    stdout: { write: (s) => { out += s; } },
-    loadRegistries: async () => [{ ...group, entries: [entry, { ...entry, id: "test-2" }] }],
-    providerPacer: () => async () => {},
-    checkEndpoint: async (_g, e) => ({ id: e.id, status: "passed" }),
-  });
-  assert.equal(process.exitCode, 0);
-  process.exitCode = prevExitCode;
+  try {
+    await main(["--protocol", "ethereum", "--concurrency", "2"], {
+      stdout: { write: (s) => { out += s; } },
+      loadRegistries: async () => [{ ...group, entries: [entry, { ...entry, id: "test-2" }] }],
+      providerPacer: () => async () => {},
+      checkEndpoint: async (_g, e) => ({ id: e.id, status: "passed" }),
+    });
+    assert.equal(process.exitCode, 0);
+  } finally {
+    process.exitCode = prevExitCode;
+  }
   const passReport = JSON.parse(out);
   assert.equal(passReport.scope, "chain-identity-and-head");
   assert.equal(passReport.passed, 2);
@@ -302,11 +333,14 @@ test("main and runCli report JSON output, exit codes, help, and build errors", a
   // runCli error paths (invalid arg Error with default stderr/setExitCode, ERR_MODULE_NOT_FOUND hint, non-Error throw)
   let errOut = "";
   t.mock.method(process.stderr, "write", (s) => { errOut += s; return true; });
-  await runCli(["--unknown"]);
-  assert.equal(process.exitCode, 2);
-  process.exitCode = prevExitCode;
+  try {
+    await runCli(["--unknown"]);
+    assert.equal(process.exitCode, 2);
+  } finally {
+    process.exitCode = prevExitCode;
+    t.mock.restoreAll();
+  }
   assert.match(errOut, /Unknown argument/);
-  t.mock.restoreAll();
 
   errOut = "";
   code = -1;

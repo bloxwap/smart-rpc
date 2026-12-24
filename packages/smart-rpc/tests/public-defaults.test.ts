@@ -46,6 +46,7 @@ const deterministic = {
   race: false,
   cache: false,
   headLag: { probeInterval: false as const },
+  now: () => 10_000,
 };
 
 interface TransportCase {
@@ -126,12 +127,12 @@ describe.each(mainnets)("$name public defaults through the published subpath", (
       if (status === 429) {
         // A rate limit cools the endpoint down for exactly its Retry-After; it is not ejected as unhealthy.
         expect(row?.ejected).toBe(false);
-        expect(row?.throttledMs).toBeGreaterThan(29_000);
+        expect(row?.throttledMs).toBe(30_000);
         expect(events.some((event) => event.type === "throttle" && event.cooldownMs === 30_000)).toBe(true);
         expect(events.some((event) => event.type === "eject")).toBe(false);
       } else {
         expect(row?.ejected).toBe(true);
-        expect(events.some((event) => event.type === "eject" && event.cooldownMs >= 29_000)).toBe(true);
+        expect(events.some((event) => event.type === "eject" && event.cooldownMs === 30_000)).toBe(true);
       }
     } finally {
       transport.close?.();

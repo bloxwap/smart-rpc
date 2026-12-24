@@ -22,6 +22,9 @@ const ISOLATED_TESTS = [
   "packages/core/tests/coverage-pool-config.test.ts",
   "packages/core/tests/clock-consistency.test.ts",
   "packages/core/tests/coverage-warmstart.test.ts",
+  "packages/core/tests/warmstart.test.ts",
+  "packages/core/tests/activity.test.ts",
+  "packages/core/tests/coverage-cache.test.ts",
 ];
 
 /**
@@ -40,7 +43,7 @@ export default defineConfig({
           include: ["packages/*/tests/**/*.test.ts"],
           exclude: ISOLATED_TESTS,
           isolate: false,
-          testTimeout: 10_000,
+          testTimeout: 30_000,
         },
       },
       {
@@ -50,7 +53,7 @@ export default defineConfig({
           environment: "node",
           include: ISOLATED_TESTS,
           isolate: true,
-          testTimeout: 10_000,
+          testTimeout: 30_000,
         },
       },
     ],

@@ -160,6 +160,8 @@ describe("Bitcoin hybrid transport", () => {
       fetchFn: async () => Response.json({ jsonrpc: "2.0", id: 1, result: "not-a-hash" }),
       headLag: { probeInterval: false },
       race: false,
+      retryCount: 0,
+      random: () => 0,
     });
     try {
       await expect(badIdPool.request({ method: "getblockcount" })).rejects.toThrow();

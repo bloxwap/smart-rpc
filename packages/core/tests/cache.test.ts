@@ -16,6 +16,7 @@ import {
   type PoolEndpointConfig,
   type PoolOptions,
   type RpcEvent,
+  type RpcPool,
 } from "../src/index.js";
 import { evmPolicy, pool } from "./helpers.js";
 
@@ -52,18 +53,28 @@ function node(
   };
 }
 
+const openPools: RpcPool[] = [];
+
 function opened(
   nodes: readonly PoolEndpointConfig[],
   overrides: Partial<PoolOptions> = {},
   policy: ChainPolicy = evmPolicy(1, true),
 ) {
-  return pool(nodes, {
-    cache: { refreshInterval: false },
+  const cache =
+    overrides.cache === undefined
+      ? { refreshInterval: false as const }
+      : typeof overrides.cache === "object" && overrides.cache !== null
+        ? { refreshInterval: false as const, ...overrides.cache }
+        : overrides.cache;
+  const client = pool(nodes, {
     coalesce: true,
     race: false,
     routing: "best",
     ...overrides,
+    cache,
   }, policy);
+  openPools.push(client);
+  return client;
 }
 
 function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
@@ -74,15 +85,12 @@ function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
   return { promise, resolve };
 }
 
-async function until(condition: () => boolean, ms = 1_000): Promise<void> {
-  const deadline = Date.now() + ms;
-  while (!condition()) {
-    if (Date.now() > deadline) throw new Error("Condition not met in time.");
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
+async function settle(): Promise<void> {
+  for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
 }
 
 afterEach(() => {
+  while (openPools.length > 0) openPools.pop()!.close();
   vi.useRealTimers();
 });
 
@@ -427,10 +435,17 @@ describe("background refresh", () => {
     const a = node("a", headA);
     const b = node("b", headB);
     const events: RpcEvent[] = [];
+    const refreshed = deferred<void>();
     const client = opened([a.config, b.config], {
       race: true,
       cache: { hotMinReads: 1 },
-      onEvent: (event) => events.push(event),
+      now: () => 0,
+      onEvent: (event) => {
+        events.push(event);
+        if (event.type === "success" && event.method === "eth_call" && a.count("eth_call") === 2) {
+          refreshed.resolve();
+        }
+      },
     });
     await client.probe();
     await client.request({ method: "eth_call", params: [TX] });
@@ -438,7 +453,8 @@ describe("background refresh", () => {
 
     headA.value = 101;
     await client.probe();
-    await until(() => a.count("eth_call") === 2);
+    await refreshed.promise;
+    await settle();
     expect(a.calls.filter((call) => call.method === "eth_call").at(-1)?.params).toEqual([TX, "0x65"]);
     expect(b.count("eth_call")).toBe(1);
     expect(events.filter((event) => event.type === "race")).toHaveLength(1);
@@ -453,28 +469,35 @@ describe("background refresh", () => {
   test("a caller joins a refresh and cancelling another caller does not abort it", async () => {
     const head = { value: 100 };
     const gate = deferred<string>();
+    const refreshStarted = deferred<void>();
+    const coalesced = deferred<void>();
     let reads = 0;
     const a = node("a", head, () => {
       reads += 1;
+      if (reads === 2) refreshStarted.resolve();
       return reads === 1 ? "0x1" : gate.promise;
     });
     const events: RpcEvent[] = [];
     const client = opened([a.config], {
       cache: { maxStaleBlocks: 0, refreshInterval: false, hotMinReads: 1 },
-      onEvent: (event) => events.push(event),
+      now: () => 0,
+      onEvent: (event) => {
+        events.push(event);
+        if (events.filter((item) => item.type === "coalesce").length === 2) coalesced.resolve();
+      },
     });
     await client.probe();
     await client.request({ method: "eth_call", params: [TX] });
     head.value = 101;
     await client.probe();
-    await until(() => a.count("eth_call") === 2);
+    await refreshStarted.promise;
 
     const controller = new AbortController();
     const cancelled = client.request({ method: "eth_call", params: [TX], signal: controller.signal }).catch(
       (error: unknown) => error,
     );
     const joined = client.request({ method: "eth_call", params: [TX] });
-    await until(() => events.filter((event) => event.type === "coalesce").length === 2);
+    await coalesced.promise;
     controller.abort();
     expect(await cancelled).toMatchObject({ name: "AbortError" });
     gate.resolve("0x2");
@@ -485,15 +508,18 @@ describe("background refresh", () => {
   });
 
   test("activity and budget suppression send no background read", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
     const head = { value: 100 };
     const inactiveNode = node("inactive", head);
     let active = false;
-    const inactive = opened([inactiveNode.config], { isActive: () => active });
+    const inactive = opened([inactiveNode.config], { isActive: () => active, now: () => Date.now() });
     await inactive.probe();
     await inactive.request({ method: "eth_call", params: [TX] });
     head.value = 101;
     await inactive.probe();
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await vi.advanceTimersByTimeAsync(10);
+    await settle();
     expect(inactiveNode.count("eth_call")).toBe(1);
     inactive.close();
 
@@ -509,7 +535,8 @@ describe("background refresh", () => {
     head.value = 102;
     await budgeted.request({ method: "eth_blockNumber" });
     expect(budgeted.snapshot()[0]?.tokens).toBe(0);
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await vi.advanceTimersByTimeAsync(10);
+    await settle();
     expect(budgetedNode.count("eth_call")).toBe(1);
     expect(budgeted.cacheStats().refreshes).toBe(0);
     budgeted.close();
@@ -517,24 +544,32 @@ describe("background refresh", () => {
   });
 
   test("failure retains the old entry and the operation ceiling prevents refresh retries", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
     const head = { value: 100 };
     let fail = false;
+    const refreshFailed = deferred<void>();
     const a = node("a", head, () => {
-      if (fail) throw new Error("boom");
+      if (fail) {
+        refreshFailed.resolve();
+        throw new Error("boom");
+      }
       return "0x1";
     });
     const client = opened([a.config], {
       retryCount: 2,
       cache: { hotMinReads: 1 },
       operationBudget: { maxRequests: 1 },
+      now: () => Date.now(),
     });
     await client.probe();
     await client.request({ method: "eth_call", params: [TX] });
     fail = true;
     head.value = 101;
     await client.probe();
-    await until(() => a.count("eth_call") === 2);
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await refreshFailed.promise;
+    await vi.advanceTimersByTimeAsync(1_000);
+    await settle();
     expect(a.count("eth_call")).toBe(2);
     expect(client.cacheStats()).toMatchObject({ entries: 1, hotKeys: 1, refreshes: 1 });
     await expect(client.request({ method: "eth_call", params: [TX] })).resolves.toBe("0x1");
@@ -565,7 +600,7 @@ describe("background refresh", () => {
 
   test("bounds the hot list independently of retained entries", async () => {
     const a = node("a", { value: 100 });
-    const client = opened([a.config], { cache: { hotKeys: 2, hotMinReads: 1, refreshInterval: false } });
+    const client = opened([a.config], { cache: { hotKeys: 2, hotMinReads: 1, refreshInterval: false }, now: () => 0 });
     await client.probe();
     for (const data of ["0x01", "0x02", "0x03"]) {
       await client.request({ method: "eth_call", params: [{ ...TX, data }] });
@@ -654,7 +689,7 @@ describe("local eth_blockNumber", () => {
   test("the pool answers locally without another upstream probe", async () => {
     const head = { value: 100 };
     const a = node("a", head);
-    const client = opened([a.config], {}, evmPolicy(1, false));
+    const client = opened([a.config], { now: () => 0 }, evmPolicy(1, false));
     await client.probe();
     await expect(client.request({ method: "eth_blockNumber" })).resolves.toBe("0x64");
     expect(a.count("eth_blockNumber")).toBe(1);

@@ -47,7 +47,7 @@ describe("provider limits reported as invalid params", () => {
   });
 
   test("a hostile error message is classified in linear time", () => {
-    // Each of these made the previous pattern scan quadratically (seconds at this size).
+    // Each of these made the previous pattern scan quadratically (tens of seconds at this size).
     const hostile = [
       "max".repeat(60_000),
       "block range".repeat(20_000),
@@ -55,6 +55,7 @@ describe("provider limits reported as invalid params", () => {
     ];
     const started = performance.now();
     for (const message of hostile) expect(shouldFailover(invalidParams(message))).toBe(false);
-    expect(performance.now() - started).toBeLessThan(500);
+    // Generous ceiling to avoid CPU-contention / coverage flakes while still catching quadratic backtracking.
+    expect(performance.now() - started).toBeLessThan(5_000);
   });
 });

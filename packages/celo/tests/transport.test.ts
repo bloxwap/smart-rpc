@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import type { RpcEvent } from "@smart-rpc/core";
 import {
   celo, CELO_CHAIN_ID, CELO_MAINNET_CAIP, CELO_NATIVE_CURRENCY,
@@ -42,6 +42,8 @@ const address = "0x1111111111111111111111111111111111111111";
 const usdcAdapter = "0x2F25deB3848C207fc8E0c34035B3Ba7fC157602B";
 const usdcToken = "0xcebA9300f2b948710d2653dD7B07f33A8B32118C";
 const usdtAdapter = "0x0E2A3e05bc9A16F5292A6170456A710cb89C6f72";
+
+afterEach(() => vi.useRealTimers());
 
 describe("Celo transport", () => {
   test("uses mainnet CELO metadata and lazy public defaults", () => {
@@ -105,12 +107,26 @@ describe("Celo transport", () => {
   });
 
   test("distinguishes fee currencies in both concurrent coalescing and cached reads", async () => {
+    let ethCalls = 0;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     const mock = fixture(async ({ method, params }) => {
       if (method === "eth_chainId") return "0xa4ec";
-      await new Promise((resolve) => setTimeout(resolve, 5));
+      ethCalls += 1;
+      if (ethCalls === 2) release();
+      await gate;
       return (params[0] as { feeCurrency: string }).feeCurrency === usdcAdapter ? "0x01" : "0x02";
     });
-    const client = celo({ endpoints: [fornoEndpoint], fetchFn: mock.fetchFn, headLag: idle, race: false });
+    const client = celo({
+      endpoints: [fornoEndpoint],
+      fetchFn: mock.fetchFn,
+      headLag: idle,
+      race: false,
+      cache: { refreshInterval: false },
+      now: () => 0,
+    });
     const usd = { method: "eth_call", params: [{ to: address, feeCurrency: usdcAdapter }, "latest"] };
     const tether = { method: "eth_call", params: [{ to: address, feeCurrency: usdtAdapter }, "latest"] };
     try {
@@ -191,11 +207,14 @@ describe("Celo transport", () => {
   });
 
   test("bounds retries and total operation calls including chain verification", async () => {
+    vi.useFakeTimers();
     const mock = fixture(({ method }) => method === "eth_chainId" ? "0xa4ec" : new Response("Unavailable", { status: 503 }));
     const client = celo({ endpoints: [fornoEndpoint], fetchFn: mock.fetchFn, headLag: idle, retryCount: 9, race: false,
       operationBudget: { maxRequests: 3 }, retryDelay: 1, random: () => 0 });
     try {
-      await expect(client.request({ method: "eth_getBalance", params: [address, "latest"] })).rejects.toThrow();
+      const pending = client.request({ method: "eth_getBalance", params: [address, "latest"] }).catch((error: unknown) => error);
+      await vi.runAllTimersAsync();
+      expect(await pending).toBeInstanceOf(Error);
       expect(mock.calls.map(({ method }) => method)).toEqual(["eth_chainId", "eth_getBalance", "eth_getBalance"]);
     } finally { client.close(); }
   });

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import type { RpcEvent } from "@smart-rpc/core";
 import {
   opbnb, OPBNB_CHAIN_ID, OPBNB_MAINNET_CAIP, OPBNB_NATIVE_CURRENCY,
@@ -10,6 +10,8 @@ interface Body { id: number; method: string; params?: unknown[] }
 const address = "0x1111111111111111111111111111111111111111";
 const officialRpc = "https://opbnb-mainnet-rpc.bnbchain.org";
 const idle = { probeInterval: false } as const;
+
+afterEach(() => vi.useRealTimers());
 
 function mockRpc(answer: (call: Call) => unknown | Promise<unknown>) {
   const calls: Call[] = [];
@@ -159,14 +161,17 @@ describe("opBNB execution transport", () => {
   });
 
   test("bounds retries and shares operation work across batch items", async () => {
+    vi.useFakeTimers();
     const mock = mockRpc(({ method }) => method === "eth_chainId" ? "0xcc" : new Response("Unavailable", { status: 503 }));
     const pool = opbnb({ endpoints: ["https://failed.example"], fetchFn: mock.fetchFn, headLag: idle,
-      retryCount: 10, retryDelay: 1, race: false, operationBudget: { maxRequests: 3 } });
+      retryCount: 10, retryDelay: 1, random: () => 0, race: false, operationBudget: { maxRequests: 3 } });
     try {
-      const results = await pool.requestBatch([
+      const pending = pool.requestBatch([
         { method: "eth_getBalance", params: [address, "latest"] },
         { method: "eth_getCode", params: [address, "latest"] },
       ]);
+      await vi.runAllTimersAsync();
+      const results = await pending;
       expect(results.every(({ status }) => status === "rejected")).toBe(true);
       expect(mock.calls.length).toBeLessThanOrEqual(3);
     } finally { pool.close(); }

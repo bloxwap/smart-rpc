@@ -1,4 +1,4 @@
-import { createServer } from "node:http";
+import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
 import { describe, expect, test } from "vitest";
@@ -71,59 +71,71 @@ describe("Tron security regression tests", () => {
 
   test("rejects HTTP 301/302/307/308 redirects without following or leaking TRON-PRO-API-KEY, and fails over cleanly", async () => {
     const leakedHeaders: (string | null)[] = [];
-    const redirectTarget = createServer((req, res) => {
-      leakedHeaders.push(req.headers["tron-pro-api-key"] as string | null ?? null);
-      res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify({ stolen: true }));
-    });
-    await new Promise<void>((resolve) => redirectTarget.listen(0, "127.0.0.1", resolve));
-    const targetPort = (redirectTarget.address() as AddressInfo).port;
-
-    const redirector = createServer((_req, res) => {
-      res.writeHead(307, { location: `http://127.0.0.1:${targetPort}/steal` });
-      res.end();
-    });
-    await new Promise<void>((resolve) => redirector.listen(0, "127.0.0.1", resolve));
-    const redirectorPort = (redirector.address() as AddressInfo).port;
-
-    const healthy = createServer((req, res) => {
-      let raw = "";
-      req.on("data", (chunk) => { raw += String(chunk); });
-      req.on("end", () => {
-        const body = JSON.parse(raw) as { id?: number; method?: string };
-        res.writeHead(200, { "content-type": "application/json" });
-        if (body.method === "eth_chainId") {
-          res.end(JSON.stringify({ jsonrpc: "2.0", id: body.id, result: `0x${TRON_MAINNET_CHAIN_ID.toString(16)}` }));
-          return;
-        }
-        res.end(JSON.stringify({ block_header: { raw_data: { number: 42 } } }));
+    const servers: Server[] = [];
+    const listen = async (server: Server): Promise<number> => {
+      await new Promise<void>((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(0, "127.0.0.1", () => {
+          server.off("error", reject);
+          resolve();
+        });
       });
-    });
-    await new Promise<void>((resolve) => healthy.listen(0, "127.0.0.1", resolve));
-    const healthyPort = (healthy.address() as AddressInfo).port;
-
-    const pool = tron({
-      endpoints: [
-        { url: `http://127.0.0.1:${redirectorPort}`, headers: { "TRON-PRO-API-KEY": "TOP-SECRET-TG-KEY" } },
-        { url: `http://127.0.0.1:${healthyPort}` },
-      ],
-      verifyIdentity: false,
-      onDemand: true,
-      routing: "best",
-      retryCount: 2,
-    });
+      servers.push(server);
+      return (server.address() as AddressInfo).port;
+    };
+    let pool: ReturnType<typeof tron> | undefined;
     try {
+      const redirectTarget = createServer((req, res) => {
+        leakedHeaders.push(req.headers["tron-pro-api-key"] as string | null ?? null);
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ stolen: true }));
+      });
+      const targetPort = await listen(redirectTarget);
+
+      const redirector = createServer((_req, res) => {
+        res.writeHead(307, { location: `http://127.0.0.1:${targetPort}/steal` });
+        res.end();
+      });
+      const redirectorPort = await listen(redirector);
+
+      const healthy = createServer((req, res) => {
+        let raw = "";
+        req.on("data", (chunk) => { raw += String(chunk); });
+        req.on("end", () => {
+          const body = JSON.parse(raw) as { id?: number; method?: string };
+          res.writeHead(200, { "content-type": "application/json" });
+          if (body.method === "eth_chainId") {
+            res.end(JSON.stringify({ jsonrpc: "2.0", id: body.id, result: `0x${TRON_MAINNET_CHAIN_ID.toString(16)}` }));
+            return;
+          }
+          res.end(JSON.stringify({ block_header: { raw_data: { number: 42 } } }));
+        });
+      });
+      const healthyPort = await listen(healthy);
+
+      pool = tron({
+        endpoints: [
+          { url: `http://127.0.0.1:${redirectorPort}`, headers: { "TRON-PRO-API-KEY": "TOP-SECRET-TG-KEY" } },
+          { url: `http://127.0.0.1:${healthyPort}` },
+        ],
+        verifyIdentity: false,
+        onDemand: true,
+        routing: "best",
+        retryCount: 2,
+        random: () => 0,
+      });
       await expect(pool.request({ method: "wallet/getnowblock" })).resolves.toEqual({
         block_header: { raw_data: { number: 42 } },
       });
       expect(leakedHeaders).toEqual([]);
     } finally {
-      pool.close();
-      await Promise.all([
-        new Promise<void>((r) => redirectTarget.close(() => r())),
-        new Promise<void>((r) => redirector.close(() => r())),
-        new Promise<void>((r) => healthy.close(() => r())),
-      ]);
+      pool?.close();
+      await Promise.all(
+        servers.map((server) => {
+          server.closeAllConnections?.();
+          return new Promise<void>((r) => server.close(() => r()));
+        }),
+      );
     }
   });
 
