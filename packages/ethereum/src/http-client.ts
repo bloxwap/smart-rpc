@@ -102,7 +102,7 @@ export function createHttpConnection(
       const text = await readResponseText(response, maxResponseBytes);
       const body = parseJson(text);
       const envelope = isRecord(body) ? body : undefined;
-      if (envelope && Object.hasOwn(envelope, "error")) {
+      if (envelope && hasRpcError(envelope)) {
         throw rpcItemError(envelope.error, response);
       }
       if (!response.ok) {
@@ -150,7 +150,7 @@ export function createHttpConnection(
       if (!response.ok) {
         const envelope = isRecord(parsedBody) ? parsedBody : undefined;
         const failure = finalizeError(
-          envelope && Object.hasOwn(envelope, "error")
+          envelope && hasRpcError(envelope)
             ? rpcItemError(envelope.error, response)
             : httpFailureError(response, envelope, text),
         );
@@ -374,7 +374,7 @@ function settleBatchArray(
     item.settled = true;
     if (!entry) {
       item.reject(finalizeError(responseError("Batch JSON-RPC response missing item.", response)));
-    } else if (Object.hasOwn(entry, "error")) {
+    } else if (hasRpcError(entry)) {
       item.reject(finalizeError(rpcItemError(entry.error, response)));
     } else if (!Object.hasOwn(entry, "result")) {
       item.reject(finalizeError(responseError("Invalid JSON-RPC response: missing result.", response)));
@@ -431,6 +431,10 @@ function parseJson(text: string): unknown {
   } catch {
     return undefined;
   }
+}
+
+function hasRpcError(record: Record<string, unknown>): boolean {
+  return (record.error !== null && record.error !== undefined) || (Object.hasOwn(record, "error") && !Object.hasOwn(record, "result"));
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

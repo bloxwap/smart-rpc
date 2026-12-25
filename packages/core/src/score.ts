@@ -222,5 +222,6 @@ export function computeEndpointScore(
   const penalty = 1 + config.errorWeight * error;
   const lag = Number.isFinite(lagPenalty) && lagPenalty > 1 ? lagPenalty : 1;
   const effectiveWeight = Number.isFinite(weight) && weight > 0 ? weight : 1;
-  return (service * inflation(inflight, config.queueWeight) * penalty * lag) / effectiveWeight;
+  const raw = (service * inflation(inflight, config.queueWeight) * penalty * lag) / effectiveWeight;
+  return Number.isFinite(raw) ? raw : Number.MAX_VALUE;
 }

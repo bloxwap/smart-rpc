@@ -17,6 +17,7 @@ import {
   urlRedactionPairs,
   type PoolEndpointConfig,
 } from "../src/index.js";
+import { assertHttpUrl } from "../src/http-util.js";
 import { evmPolicy, pool } from "./helpers.js";
 
 describe("http-util security helpers", () => {
@@ -556,5 +557,61 @@ describe("Tron and Bitcoin scope path canonicalization & traversal rejection", (
     const redactedFields = redactError(errThrowingFields, pairs) as Error;
     expect(redactedFields).toBeInstanceOf(Error);
     expect(redactedFields.message).toBe("RPC request failed.");
+  });
+
+  test("assertHttpUrl validates http(s) URLs and redactError redacts shared DAGs, __proto__ keys, and hostile Proxies", () => {
+    expect(assertHttpUrl("https://rpc.example/path").protocol).toBe("https:");
+    expect(assertHttpUrl("http://127.0.0.1:8545", "local rpc").protocol).toBe("http:");
+    expect(() => assertHttpUrl("not a url")).toThrow(/valid http\(s\) URL/);
+    expect(() => assertHttpUrl("javascript:alert(1)", "custom url")).toThrow(/custom url must use http: or https:/);
+    expect(() => assertHttpUrl("file:///etc/passwd")).toThrow(/http: or https:/);
+
+    const secret = "https://u:p@rpc.example/SECRET";
+    const pub = "https://rpc.example";
+    const pairs = urlRedactionPairs(secret, pub);
+
+    // Shared DAG reference: both branches must be redacted.
+    const shared = { info: `leak ${secret}` };
+    const sharedErr = Object.assign(new Error("dag"), { data: { a: shared, b: shared } });
+    const redactedShared = redactError(sharedErr, pairs) as Error & { data: { a: { info: string }; b: { info: string } } };
+    expect(redactedShared.data.a.info).toBe(`leak ${pub}`);
+    expect(redactedShared.data.b.info).toBe(`leak ${pub}`);
+
+    // Unchanged shared array & object preserve identity cleanly.
+    const cleanArr = [1, 2];
+    const cleanObj = { arr: cleanArr, dup: cleanArr };
+    const cleanErr = Object.assign(new Error("clean"), { data: cleanObj });
+    redactError(cleanErr, pairs);
+    expect(cleanErr.data).toBe(cleanObj);
+
+    // Cyclic object containing secret redacts without leaking or overflowing.
+    const cyclic: Record<string, unknown> = { info: `cyc ${secret}` };
+    cyclic.self = cyclic;
+    const cycErr = Object.assign(new Error("cyc"), { data: cyclic });
+    const redactedCyc = redactError(cycErr, pairs) as Error & { data: Record<string, unknown> };
+    expect(redactedCyc.data.info).toBe(`cyc ${pub}`);
+    expect(redactedCyc.data.self).toBe(redactedCyc.data);
+
+    // Own "__proto__" key stays an own property instead of mutating prototype.
+    const protoData = JSON.parse(`{"__proto__":{"x":"${secret}"},"m":"${secret}"}`) as Record<string, unknown>;
+    const protoErr = Object.assign(new Error("proto"), { data: protoData });
+    const redactedProto = redactError(protoErr, pairs) as Error & { data: Record<string, unknown> };
+    expect(Object.getPrototypeOf(redactedProto.data)).toBe(Object.prototype);
+    expect(Object.getOwnPropertyDescriptor(redactedProto.data, "__proto__")?.value).toEqual({ x: pub });
+    expect(redactedProto.data.m).toBe(pub);
+
+    // Hostile Proxy traps on `has` and `ownKeys` never crash redactError.
+    const throwingHas = new Proxy(new Error(`proxy ${secret}`), {
+      has() { throw new Error("has trap boom"); },
+    });
+    const redactedHas = redactError(throwingHas, pairs) as Error;
+    expect(redactedHas.message).toBe(`proxy ${pub}`);
+
+    const throwingOwnKeys = new Proxy({ a: secret }, {
+      ownKeys() { throw new Error("ownKeys trap boom"); },
+    });
+    const ownKeysErr = Object.assign(new Error("ownKeys"), { data: throwingOwnKeys });
+    const redactedOwnKeys = redactError(ownKeysErr, pairs) as Error & { data: Record<string, unknown> };
+    expect(redactedOwnKeys.data).toEqual({});
   });
 });

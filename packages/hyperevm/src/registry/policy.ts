@@ -64,11 +64,12 @@ const LAG_GRACE_BLOCKS = 2;
 /** Endpoints trailing more than 5 blocks (~5s on HyperEVM) in median lag are chronically stale. */
 export const MAX_ELIGIBLE_MEDIAN_LAG = 5;
 /** Cold-start `eth_chainId` pays first-connection TCP+TLS setup, so exclude it from latency scoring. */
-const LATENCY_EXCLUDED_METHODS: ReadonlySet<string> = new Set(["eth_chainId"]);
+const LATENCY_EXCLUDED_METHODS: ReadonlySet<string> = /* @__PURE__ */ new Set(["eth_chainId"]);
 
 function round(value: number, digits: number): number {
   const scale = 10 ** digits;
-  return Math.round(value * scale) / scale;
+  const scaled = value * scale;
+  return Number.isFinite(scaled) ? Math.round(scaled) / scale : value;
 }
 
 function median(values: readonly number[]): number | null {
@@ -85,9 +86,9 @@ function median(values: readonly number[]): number | null {
 export function endpointKey(url: string): string {
   try {
     const parsed = new URL(url);
-    if (parsed.pathname.length > 1 && parsed.pathname.endsWith("/")) {
-      parsed.pathname = parsed.pathname.replace(/\/+$/, "");
-    }
+    let end = parsed.pathname.length;
+    while (end > 1 && parsed.pathname.charCodeAt(end - 1) === 47) end -= 1;
+    if (end !== parsed.pathname.length) parsed.pathname = parsed.pathname.slice(0, end);
     parsed.hash = "";
     return parsed.href;
   } catch {
@@ -169,7 +170,7 @@ function applyShareCap(rows: RegistryRanking[], policy: RankPolicy): void {
   const newWeight = fresh.reduce((sum, row) => sum + row.weight, 0);
   if (oldWeight <= 0 || newWeight <= 0) return;
   const share = newWeight / (oldWeight + newWeight);
-  if (share <= policy.maxNewNodeShare) return;
+  if (!(policy.maxNewNodeShare > 0 && policy.maxNewNodeShare < 1) || share <= policy.maxNewNodeShare) return;
   const allowed = (policy.maxNewNodeShare / (1 - policy.maxNewNodeShare)) * oldWeight;
   const scale = allowed / newWeight;
   for (const row of fresh) row.weight = round(row.weight * scale, 4);

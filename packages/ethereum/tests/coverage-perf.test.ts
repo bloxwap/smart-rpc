@@ -501,4 +501,35 @@ describe("fuzz regression: HTTP client, batch isolation, UTF-8 Basic auth, and k
     }
     expect(keccak256Hex("0x")).toBe("0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470");
   });
+
+  test("accepts spec-tolerant error: null when result is present in single and batch responses", async () => {
+    const single = createHttpConnection("https://rpc.example.com", new URL("https://rpc.example.com"), {
+      timeout: 1_000,
+      fetchFn: async (_url, init) => {
+        const body = JSON.parse(String(init?.body)) as { id: number; method: string };
+        if (body.method === "err_only") return Response.json({ jsonrpc: "2.0", id: body.id, error: null });
+        return Response.json({ jsonrpc: "2.0", id: body.id, result: "0x42", error: null });
+      },
+    });
+    const batched = createHttpConnection("https://rpc.example.com", new URL("https://rpc.example.com"), {
+      timeout: 1_000,
+      batch: { batchSize: 2, wait: 0 },
+      fetchFn: async (_url, init) => {
+        const items = JSON.parse(String(init?.body)) as { id: number; method: string }[];
+        return Response.json(items.map((x) => ({ jsonrpc: "2.0", id: x.id, result: "0x99", error: null })));
+      },
+    });
+    try {
+      await expect(single.call({ method: "eth_blockNumber", params: [] })).resolves.toBe("0x42");
+      await expect(single.call({ method: "err_only", params: [] })).rejects.toThrow("JSON-RPC request failed.");
+      const [a, b] = await Promise.all([
+        batched.call({ method: "eth_blockNumber", params: [] }),
+        batched.call({ method: "eth_gasPrice", params: [] }),
+      ]);
+      expect([a, b]).toEqual(["0x99", "0x99"]);
+    } finally {
+      single.close();
+      batched.close();
+    }
+  });
 });

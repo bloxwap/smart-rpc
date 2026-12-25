@@ -144,19 +144,29 @@ function isNotHeldText(error: Error, text: string): boolean {
   return matched;
 }
 
+function readProp(record: object, key: string): unknown {
+  try {
+    return (record as Record<string, unknown>)[key];
+  } catch {
+    return undefined;
+  }
+}
+
 function errorText(error: Error): string {
   const cached = errorTextCache.get(error);
   if (cached !== undefined) return cached;
   const parts: string[] = [];
   let current: unknown = error;
   for (let depth = 0; depth < 4 && typeof current === "object" && current !== null; depth += 1) {
-    const record = current as { message?: unknown; shortMessage?: unknown; details?: unknown; data?: unknown; cause?: unknown };
-    const head = typeof record.shortMessage === "string" ? record.shortMessage : record.message;
+    const shortMessage = readProp(current, "shortMessage");
+    const head = typeof shortMessage === "string" ? shortMessage : readProp(current, "message");
     if (typeof head === "string") parts.push(clip(head));
-    if (typeof record.details === "string") parts.push(clip(record.details));
-    if (typeof record.data === "string") parts.push(clip(record.data));
-    else if (typeof record.data === "object" && record.data !== null) parts.push(jsonText(record.data));
-    current = record.cause;
+    const details = readProp(current, "details");
+    if (typeof details === "string") parts.push(clip(details));
+    const data = readProp(current, "data");
+    if (typeof data === "string") parts.push(clip(data));
+    else if (typeof data === "object" && data !== null) parts.push(jsonText(data));
+    current = readProp(current, "cause");
   }
   const joined = parts.join("\n");
   errorTextCache.set(error, joined);
@@ -176,16 +186,17 @@ function jsonText(value: object): string {
 }
 
 function errorCode(error: Error): number | undefined {
-  if ("code" in error && typeof error.code === "number") return error.code;
-  return undefined;
+  const code = readProp(error, "code");
+  return typeof code === "number" ? code : undefined;
 }
 
 /** The HTTP status on the error or one of its causes. */
 function errorStatus(error: Error): number | undefined {
   let current: unknown = error;
   for (let depth = 0; depth < 4 && typeof current === "object" && current !== null; depth += 1) {
-    if ("status" in current && typeof current.status === "number") return current.status;
-    current = "cause" in current ? current.cause : undefined;
+    const status = readProp(current, "status");
+    if (typeof status === "number") return status;
+    current = readProp(current, "cause");
   }
   return undefined;
 }
@@ -199,6 +210,7 @@ function errorStatus(error: Error): number | undefined {
  * codes stay terminal, so a malformed request is never fanned out across every endpoint.
  */
 export function classifyRpcError(error: Error): RpcErrorClass {
+  if (typeof error !== "object" || error === null) return "failure";
   const cached = errorClassCache.get(error);
   if (cached !== undefined) return cached;
   const kind = computeErrorClass(error);
@@ -241,13 +253,20 @@ export function isProviderRestriction(error: Error): boolean {
  * `AllEndpointsFailedError` count when any per-endpoint error in `.errors` does.
  */
 export function isRangeLimitError(error: Error): boolean {
-  const candidates: unknown[] = [error];
-  if ("errors" in error && Array.isArray(error.errors)) candidates.push(...error.errors);
-  return candidates.some((candidate) => {
+  if (typeof error !== "object" || error === null) return false;
+  const check = (candidate: unknown): boolean => {
     if (!(candidate instanceof Error)) return false;
     const text = errorText(candidate);
     return hasSpanLimitWording(text.toLowerCase()) || (GENERIC_LIMIT_MESSAGE.test(text) && classifyRpcError(candidate) === "restriction");
-  });
+  };
+  if (check(error)) return true;
+  const errors = readProp(error, "errors");
+  if (Array.isArray(errors)) {
+    for (let i = 0; i < errors.length; i += 1) {
+      if (check(errors[i])) return true;
+    }
+  }
+  return false;
 }
 
 /** True when the method is a signed raw transaction send that may be rebroadcast. */

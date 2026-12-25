@@ -1,4 +1,5 @@
 import {
+  assertHttpUrl,
   defaultPublicUrl,
   joinSafeSubpath,
   readResponseText,
@@ -23,9 +24,10 @@ export interface BitcoinCallerOptions {
 
 let nextId = 1;
 
-function httpError(message: string, status: number): Error {
+function httpError(message: string, response: Response): Error {
   const err = new Error(message);
-  Object.defineProperty(err, "status", { value: status });
+  Object.defineProperty(err, "status", { value: response.status });
+  Object.defineProperty(err, "headers", { value: response.headers });
   return err;
 }
 
@@ -35,6 +37,7 @@ function httpError(message: string, status: number): Error {
  * map transparently to `/block-height/0` and `/blocks/tip/height` for uniform identity & head checks.
  */
 export function bitcoinCaller(options: BitcoinCallerOptions): EndpointCall {
+  assertHttpUrl(options.url, "bitcoin() endpoint url");
   const fetchFn = options.fetchFn ?? fetch;
   const maxBytes = resolveMaxResponseBytes(options.maxResponseBytes, "bitcoin() maxResponseBytes");
   const effectivePublicUrl = options.publicUrl ?? defaultPublicUrl(options.url);
@@ -70,11 +73,18 @@ export function bitcoinCaller(options: BitcoinCallerOptions): EndpointCall {
     });
     const text = await readResponseText(response, maxBytes);
     if (!response.ok) {
-      throw httpError(text.trim().slice(0, 300) || `Bitcoin Esplora HTTP ${response.status}`, response.status);
+      throw httpError(text.trim().slice(0, 300) || `Bitcoin Esplora HTTP ${response.status}`, response);
     }
     const trimmed = text.trim();
+    if (/^<(?:!doctype|html)\b/i.test(trimmed)) {
+      throw httpError("Bitcoin Esplora returned an HTML error page.", response);
+    }
     if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
-      return JSON.parse(trimmed) as unknown;
+      try {
+        return JSON.parse(trimmed) as unknown;
+      } catch {
+        throw httpError("Bitcoin Esplora returned malformed JSON.", response);
+      }
     }
     return trimmed;
   };
@@ -101,12 +111,12 @@ export function bitcoinCaller(options: BitcoinCallerOptions): EndpointCall {
       const msg = typeof rpcErr?.message === "string"
         ? rpcErr.message
         : text.trim().slice(0, 300) || `Bitcoin JSON-RPC HTTP ${response.status}`;
-      const err = httpError(msg, response.status);
+      const err = httpError(msg, response);
       if (typeof rpcErr?.code === "number") Object.defineProperty(err, "code", { value: rpcErr.code });
       throw err;
     }
     if (!parsed || !Object.hasOwn(parsed, "result")) {
-      throw httpError("Bitcoin JSON-RPC returned an invalid response.", response.status);
+      throw httpError("Bitcoin JSON-RPC returned an invalid response.", response);
     }
     return parsed.result;
   };

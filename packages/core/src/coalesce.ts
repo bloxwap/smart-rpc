@@ -182,8 +182,12 @@ function writeValue(value: unknown, depth: number, lowerHex: boolean): string | 
   }
   if (value === null) return "null";
   if (depth >= MAX_KEY_DEPTH) return undefined;
-  const toJson: unknown = (value as { toJSON?: unknown }).toJSON;
-  if (typeof toJson === "function") return writeValue(toJson.call(value), depth + 1, lowerHex);
+  try {
+    const toJson: unknown = (value as { toJSON?: unknown }).toJSON;
+    if (typeof toJson === "function") return writeValue(toJson.call(value), depth + 1, lowerHex);
+  } catch {
+    return undefined;
+  }
   if (Array.isArray(value)) {
     let result = "[";
     for (let index = 0; index < value.length; index += 1) {

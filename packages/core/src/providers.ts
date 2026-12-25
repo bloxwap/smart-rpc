@@ -484,6 +484,9 @@ interface ActiveProvider {
  * that support its chain and prepends them ahead of public defaults in descending weight order.
  */
 export function createProviders(options: ProvidersOptions = {}): RpcProviders {
+  if (typeof options !== "object" || options === null) {
+    throw new Error("createProviders() options must be an object.");
+  }
   const defaultWeight = options.weight ?? DEFAULT_KEYED_WEIGHT;
   assertWeight(defaultWeight, "createProviders().weight");
   const defaultWeighting = options.weighting ?? DEFAULT_KEYED_WEIGHTING;

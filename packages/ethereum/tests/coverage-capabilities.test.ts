@@ -66,6 +66,13 @@ describe("eth_getLogs filters", () => {
     expect(supportsEvmRequest(caps, { method: "eth_getLogs", params: [{ fromBlock: "0xff", toBlock: "0x1" }] })).toBe(true);
     expect(supportsEvmRequest(caps, { method: "eth_getLogs", params: [{ fromBlock: "0x1", toBlock: "0xa" }] })).toBe(true);
     expect(supportsEvmRequest(caps, { method: "eth_getLogs", params: [{ fromBlock: "0x1", toBlock: "0xb" }] })).toBe(false);
+    expect(supportsEvmRequest(caps, null as unknown as { method: string })).toBe(false);
+    expect(supportsEvmRequest(caps, { method: undefined as unknown as string })).toBe(false);
+    expect(supportsEvmRequest({ maxLogBlockRange: 1.5 }, {
+      method: "eth_getLogs",
+      params: [{ fromBlock: "0x10000000000000000", toBlock: "0x10000000000000001" }],
+    })).toBe(false);
+    expect(numericBlock(`0x${"f".repeat(65)}`)).toBeUndefined();
   });
 });
 

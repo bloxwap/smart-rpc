@@ -70,7 +70,9 @@ function lease(entry: Entry, release: () => void): RpcPool {
   let ownPriority: RpcPriority | undefined;
   const eventListeners = new Set<(event: RpcEvent) => void>();
   const withPriority = (request: RpcRequest): RpcRequest =>
-    ownPriority === undefined || request.priority !== undefined ? request : { ...request, priority: ownPriority };
+    ownPriority === undefined || typeof request !== "object" || request === null || request.priority !== undefined
+      ? request
+      : { ...request, priority: ownPriority };
   const stopListening = (): void => {
     for (const stop of listeners) stop();
     listeners.clear();
@@ -84,7 +86,9 @@ function lease(entry: Entry, release: () => void): RpcPool {
     },
     requestBatch(requests: readonly RpcRequest[]): Promise<PromiseSettledResult<unknown>[]> {
       if (unavailable()) return Promise.reject(new TransportClosedError());
-      return entry.pool.requestBatch(ownPriority === undefined ? requests : requests.map(withPriority));
+      return entry.pool.requestBatch(
+        ownPriority === undefined || !Array.isArray(requests) ? requests : requests.map(withPriority),
+      );
     },
     probe(): Promise<void> {
       return unavailable() ? Promise.resolve() : entry.pool.probe();

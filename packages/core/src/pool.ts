@@ -1822,6 +1822,7 @@ function buildPool(
     getBatchOperation?: () => Operation,
   ): Promise<unknown> => {
     try {
+      if (closed) throw new TransportClosedError();
       const method = request.method;
       const idempotent = !isStateful(method) && policy.isSafeMethod(method);
       const rebroadcast = policy.isRebroadcastMethod?.(method) ?? false;
@@ -1871,6 +1872,9 @@ function buildPool(
       if (closed) throw new TransportClosedError();
       if (typeof request !== "object" || request === null) {
         throw new Error("smart-rpc request must be an object.");
+      }
+      if (typeof request.method !== "string") {
+        throw new Error("smart-rpc request.method must be a string.");
       }
       if (request.chainId !== undefined && !policy.chainIds.includes(request.chainId)) {
         throw new UnknownChainError(request.chainId);
@@ -1930,6 +1934,9 @@ function buildPool(
     },
     request: (request: RpcRequest): Promise<unknown> => execute(request),
     async requestBatch(requests: readonly RpcRequest[]): Promise<PromiseSettledResult<unknown>[]> {
+      if (!Array.isArray(requests)) {
+        throw new Error("smart-rpc requestBatch requires an array of requests.");
+      }
       let operation: Operation | undefined;
       const getOperation = (): Operation => (operation ??= new Operation(options.operationBudget, timeout));
       try { return await Promise.allSettled(requests.map((request) => execute(request, getOperation))); }
@@ -2074,15 +2081,27 @@ function stableStringify(value: unknown): string {
   return JSON.stringify(sortFingerprint(value));
 }
 
-function sortFingerprint(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(sortFingerprint);
-  if (value && typeof value === "object") {
-    const out: Record<string, unknown> = {};
-    for (const key of Object.keys(value).sort()) out[key] = sortFingerprint((value as Record<string, unknown>)[key]);
-    return out;
-  }
+function sortFingerprint(value: unknown, seen = new WeakSet<object>()): unknown {
+  if (typeof value === "bigint") return `${value}n`;
   if (typeof value === "number" && !Number.isFinite(value)) return String(value);
-  return value ?? null;
+  if (typeof value !== "object" || value === null) return value ?? null;
+  if (seen.has(value)) return "[Circular]";
+  seen.add(value);
+  try {
+    if (Array.isArray(value)) return value.map((item) => sortFingerprint(item, seen));
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(value).sort()) {
+      Object.defineProperty(out, key, {
+        value: sortFingerprint((value as Record<string, unknown>)[key], seen),
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    }
+    return out;
+  } finally {
+    seen.delete(value);
+  }
 }
 
 function buildEndpoints(options: PoolOptions, verifyIdentity: boolean): BuiltEndpoint[] {

@@ -238,5 +238,20 @@ describe("tronCaller", () => {
       },
     });
     await expect(call({ method: "eth_blockNumber" })).rejects.toThrow("failed trongrid-pro");
+
+    // Validates explicit jsonRpcUrl, accepts error: null with result, and preserves id: null JSON-RPC errors.
+    expect(() => resolveJsonRpcUrl("https://api.trongrid.io", "javascript:alert(1)")).toThrow(/http: or https:/);
+    const rpcCall = tronCaller({
+      url: "https://api.trongrid.io",
+      fetchFn: async (_input, init) => {
+        const body = JSON.parse(String(init?.body)) as { id: number; method: string };
+        if (body.method === "eth_chainId") return Response.json({ jsonrpc: "2.0", id: body.id, result: "0x2b6653dc", error: null });
+        if (body.method === "eth_err_null") return Response.json({ jsonrpc: "2.0", id: body.id, error: null });
+        return Response.json({ jsonrpc: "2.0", id: null, error: { code: 429, message: "Rate limit" } });
+      },
+    });
+    await expect(rpcCall({ method: "eth_chainId" })).resolves.toBe("0x2b6653dc");
+    await expect(rpcCall({ method: "eth_err_null" })).rejects.toThrow();
+    await expect(rpcCall({ method: "eth_blockNumber" })).rejects.toMatchObject({ code: 429, message: "Rate limit" });
   });
 });

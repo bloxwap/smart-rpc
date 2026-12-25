@@ -221,7 +221,11 @@ export class WarmStart {
     // Books with live samples are never replaced, so a load that lands after its deadline is still safe to apply.
     // Empty storage is not an error.
     if (this.#closed || value === undefined || value === null) return;
-    if (this.#apply(value) === undefined) this.#report("load", new Error("The stored score snapshot is not valid."));
+    try {
+      if (this.#apply(value) === undefined) this.#report("load", new Error("The stored score snapshot is not valid."));
+    } catch (error) {
+      this.#report("load", toError(error));
+    }
   }
 
   #loadFailed(error: unknown): void {

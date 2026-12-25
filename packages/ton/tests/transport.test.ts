@@ -198,5 +198,16 @@ describe("TON HTTP API v2 transport", () => {
     expect(cache.classify("getBlockHeader", undefined)).toBe("immutable");
     expect(cache.classify("getAddressBalance", undefined)).toBe("fresh");
     expect(cache.classify("sendBoc", undefined)).toBe(false);
+
+    expect(() => tonCaller({ url: "javascript:alert(1)" })).toThrow(/http: or https:/);
+  });
+
+  test("preserves Retry-After headers on rate-limited TON errors", async () => {
+    const caller = tonCaller({
+      url: "https://ton.example",
+      fetchFn: async () => new Response("rate limit", { status: 429, headers: { "retry-after": "9" } }),
+    });
+    const err = await caller({ method: "getMasterchainInfo" }).catch((e: unknown) => e as Error & { headers?: Headers });
+    expect(err.headers?.get("retry-after")).toBe("9");
   });
 });

@@ -217,4 +217,10 @@ describe("requestLogs auto-range sizing and dynamic bisection", () => {
       ),
     ).rejects.toThrow("One or more log ranges failed; no partial result was returned.");
   });
+
+  test("rejects null filters and defaults null options cleanly", async () => {
+    const dummy = { request: async () => [], requestBatch: async () => [] };
+    await expect(requestLogs(dummy, null as unknown as Record<string, unknown>)).rejects.toThrow(/filter must be an object/);
+    await expect(requestLogs(dummy, { blockHash: "0xabc" }, null as unknown as Record<string, never>)).resolves.toEqual([]);
+  });
 });

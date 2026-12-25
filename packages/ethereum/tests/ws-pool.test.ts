@@ -1242,4 +1242,21 @@ describe("createWebSocketPool parallel replay and idle heartbeat", () => {
       pool.close();
     }
   });
+
+  test("isolates throwing onEvent listeners during connect, failover, and close", async () => {
+    const { connect } = makeMockConnect();
+    const pool = createWebSocketPool({
+      endpoints: ["wss://a.example", "wss://b.example"],
+      expectedChainId: 1,
+      heartbeatInterval: false,
+      onEvent: () => { throw new Error("listener boom"); },
+      connect,
+    });
+    const sub = await pool.subscribe({ params: ["newHeads"], onData: () => undefined });
+    expect(pool.activeEndpoint()).toBe("wss://a.example");
+    await pool.failover();
+    expect(pool.activeEndpoint()).toBe("wss://b.example");
+    await sub.unsubscribe();
+    expect(() => pool.close()).not.toThrow();
+  });
 });

@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 
 import {
   defaultRankPolicy,
+  endpointKey,
   LOGS_RANGE_PROBE,
   PRECOMPILE_PROBE,
   rankRegistry,
@@ -261,5 +262,25 @@ describe("rewrite safeguards", () => {
     const [bigRanked] = rankRegistry([endpoint(bigUrl)], bigObs, NOW);
     expect(bigRanked?.eligible).toBe(true);
     expect(bigRanked?.stats?.tailMs).toBe(59);
+
+    // Linear trailing slash normalization and finite rounding with extreme values / NaN share cap.
+    expect(endpointKey(`https://rpc.example/${"/".repeat(50_000)}x/`)).toBe(`https://rpc.example/${"/".repeat(50_000)}x`);
+    const extremeUrl = "https://extreme.example/evm";
+    const [extremeRanked] = rankRegistry(
+      [endpoint(extremeUrl)],
+      [{
+        at,
+        url: extremeUrl,
+        ok: true,
+        chainIdOk: true,
+        head: 100,
+        lag: 0,
+        methods: { eth_blockNumber: { ms: Number.MAX_VALUE, ok: true } },
+      }],
+      NOW,
+      { ...defaultRankPolicy, maxNewNodeShare: Number.NaN },
+    );
+    expect(extremeRanked?.eligible).toBe(true);
+    expect(Number.isFinite(extremeRanked?.stats?.latencyMs)).toBe(true);
   });
 });

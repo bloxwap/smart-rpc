@@ -15,6 +15,20 @@ const MAX_REDACT_DEPTH = 6;
 
 export type RedactionPair = readonly [secret: string, replacement: string];
 
+/** Validate that `url` is a syntactically valid `http:` or `https:` URL. */
+export function assertHttpUrl(url: string, label = "smart-rpc endpoint url"): URL {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error(`${label} must be a valid http(s) URL.`);
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error(`${label} must use http: or https: protocol.`);
+  }
+  return parsed;
+}
+
 /** Validate an optional `maxResponseBytes` transport option. */
 export function resolveMaxResponseBytes(
   value: number | undefined,
@@ -176,24 +190,54 @@ function safeRead(record: Record<string, unknown>, key: string): unknown {
   }
 }
 
-function scrubDataValue(value: unknown, pairs: readonly RedactionPair[], depth: number, seen: WeakSet<object>): unknown {
+function safeHas(record: Record<string, unknown>, key: string): boolean {
+  try {
+    return key in record;
+  } catch {
+    return false;
+  }
+}
+
+function safeKeys(record: Record<string, unknown>): string[] | undefined {
+  try {
+    return Object.keys(record);
+  } catch {
+    return undefined;
+  }
+}
+
+function scrubDataValue(
+  value: unknown,
+  pairs: readonly RedactionPair[],
+  depth: number,
+  seen: WeakMap<object, unknown>,
+): unknown {
   if (typeof value === "string") return scrubString(value, pairs);
   if (depth >= MAX_REDACT_DEPTH || typeof value !== "object" || value === null) return value;
-  if (seen.has(value)) return value;
-  seen.add(value);
+  if (seen.has(value)) return seen.get(value);
   if (Array.isArray(value)) {
+    const next: unknown[] = [];
+    seen.set(value, next);
     let changed = false;
-    const next = value.map((item) => {
+    for (let i = 0; i < value.length; i += 1) {
+      const item = value[i];
       const scrubbed = scrubDataValue(item, pairs, depth + 1, seen);
       if (scrubbed !== item) changed = true;
-      return scrubbed;
-    });
-    return changed ? next : value;
+      next.push(scrubbed);
+    }
+    if (!changed) {
+      seen.set(value, value);
+      return value;
+    }
+    return next;
   }
   const record = value as Record<string, unknown>;
-  let changed = false;
+  const keys = safeKeys(record);
+  if (!keys) return {};
   const copy: Record<string, unknown> = {};
-  for (const key of Object.keys(record)) {
+  seen.set(value, copy);
+  let changed = false;
+  for (const key of keys) {
     const original = safeRead(record, key);
     if (original === READ_ERROR) {
       changed = true;
@@ -201,9 +245,13 @@ function scrubDataValue(value: unknown, pairs: readonly RedactionPair[], depth: 
     }
     const scrubbed = scrubDataValue(original, pairs, depth + 1, seen);
     if (scrubbed !== original) changed = true;
-    copy[key] = scrubbed;
+    Object.defineProperty(copy, key, { value: scrubbed, enumerable: true, writable: true, configurable: true });
   }
-  return changed ? copy : value;
+  if (!changed) {
+    seen.set(value, value);
+    return value;
+  }
+  return copy;
 }
 
 function scrubSingleRecord(
@@ -246,12 +294,12 @@ function scrubSingleRecord(
       if (safeRead(record, "metaMessages") !== scrubbedMeta) leaked = true;
     }
   }
-  if ("data" in record) {
+  if (safeHas(record, "data")) {
     const data = safeRead(record, "data");
     if (data === READ_ERROR) {
       leaked = true;
     } else if (data !== undefined) {
-      const scrubbedData = scrubDataValue(data, pairs, 0, new WeakSet());
+      const scrubbedData = scrubDataValue(data, pairs, 0, new WeakMap());
       if (scrubbedData !== data) {
         try {
           record.data = scrubbedData;
@@ -300,10 +348,10 @@ function buildRedactedReplacement(
     );
     Object.defineProperty(replacement, "metaMessages", { value: meta, enumerable: true, writable: true, configurable: true });
   }
-  if ("data" in record) {
+  if (safeHas(record, "data")) {
     const data = safeRead(record, "data");
     if (data !== undefined && data !== READ_ERROR) {
-      Object.defineProperty(replacement, "data", { value: scrubDataValue(data, pairs, 0, new WeakSet()), writable: true, configurable: true });
+      Object.defineProperty(replacement, "data", { value: scrubDataValue(data, pairs, 0, new WeakMap()), writable: true, configurable: true });
     }
   }
   const stack = safeRead(record, "stack");

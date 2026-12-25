@@ -39,6 +39,9 @@ export async function requestLogs(
   filter: Readonly<Record<string, unknown>>,
   options: LogRangeOptions = {},
 ): Promise<unknown[]> {
+  if (typeof filter !== "object" || filter === null || Array.isArray(filter)) {
+    throw new Error("requestLogs filter must be an object.");
+  }
   const {
     maxBlockRange = 1_000,
     minBlockRange = 1,
@@ -47,7 +50,7 @@ export async function requestLogs(
     concurrency,
     chainId,
     signal,
-  } = options;
+  } = typeof options === "object" && options !== null ? options : {};
   if (
     !Number.isSafeInteger(maxBlockRange) || maxBlockRange < 1 ||
     !Number.isSafeInteger(minBlockRange) || minBlockRange < 1 ||

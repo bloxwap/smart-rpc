@@ -65,6 +65,9 @@ export function createSmartRpc(options: { transports: readonly SmartRpcTransport
       return transport.request(request);
     },
     async requestBatch(requests): Promise<PromiseSettledResult<unknown>[]> {
+      if (!Array.isArray(requests)) {
+        throw new Error("createSmartRpc() requestBatch requires an array of requests.");
+      }
       const len = requests.length;
       if (len === 0) return [];
       const transportOf = (item: unknown): SmartRpcTransport | undefined =>

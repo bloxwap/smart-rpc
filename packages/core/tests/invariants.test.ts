@@ -1,12 +1,16 @@
-import { describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { Breaker, resolveBreaker, retryAfterMs } from "../src/breaker.js";
+import { Budgets, resolveDefaultBudget } from "../src/budget.js";
 import { blockCadence } from "../src/cadence.js";
-import { Coalescer } from "../src/coalesce.js";
-import { BudgetExhaustedError, ChainMismatchError } from "../src/errors.js";
+import { coalesceKey, Coalescer } from "../src/coalesce.js";
+import { BudgetExhaustedError, ChainMismatchError, TransportClosedError } from "../src/errors.js";
+import { classifyRpcError, isRangeLimitError, shouldFailover } from "../src/evm-methods.js";
 import { resolvePin } from "../src/pin.js";
+import { createProviders } from "../src/providers.js";
 import { raceCalls, resolveRace } from "../src/race.js";
 import { createSmartRpc } from "../src/router.js";
+import { categorizeRpcMethod } from "../src/scope.js";
 import { validateRequestScope } from "../src/scope-common.js";
 import { computeEndpointScore, defaultScoreConfig, emptyStat, inflation, observe, observeLiveness, serviceMs } from "../src/score.js";
 import { Scoreboard } from "../src/scoreboard.js";
@@ -401,5 +405,111 @@ describe("fuzz regression: timer caps, callbacks, null configs, and finite math"
     expect(br.remaining("ep")).toBe(0);
     clock = Number.NaN;
     expect(br.failure("ep", 5_000)).toBeUndefined();
+
+    // 0 * Infinity in computeEndpointScore clamps to Number.MAX_VALUE instead of NaN.
+    const zeroStat = emptyStat();
+    observe(zeroStat, 0, true);
+    const hugeConfig = { ...defaultScoreConfig, queueWeight: 1e308, priorMs: 0 };
+    expect(computeEndpointScore(zeroStat, undefined, false, 2, 1, 1, hugeConfig)).toBe(Number.MAX_VALUE);
+  });
+
+  test("fuzz regression: hostile errors, budget overflow, scope/provider validation, warmstart close race, and sharing fingerprints", async () => {
+    // Non-object & hostile errors (throwing getters, Proxy traps, fake Headers, large AggregateError)
+    expect(classifyRpcError(null as unknown as Error)).toBe("failure");
+    expect(isRangeLimitError(null as unknown as Error)).toBe(false);
+    expect(shouldFailover(null as unknown as Error)).toBe(true);
+
+    const hostile = new Error("e");
+    Object.defineProperty(hostile, "shortMessage", { get() { throw new Error("boom"); }, enumerable: true });
+    Object.defineProperty(hostile, "cause", { get() { throw new Error("boom"); }, enumerable: true });
+    expect(classifyRpcError(hostile)).toBe("failure");
+    expect(retryAfterMs(hostile)).toBe(0);
+    expect(retryAfterMs({ headers: Object.create(Headers.prototype) })).toBe(0);
+
+    const bigAgg = Object.assign(new Error("agg"), {
+      errors: [new Error("plain"), new Error("query returned more than 10000 results")],
+    });
+    expect(isRangeLimitError(bigAgg)).toBe(true);
+
+    // Budget costByMethod validation and refillMs overflow clamping
+    expect(() => resolveDefaultBudget({ rps: 1, costByMethod: null as unknown as Record<string, number> }))
+      .toThrow(/costByMethod must be an object/);
+    const budgets = new Budgets(() => 10_000);
+    budgets.configure("tiny", { rps: 1e-305, burst: 1 });
+    budgets.take("tiny", 1);
+    budgets.rateLimited("tiny", 0);
+    expect(budgets.refillMs(["tiny"], 1)).toBe(Number.MAX_SAFE_INTEGER);
+
+    // Coalescer throwing toJSON degrades to unkeyable (undefined)
+    expect(coalesceKey("eth_call", [{ toJSON() { throw new Error("boom"); } }])).toBeUndefined();
+
+    // Providers, scope, and method categorization validation
+    expect(() => createProviders(null as unknown as Record<string, never>)).toThrow(/must be an object/);
+    expect(() => validateRequestScope({ allow: 123 as unknown as [] })).toThrow(/must be an array/);
+    expect(() => validateRequestScope({ allowMethods: "eth_call" as unknown as [] })).toThrow(/array of strings/);
+    expect(() => validateRequestScope({ denyMethods: [123 as unknown as string] })).toThrow(/array of strings/);
+    expect(categorizeRpcMethod(null as unknown as string, "evm")).toBeUndefined();
+
+    // Router & pool invalid request / batch inputs + lease null requests after setPriority
+    const router = createSmartRpc({
+      transports: [{ chainIds: ["eip155:1"], request: async () => "0x1" }],
+    });
+    await expect(router.requestBatch(null as unknown as [])).rejects.toThrow(/requires an array/);
+
+    const scope = createPoolScope();
+    const cyclic: Record<string, unknown> = { k: 1 };
+    cyclic.self = cyclic;
+    const protoOpt = JSON.parse('{"__proto__":{"a":1},"b":2}') as Record<string, unknown>;
+    const lease = pool([{ id: "a", url: "https://a.example", call: async () => "0x1" }], {
+      headLag: false,
+      verifyIdentity: false,
+      policy: { ...evmPolicy(), expectedIdentity: 1n, parseIdentity: () => 1n, probeParams: [cyclic, protoOpt] },
+      sharing: { scope, key: "cyclic-fp" },
+    });
+    lease.setPriority("high");
+    await expect(lease.request({ method: undefined as unknown as string })).rejects.toThrow(/method must be a string/);
+    await expect(lease.request(null as unknown as { method: string })).rejects.toThrow(/request must be an object/);
+    await expect(lease.requestBatch(null as unknown as [])).rejects.toThrow(/requires an array/);
+    const leaseBatch = await lease.requestBatch([null as unknown as { method: string }, { method: "eth_blockNumber" }]);
+    expect(leaseBatch[0]?.status).toBe("rejected");
+    expect(leaseBatch[1]).toEqual({ status: "fulfilled", value: "0x1" });
+    lease.close();
+    scope.close();
+
+    // Closing pool while async warmstart is pending rejects instead of executing on closed pool
+    let releaseLoad!: (value: unknown) => void;
+    let called = 0;
+    const warmPool = pool([{ id: "a", url: "https://a.example", call: async () => { called += 1; return "0x1"; } }], {
+      headLag: false,
+      verifyIdentity: false,
+      persist: {
+        load: () => new Promise((resolve) => { releaseLoad = resolve; }),
+        save: () => undefined,
+      },
+    });
+    const inflight = warmPool.request({ method: "eth_blockNumber" });
+    warmPool.close();
+    releaseLoad(undefined);
+    await expect(inflight).rejects.toBeInstanceOf(TransportClosedError);
+    expect(called).toBe(0);
+
+    // Async warmstart returning object with throwing getter reports load error without unhandled rejection
+    const loadEvents: unknown[] = [];
+    const sb = new Scoreboard([{ id: "a", url: "https://a", weight: 1, index: 0, supports: () => true }], {
+      perMethod: false, headLag: false, maxLag: 2, staleMs: 10_000, now: () => 1_000,
+    });
+    const throwingSnapshot = Object.defineProperty({}, "version", { get() { throw new Error("getter boom"); }, enumerable: true });
+    const warm = new WarmStart(sb, {
+      persistence: { load: async () => throwingSnapshot, save: () => undefined },
+      endpoints: [{ id: "a", label: "a" }],
+      latencyCapMs: 1_000,
+      loadTimeoutMs: 1_000,
+      now: () => 1_000,
+      emit: (event) => loadEvents.push(event),
+    });
+    await warm.touch();
+    await Promise.resolve();
+    expect(loadEvents).toEqual([expect.objectContaining({ type: "persist", operation: "load" })]);
+    warm.close();
   });
 });

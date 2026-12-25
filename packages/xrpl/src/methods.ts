@@ -106,7 +106,7 @@ export function parseXrplLedgerIndex(result: unknown): number | null {
 export function parseXrplNetworkId(result: unknown): number | null {
   if (!result || typeof result !== "object") return null;
   const info = (result as { info?: { network_id?: unknown; validated_ledger?: { seq?: unknown } } }).info;
-  if (!info || typeof info.validated_ledger?.seq !== "number") return null;
+  if (!info || typeof info.validated_ledger?.seq !== "number" || nonNegativeHead(info.validated_ledger.seq) === null) return null;
   // Rippled omits network_id on Mainnet (0) and includes an integer on Testnet (1) / sidechains.
   if (info.network_id === undefined) return 0;
   return typeof info.network_id === "number" && Number.isSafeInteger(info.network_id) && info.network_id >= 0

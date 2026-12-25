@@ -159,7 +159,11 @@ export function createWebSocketPool(options: WebSocketPoolOptions): WebSocketPoo
   let lastActivityAt = 0;
 
   const emit = (event: WebSocketPoolEvent): void => {
-    options.onEvent?.(event);
+    try {
+      options.onEvent?.(event);
+    } catch {
+      // A failing listener must never corrupt connection state, failover, or close().
+    }
   };
 
   const stopHeartbeat = (): void => {
@@ -180,7 +184,7 @@ export function createWebSocketPool(options: WebSocketPoolOptions): WebSocketPoo
       if (closed || conn !== activeConnection || subscriptions.size === 0) return;
       const elapsed = Date.now() - lastActivityAt;
       if (elapsed < intervalMs) {
-        scheduleHeartbeat(intervalMs - elapsed, intervalMs);
+        scheduleHeartbeat(Math.min(intervalMs, intervalMs - elapsed), intervalMs);
         return;
       }
       const controller = new AbortController();

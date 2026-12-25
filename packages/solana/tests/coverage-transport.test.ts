@@ -144,4 +144,15 @@ describe("Solana JSON-RPC envelopes", () => {
       expect(failure).not.toHaveProperty("data");
     }
   });
+
+  test("accepts spec-tolerant error: null with result, preserves id: null errors, and validates endpoint URLs", async () => {
+    expect(() => jsonRpcCaller("javascript:alert(1)")).toThrow(/http: or https:/);
+    const call = jsonRpcCaller("https://rpc.example", async (_input, init) => {
+      const { id, method } = JSON.parse(String(init?.body)) as Body;
+      if (method === "ok_null_err") return Response.json({ jsonrpc: "2.0", id, result: 77, error: null });
+      return Response.json({ jsonrpc: "2.0", id: null, error: { code: 429, message: "Too many requests" } });
+    });
+    await expect(call({ method: "ok_null_err" })).resolves.toBe(77);
+    await expect(call({ method: "rate_limited" })).rejects.toMatchObject({ code: 429, message: "Too many requests" });
+  });
 });

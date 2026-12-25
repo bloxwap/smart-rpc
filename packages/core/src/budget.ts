@@ -192,6 +192,9 @@ function validBudget(
   }
   let validatedCosts: Record<string, number> | undefined;
   if (costByMethod !== undefined) {
+    if (typeof costByMethod !== "object" || costByMethod === null || Array.isArray(costByMethod)) {
+      throw new Error(`${where}.costByMethod must be an object.`);
+    }
     validatedCosts = {};
     for (const [method, cost] of Object.entries(costByMethod)) {
       if (!(Number.isFinite(cost) && cost > 0)) {
@@ -231,6 +234,11 @@ function unitCost(bucket: Bucket, cost: BudgetCost): number {
  */
 function admitCost(bucket: Bucket, cost: number): number {
   return Math.max(0, Math.min(cost, bucket.burst));
+}
+
+function waitMs(bucket: Bucket, cost: BudgetCost): number {
+  const raw = Math.ceil(((admitCost(bucket, unitCost(bucket, cost)) - bucket.tokens) * 1_000) / bucket.rps);
+  return Number.isFinite(raw) ? raw : Number.MAX_SAFE_INTEGER;
 }
 
 function bucketCost(bucket: Bucket, method: string | undefined): number | undefined {
@@ -362,12 +370,12 @@ export class Budgets {
       let wait = this.heldMs(id);
       const own = this.#own(id);
       if (own) {
-        const ownWait = Math.ceil(((admitCost(own, unitCost(own, cost)) - own.tokens) * 1_000) / own.rps);
+        const ownWait = waitMs(own, cost);
         if (ownWait > wait) wait = ownWait;
       }
       const shared = this.#shared(id);
       if (shared) {
-        const sharedWait = Math.ceil(((admitCost(shared, unitCost(shared, cost)) - shared.tokens) * 1_000) / shared.rps);
+        const sharedWait = waitMs(shared, cost);
         if (sharedWait > wait) wait = sharedWait;
       }
       if (wait < soonest) soonest = wait;

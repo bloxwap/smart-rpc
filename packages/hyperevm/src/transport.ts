@@ -113,6 +113,9 @@ export function hyperevm(options: HyperEvmOptions & { chainId: 999 | 998 }): Rpc
 /** HyperEVM transport for `createSmartRpc({ transports })`. */
 export function hyperevm(options?: HyperEvmOptions): HyperEvmTransport;
 export function hyperevm(options: HyperEvmOptions = {}): HyperEvmTransport {
+  if (options.chainId !== undefined && options.chainId !== 999 && options.chainId !== 998) {
+    throw new Error(`hyperevm() chainId must be 999 or 998, got ${String(options.chainId)}.`);
+  }
   const chains: readonly (999 | 998)[] = options.chainId === undefined ? [999, 998] : [options.chainId];
   const pools = chains.map((chainId) =>
     evmTransport({
@@ -134,10 +137,7 @@ export function hyperevm(options: HyperEvmOptions = {}): HyperEvmTransport {
       blockTimeMs: options.blockTimeMs ?? HYPEREVM_BLOCK_TIME_MS,
     }),
   );
-  const first = pools[0];
-  /* v8 ignore next -- @preserve chains always has at least one id */
-  if (!first) throw new Error("hyperevm() requires a chain.");
-  if (pools.length === 1) return first;
+  if (pools.length === 1) return pools[0]!;
   return combine(pools);
 }
 
@@ -189,13 +189,19 @@ function combine(transports: readonly RpcPool[]): HyperEvmTransport {
   return {
     chainIds: router.chainIds,
     request(request) {
+      if (typeof request !== "object" || request === null) return router.request(request);
       return router.request({ ...request, chainId: request.chainId ?? "" });
     },
     requestBatch(requests): Promise<PromiseSettledResult<unknown>[]> {
-      return router.requestBatch(requests.map((request) => ({ ...request, chainId: request.chainId ?? "" })));
+      if (!Array.isArray(requests)) return router.requestBatch(requests as never);
+      return router.requestBatch(
+        requests.map((request) =>
+          typeof request === "object" && request !== null ? { ...request, chainId: request.chainId ?? "" } : (request as never),
+        ),
+      );
     },
     probe(): Promise<void> {
-      return Promise.all(transports.map((transport) => /* v8 ignore next -- @preserve ethereum() pools always implement probe */ transport.probe?.() ?? Promise.resolve())).then(() => undefined);
+      return Promise.all(transports.map((transport) => transport.probe())).then(() => undefined);
     },
     warmup(options?: WarmupOptions): Promise<void> {
       return Promise.all(transports.map((transport) => transport.warmup(options))).then(() => undefined);
@@ -212,20 +218,17 @@ function combine(transports: readonly RpcPool[]): HyperEvmTransport {
       target.observeHead(head);
     },
     close(): void {
-      for (const transport of transports) transport.close?.();
+      for (const transport of transports) transport.close();
     },
     priority: (): RpcPriority => router.priority(),
     setPriority(priority: RpcPriority): void {
       router.setPriority(priority);
     },
     snapshot(method, priority) {
-      return transports.flatMap((transport) => /* v8 ignore next -- @preserve ethereum() pools always implement snapshot */ transport.snapshot?.(method, priority) ?? []);
+      return transports.flatMap((transport) => transport.snapshot(method, priority));
     },
     onEvent(listener: (event: RpcEvent) => void): () => void {
-      const stops = transports.flatMap((transport) => {
-        const stop = transport.onEvent?.(listener);
-        return stop ? [stop] : /* v8 ignore next -- @preserve ethereum() pools always implement onEvent */ [];
-      });
+      const stops = transports.map((transport) => transport.onEvent(listener));
       return () => {
         for (const stop of stops) stop();
       };

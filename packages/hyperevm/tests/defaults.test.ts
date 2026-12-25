@@ -816,6 +816,13 @@ describe("hyperevm audit wins: WebSocket pool export, blockHashProbeTop, timedMa
       endpoints: ["https://a.example"],
       headLag: false,
     });
-    nullCache.close?.();
+    await expect(nullCache.request(null as unknown as { method: string })).rejects.toThrow(/request must be an object/);
+    await expect(nullCache.requestBatch(null as unknown as [])).rejects.toThrow(/requires an array/);
+    const badBatch = await nullCache.requestBatch([null as unknown as { method: string }]);
+    expect(badBatch[0]?.status).toBe("rejected");
+    nullCache.close();
+
+    // Unsupported chainId is rejected explicitly instead of routing to testnet.
+    expect(() => hyperevm({ chainId: 1 as unknown as 999 })).toThrow(/chainId must be 999 or 998/);
   });
 });

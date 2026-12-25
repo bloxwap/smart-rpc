@@ -267,4 +267,35 @@ describe("Bitcoin hybrid transport", () => {
     await expect(queryCaller({ method: "getblockcount", params: [] })).resolves.toBe(880000);
     expect(seenUrl).toBe("https://esplora.example/api/blocks/tip/height?token=abc/");
   });
+
+  test("rejects invalid URLs, HTML or malformed Esplora JSON, preserves Retry-After headers, and blocks Esplora getblockhash(N>0)", async () => {
+    expect(() => bitcoinCaller({ url: "file:///etc/passwd" })).toThrow(/http: or https:/);
+    const caller = bitcoinCaller({
+      url: "https://esplora.example/api",
+      jsonRpcSupported: false,
+      fetchFn: async (input) => {
+        const url = String(input);
+        if (url.endsWith("/fee-estimates")) return new Response("<html>502</html>", { status: 200 });
+        if (url.endsWith("/mempool")) return new Response("{broken", { status: 200 });
+        return new Response("too many", { status: 429, headers: { "retry-after": "7" } });
+      },
+    });
+    await expect(caller({ method: "/fee-estimates" })).rejects.toThrow(/HTML error page/);
+    await expect(caller({ method: "/mempool" })).rejects.toThrow(/malformed JSON/);
+    const err = await caller({ method: "/blocks/tip/height" }).catch((e: unknown) => e as Error & { headers?: Headers });
+    expect(err.headers?.get("retry-after")).toBe("7");
+
+    const esploraPool = bitcoin({
+      endpoints: [{ url: "https://esplora.example/api", capabilities: { jsonRpc: false, esplora: true } }],
+      verifyIdentity: false,
+      headLag: { probeInterval: false },
+      fetchFn: async () => new Response(BITCOIN_MAINNET_GENESIS_HASH),
+    });
+    try {
+      await expect(esploraPool.request({ method: "getblockhash", params: [0] })).resolves.toBe(BITCOIN_MAINNET_GENESIS_HASH);
+      await expect(esploraPool.request({ method: "getblockhash", params: [100] })).rejects.toThrow(/No RPC endpoint supports/);
+    } finally {
+      esploraPool.close();
+    }
+  });
 });

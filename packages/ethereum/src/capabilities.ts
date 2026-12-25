@@ -61,6 +61,7 @@ export function supportsEvmRequest(
   capabilities: EthereumEndpointCapabilities | undefined,
   request: { method: string; params?: unknown },
 ): boolean {
+  if (typeof request !== "object" || request === null || typeof request.method !== "string") return false;
   if (!capabilities) return true;
   const { method } = request;
   if (capabilities.debug === false && method.startsWith("debug_")) return false;
@@ -88,7 +89,9 @@ export function supportsEvmRequest(
   }
   const from = numericBlock(filter.fromBlock);
   const to = numericBlock(filter.toBlock);
-  return from === undefined || to === undefined || to < from || to - from + 1n <= BigInt(capabilities.maxLogBlockRange);
+  if (from === undefined || to === undefined || to < from) return true;
+  if (!Number.isSafeInteger(capabilities.maxLogBlockRange) || capabilities.maxLogBlockRange < 1) return false;
+  return to - from + 1n <= BigInt(capabilities.maxLogBlockRange);
 }
 
 function supportsSelector(capabilities: EthereumEndpointCapabilities, selector: unknown, state: boolean): boolean {
@@ -108,7 +111,7 @@ function supportsScalarSelector(capabilities: EthereumEndpointCapabilities, sele
 }
 
 function isHexQuantity(value: unknown): value is string {
-  if (typeof value !== "string" || value.length < 3 || value.charCodeAt(0) !== 48 || value.charCodeAt(1) !== 120) {
+  if (typeof value !== "string" || value.length < 3 || value.length > 66 || value.charCodeAt(0) !== 48 || value.charCodeAt(1) !== 120) {
     return false;
   }
   for (let i = 2; i < value.length; i += 1) {
