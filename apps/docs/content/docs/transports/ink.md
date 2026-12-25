@@ -13,7 +13,7 @@ const rpc = createSmartRpc({ transports: [ink()] });
 await rpc.request({ chainId: "eip155:57073", method: "eth_blockNumber" });
 ```
 
-The first defaults are `https://rpc-gel.inkonchain.com` and `https://rpc-qnd.inkonchain.com`, from the [Ink network information](https://docs.inkonchain.com/general/network-information). `INK_MAINNET_REGISTRY` records provider sources and documented WebSocket alternatives. The [RPC guide](https://docs.inkonchain.com/tools/rpc) gives Gelato's WS URL as `wss://ws-gel.inkonchain.com`, while the network table gives `wss://rpc-gel.inkonchain.com`; both are recorded, and neither is silently substituted for HTTP.
+The official endpoints `https://rpc-gel.inkonchain.com` and `https://rpc-qnd.inkonchain.com` come from the [Ink network information](https://docs.inkonchain.com/general/network-information). `INK_MAINNET_REGISTRY` records provider sources and documented WebSocket alternatives. The [RPC guide](https://docs.inkonchain.com/tools/rpc) gives Gelato's WS URL as `wss://ws-gel.inkonchain.com`, while the network table gives `wss://rpc-gel.inkonchain.com`; both are recorded, and neither is silently substituted for HTTP.
 
 The default pool is Tenderly (`https://ink.gateway.tenderly.co`), PublicNode (`https://ink-rpc.publicnode.com`), Tenderly (`https://rpc-ten.inkonchain.com`), QuickNode (`https://rpc-qnd.inkonchain.com`), and Gelato (`https://rpc-gel.inkonchain.com`).
 

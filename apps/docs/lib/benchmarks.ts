@@ -31,7 +31,7 @@ export const BENCHMARK_META = {
   runtime: "Node.js 24 · darwin/arm64",
   packageVersion: "0.10.2",
   command: "pnpm bench",
-  footnote: "Offline esbuild ESM minified + gzip-9 bundles (viem externalized); shared core dist chunk 184.4 kB raw / 46.0 kB gzip.",
+  footnote: "Offline esbuild ESM minified + gzip-9 bundles (viem externalized); shared core dist chunk 186.3 kB raw / 46.6 kB gzip.",
 } as const;
 
 export const CORE_THROUGHPUT: readonly CoreThroughputMetric[] = [
@@ -94,26 +94,26 @@ export const CORE_THROUGHPUT: readonly CoreThroughputMetric[] = [
 export const BUNDLE_SIZES: readonly BundleSizeMetric[] = [
   {
     entry: "@bloxwap/smart-rpc/solana",
-    minifiedKb: 101.6,
-    gzipKb: 33.9,
+    minifiedKb: 103.3,
+    gzipKb: 34.4,
     note: "Native fetch, zero viem, zero EVM log-index/pinning",
   },
   {
     entry: "@bloxwap/smart-rpc",
-    minifiedKb: 113.8,
-    gzipKb: 37.2,
+    minifiedKb: 115.1,
+    gzipKb: 37.5,
     note: "Router, pool & providers; zero chain transports",
   },
   {
     entry: "@bloxwap/smart-rpc/tron",
-    minifiedKb: 114.4,
-    gzipKb: 37.3,
+    minifiedKb: 116.1,
+    gzipKb: 37.8,
     note: "Native /wallet/* HTTP + /jsonrpc, zero viem",
   },
   {
     entry: "@bloxwap/smart-rpc/base",
-    minifiedKb: 136.8,
-    gzipKb: 45.1,
+    minifiedKb: 138.3,
+    gzipKb: 45.5,
     note: "Core + EVM engine + Base registry (shared EVM chunk across chains)",
   },
 ] as const;

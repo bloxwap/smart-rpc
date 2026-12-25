@@ -80,7 +80,7 @@ The package also includes these additional EVM and non-EVM transports. Each EVM 
 | [Arc](/docs/transports/arc/) | `arc` | `eip155:5042` |
 | [Etherlink](/docs/transports/etherlink/) | `etherlink` | `eip155:42793` |
 | [Avalanche C-Chain](/docs/transports/avalanche/) | `avalanche` | `eip155:43114` |
-| [Celo](/docs/transports/celo/) | `celo` | `eip155:42220` |
+| [Celo](/docs/transports/celo/) | `celo` | `eip155:42220`, `eip155:11142220` |
 | [Gnosis](/docs/transports/gnosis/) | `gnosis` | `eip155:100` |
 | [Mantle](/docs/transports/mantle/) | `mantle` | `eip155:5000` |
 | [Flare](/docs/transports/flare/) | `flare` | `eip155:14` |
@@ -116,9 +116,9 @@ The package also includes these additional EVM and non-EVM transports. Each EVM 
 | [Mythos](/docs/transports/mythos/) | `mythos` | `eip155:42018` |
 | [Zircuit](/docs/transports/zircuit/) | `zircuit` | `eip155:48900` |
 | [Eclipse](/docs/transports/eclipse/) | `eclipse` | `solana:eclipse`, `solana:eclipse-testnet` |
-| [Bitcoin](/docs/transports/bitcoin/) | `bitcoin` | `bip122:000000000019d6689c085ae165831e93`, `bitcoin:mainnet` |
-| [TON](/docs/transports/ton/) | `ton` | `ton:mainnet`, `ton:-239` |
-| [XRP Ledger](/docs/transports/xrpl/) | `xrpl` | `xrpl:0`, `xrpl:mainnet` |
+| [Bitcoin](/docs/transports/bitcoin/) | `bitcoin` | `bip122:000000000019d6689c085ae165831e93`, `bitcoin:mainnet`, `bitcoin:testnet`, `bitcoin:testnet4` |
+| [TON](/docs/transports/ton/) | `ton` | `ton:mainnet`, `ton:-239`, `ton:testnet`, `ton:-3` |
+| [XRP Ledger](/docs/transports/xrpl/) | `xrpl` | `xrpl:0`, `xrpl:mainnet`, `xrpl:1`, `xrpl:testnet` |
 
 The core `ethereum`, `hyperevm`, `solana`, and `tron` subpaths are listed in [Layout](#layout) above. Public endpoint records expose verified restrictions; undocumented numeric quotas and optional capabilities are not assumed. See each transport's notes before enabling archive, debug/trace, finality tags, HTTP batches, or subscriptions.
 

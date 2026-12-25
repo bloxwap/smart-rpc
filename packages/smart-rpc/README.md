@@ -80,7 +80,7 @@ Import each transport factory from its subpath of `@bloxwap/smart-rpc`:
 | [Arc](https://bloxwap.github.io/smart-rpc/docs/transports/arc/) | `arc` | `eip155:5042` |
 | [Etherlink](https://bloxwap.github.io/smart-rpc/docs/transports/etherlink/) | `etherlink` | `eip155:42793` |
 | [Avalanche C-Chain](https://bloxwap.github.io/smart-rpc/docs/transports/avalanche/) | `avalanche` | `eip155:43114` |
-| [Celo](https://bloxwap.github.io/smart-rpc/docs/transports/celo/) | `celo` | `eip155:42220` |
+| [Celo](https://bloxwap.github.io/smart-rpc/docs/transports/celo/) | `celo` | `eip155:42220`, `eip155:11142220` |
 | [Gnosis](https://bloxwap.github.io/smart-rpc/docs/transports/gnosis/) | `gnosis` | `eip155:100` |
 | [Mantle](https://bloxwap.github.io/smart-rpc/docs/transports/mantle/) | `mantle` | `eip155:5000` |
 | [Flare](https://bloxwap.github.io/smart-rpc/docs/transports/flare/) | `flare` | `eip155:14` |

@@ -40,6 +40,8 @@ The example's 100-block log limit is a caller choice, not a Polygon network limi
 
 The adapter forwards `eth_gasPrice`, `eth_maxPriorityFeePerGas`, `eth_feeHistory` and transaction fee fields without Ethereum fee defaults. For Polygon-specific fee recommendations, query the separate [Polygon Gas Station](https://docs.polygon.technology/tools/gas/polygon-gas-station/) at exported `POLYGON_GAS_STATION_URL`. Gas Station reports fees in **gwei**; RPC quantity fields use **wei**. The RPC client does not silently request this REST service or rewrite signed transaction fees.
 
+Blocks arrive every ~1.5s, so the factory passes `blockTimeMs: 1500` and the default `headLag.maxLag` is 1 block. Pass `blockTimeMs` or `headLag: { maxLag }` to change it.
+
 Run deterministic tests with `pnpm --filter @smart-rpc/polygon test`. Public checks are opt-in and make no uptime guarantee:
 
 ```sh

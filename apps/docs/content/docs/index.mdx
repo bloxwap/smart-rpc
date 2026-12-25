@@ -37,7 +37,7 @@ Smart RPC is a TypeScript JSON-RPC router for EVM, SVM, Tron, Bitcoin, TON, and 
 | Cache | Freshness-bounded entries | Serves latest reads only within configured age and block-lag limits, eliminating upstream calls without accepting unbounded staleness. |
 | Cache | Hot-key background refresh | Refreshes recently used keys when heads advance, keeping hot responses ready before the next foreground request. |
 | Cache | Timed precompile entries | Handles HyperCore calls whose block tags are ignored using age-bounded keys rather than incorrect block-specific caching. |
-| Cache | Immutable-entry opt-in | Retains confirmed numbered, hash, transaction, and receipt results on no-reorg chains until eviction. |
+| Cache | Immutable-entry opt-in | Retains `finalized`-tag, EIP-1898 `{ blockHash }`, and `blockHash` log results on opted-in chains until eviction while keeping numbered state and receipts freshness-bounded. |
 | Cache | Immutable-params memoization | Reuses a computed cache plan when callers guarantee stable params objects, avoiding repeated normalization and key generation. |
 | Cache | Optional zero-copy results | `copyResults: false` removes defensive-copy CPU work when providers and callers treat values as immutable. |
 | Cache | Entry and byte limits | Uses least-recently-used eviction and approximate memory budgets to keep cache work and memory bounded. |

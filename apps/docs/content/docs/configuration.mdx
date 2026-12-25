@@ -3,7 +3,7 @@ title: Configuration
 description: Tune routing, caching, request budgets, sharing, and warm-start persistence.
 ---
 
-Transport factories accept `retryCount`, `timeout`, `maxResponseBytes`, `operationBudget`, `race`, `hedge`, `mode`, `batch`, `identityRefreshMs`, `breaker`, `budget`, `cache`, `persist`, `sharing`, `endpoints`, `providers`, `scope`, `onDemand`, `priority`, `fetchFn`, `now`, and `random`. Chain-specific options are documented in the transport notes.
+Transport factories accept `retryCount`, `timeout`, `maxResponseBytes`, `operationBudget`, `race`, `hedge`, `mode`, `identityRefreshMs`, `breaker`, `budget`, `cache`, `persist`, `sharing`, `endpoints`, `providers`, `scope`, `onDemand`, `priority`, `fetchFn`, `now`, and `random` (plus EVM-only `batch`). Chain-specific options are documented in the transport notes.
 
 ## Cache
 
@@ -31,7 +31,7 @@ const transport = hyperevm({
 
 Set `refreshInterval: false` to disable background ticks. Observed heads can still trigger refreshes. Raise `hotMinReads` (default `2`) to require more reads before a key enters the hot refresh set, and lower `maxRefreshesPerTick` (default `64`) to cap background refreshes per round. Set `timedMaxAgeMs` (default `maxAgeMs` in core, or `500` ms capped by `maxAgeMs` on `hyperevm()`; set `0` to disable) to bound age-keyed timed calls such as HyperCore read precompiles. Set `copyResults: false` only when cached values are treated as immutable by both the provider and caller. Set `immutableParams: true` only when reused params arrays and their nested values are never mutated.
 
-Sends, errors, filters, subscriptions, latest nonces, gas estimates, and pending inclusion results are not cached. Numeric and by-hash results become permanently cacheable only where chain policy permits immutable entries.
+Sends, errors, filters, subscriptions, latest nonces, gas estimates, and pending inclusion results are not cached. `eth_chainId` and hash-identified block reads are always immutable; `finalized`-tag, EIP-1898 `{ blockHash }`, and `blockHash` log reads become immutable where chain policy permits, while numbered state, transactions, and receipts stay freshness-bounded.
 
 ## Routing and retries
 

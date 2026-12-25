@@ -25,7 +25,7 @@ Import each factory from its subpath of the same `@bloxwap/smart-rpc` package. N
 | Arc | `arc` | `eip155:5042` | [Notes](/docs/transports/arc/) |
 | Etherlink | `etherlink` | `eip155:42793` | [Notes](/docs/transports/etherlink/) |
 | Avalanche C-Chain | `avalanche` | `eip155:43114` | [Notes](/docs/transports/avalanche/) |
-| Celo | `celo` | `eip155:42220` | [Notes](/docs/transports/celo/) |
+| Celo | `celo` | `eip155:42220`, `eip155:11142220` | [Notes](/docs/transports/celo/) |
 | Gnosis | `gnosis` | `eip155:100` | [Notes](/docs/transports/gnosis/) |
 | Mantle | `mantle` | `eip155:5000` | [Notes](/docs/transports/mantle/) |
 | Flare | `flare` | `eip155:14` | [Notes](/docs/transports/flare/) |
@@ -61,9 +61,9 @@ Import each factory from its subpath of the same `@bloxwap/smart-rpc` package. N
 | Mythos | `mythos` | `eip155:42018` | [Notes](/docs/transports/mythos/) |
 | Zircuit | `zircuit` | `eip155:48900` | [Notes](/docs/transports/zircuit/) |
 | Eclipse | `eclipse` | `solana:eclipse`, `solana:eclipse-testnet` | [Notes](/docs/transports/eclipse/) |
-| Bitcoin | `bitcoin` | `bip122:000000000019d6689c085ae165831e93`, `bitcoin:mainnet` | [Notes](/docs/transports/bitcoin/) |
-| TON | `ton` | `ton:mainnet`, `ton:-239` | [Notes](/docs/transports/ton/) |
-| XRP Ledger | `xrpl` | `xrpl:0`, `xrpl:mainnet` | [Notes](/docs/transports/xrpl/) |
+| Bitcoin | `bitcoin` | `bip122:000000000019d6689c085ae165831e93`, `bitcoin:mainnet`, `bitcoin:testnet`, `bitcoin:testnet4` | [Notes](/docs/transports/bitcoin/) |
+| TON | `ton` | `ton:mainnet`, `ton:-239`, `ton:testnet`, `ton:-3` | [Notes](/docs/transports/ton/) |
+| XRP Ledger | `xrpl` | `xrpl:0`, `xrpl:mainnet`, `xrpl:1`, `xrpl:testnet` | [Notes](/docs/transports/xrpl/) |
 
 ```ts
 import { createSmartRpc } from "@bloxwap/smart-rpc";

@@ -15,8 +15,8 @@ const rpc = createSmartRpc({ transports: [base()] });
 const head = await rpc.request({ chainId: "eip155:8453", method: "eth_blockNumber" });
 ```
 
-The default is `https://mainnet.base.org`, verified against the
-[Base network documentation](https://docs.base.org/get-started/connect-to-base).
+The official RPC `https://mainnet.base.org` is verified against the
+[Base network documentation](https://docs.base.org/get-started/connect-to-base) and is included in the default pool below.
 The submission-only `https://mainnet-sequencer.base.org` is excluded, and passing
 that host to `base({ endpoints })` throws before any identity check, probe, or
 read. A transaction can be submitted through the regular RPC; specialized direct

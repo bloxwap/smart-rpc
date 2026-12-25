@@ -3,7 +3,7 @@ title: Solana free RPC research
 description: Survey of keyless Solana mainnet, devnet, and testnet RPC endpoints, published limits, and availability checks.
 ---
 
-Reviewed 2026-11-06, with default-pool changes from the 2026-11-08 audit noted below. This inventory covers the repository's existing mainnet, devnet, and testnet clusters. Provider pages establish whether an endpoint is intentionally public; small read-only probes check present identity and basic functionality. This is a researched inventory, not a promise that every free service has been discovered or that public capacity will remain available.
+Reviewed 2026-11-06, with default-pool changes from the 2026-11-08, 2026-11-27, and 2026-12-08 audits noted below (including the 2026-12-08 addition of Sentio `https://solana.rpc.sentio.xyz` to `MAINNET_REGISTRY`). This inventory covers the repository's existing mainnet, devnet, and testnet clusters. Provider pages establish whether an endpoint is intentionally public; small read-only probes check present identity and basic functionality. This is a researched inventory, not a promise that every free service has been discovered or that public capacity will remain available.
 
 ## Keyless endpoints
 
