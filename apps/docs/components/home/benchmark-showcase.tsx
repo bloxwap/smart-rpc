@@ -57,7 +57,7 @@ export function BenchmarkShowcase() {
         <div className="bench-card">
           <div className="bench-card-head">
             <h3>Tree-shaken bundle sizes</h3>
-            <span className="mono-label">ESM · GZIP</span>
+            <span className="mono-label">ESM · GZIP · v{BENCHMARK_META.packageVersion}</span>
           </div>
 
           <ul className="bench-bundle-list">

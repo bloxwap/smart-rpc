@@ -1,7 +1,7 @@
 import type { RpcPool } from "@smart-rpc/core";
 import { evmTransport, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
-import { MODE_MAINNET_REGISTRY } from "./registry.js";
+import { MODE_MAINNET_RUNTIME_ENDPOINTS } from "./registry.js";
 
 export const MODE_CHAIN_ID = 34443;
 export const MODE_MAINNET_CAIP = "eip155:34443";
@@ -18,7 +18,7 @@ export function mode(options: ModeOptions = {}): RpcPool {
     ...options,
     chainId: MODE_CHAIN_ID,
     chainIds: [MODE_MAINNET_CAIP],
-    endpoints: options.endpoints ?? MODE_MAINNET_REGISTRY,
+    endpoints: options.endpoints ?? MODE_MAINNET_RUNTIME_ENDPOINTS,
     blockTimeMs: options.blockTimeMs ?? MODE_BLOCK_TIME_MS,
   });
 }

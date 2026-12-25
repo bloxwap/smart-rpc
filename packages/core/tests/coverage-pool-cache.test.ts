@@ -7,9 +7,24 @@ import type { RpcEvent } from "../src/events.js";
 import type { ChainPolicy, PoolEndpointConfig, PoolOptions, RpcPool } from "../src/types.js";
 import { evmPolicy, pool } from "./helpers.js";
 
+const openPools: RpcPool[] = [];
+
 afterEach(() => {
+  while (openPools.length > 0) openPools.pop()!.close();
   vi.useRealTimers();
 });
+
+async function settle(): Promise<void> {
+  for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
+}
+
+function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+  let resolve: (value: T) => void = () => undefined;
+  const promise = new Promise<T>((settlePromise) => {
+    resolve = settlePromise;
+  });
+  return { promise, resolve };
+}
 
 const TX = { to: "0x000000000000000000000000000000000000dead", data: "0x" };
 const ADDRESS = "0xabcd000000000000000000000000000000000000";
@@ -64,12 +79,20 @@ function recorder(): { events: RpcEvent[]; onEvent: (event: RpcEvent) => void; o
 
 /** A pool with the read cache and pinning on, and no cache timer unless a test asks for one. */
 function cached(nodes: readonly Node[], overrides: Partial<PoolOptions> = {}, policy: ChainPolicy = evmPolicy(1, true)): RpcPool {
-  return pool(nodes.map((item) => item.config), {
-    cache: { refreshInterval: false },
+  const cache =
+    overrides.cache === undefined
+      ? { refreshInterval: false as const }
+      : typeof overrides.cache === "object" && overrides.cache !== null
+        ? { refreshInterval: false as const, ...overrides.cache }
+        : overrides.cache;
+  const client = pool(nodes.map((item) => item.config), {
     coalesce: true,
     routing: "best",
     ...overrides,
+    cache,
   }, policy);
+  openPools.push(client);
+  return client;
 }
 
 describe("reorganizations seen in results", () => {
@@ -386,7 +409,7 @@ describe("a token that arrives while an unverified endpoint is being selected", 
    * so the refill lands at every possible point of the selection, including between its two budget reads.
    */
   async function run(jumpAt: number, heals: boolean): Promise<{ outcome: unknown; calls: string[] }> {
-    vi.useFakeTimers();
+    vi.clearAllTimers();
     vi.setSystemTime(0);
     let armed = false;
     let reads = 0;
@@ -411,24 +434,27 @@ describe("a token that arrives while an unverified endpoint is being selected", 
         return reads >= jumpAt ? 10_000 : 0;
       },
     });
-    await client.probe();
-    await client.probe();
-    expect(a.calls).toEqual(["eth_chainId", "eth_chainId"]);
-    expect(client.snapshot()[0]?.tokens).toBe(0);
-    healed = heals;
-    armed = true;
-    const pending = client.request(balance).catch((error: unknown) => error);
-    await vi.advanceTimersByTimeAsync(5_000);
-    const outcome = await pending;
-    client.close();
-    vi.useRealTimers();
-    return { outcome, calls: a.calls.slice(2) };
+    try {
+      await client.probe();
+      await client.probe();
+      expect(a.calls).toEqual(["eth_chainId", "eth_chainId"]);
+      expect(client.snapshot()[0]?.tokens).toBe(0);
+      healed = heals;
+      armed = true;
+      const pending = client.request(balance).catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(5_000);
+      const outcome = await pending;
+      return { outcome, calls: a.calls.slice(2) };
+    } finally {
+      client.close();
+    }
   }
 
   /** Clock readings covered: the first selection pass and the one after its first refill wait. */
   const READS = 12;
 
   test("the endpoint is verified before the call is sent, whenever the token lands", async () => {
+    vi.useFakeTimers();
     for (let jumpAt = 1; jumpAt <= READS; jumpAt += 1) {
       const { outcome, calls } = await run(jumpAt, true);
       expect({ jumpAt, outcome, calls }).toEqual({ jumpAt, outcome: "0xa", calls: ["eth_chainId", "eth_getBalance"] });
@@ -436,6 +462,7 @@ describe("a token that arrives while an unverified endpoint is being selected", 
   });
 
   test("an endpoint that still fails its identity check is never sent the call", async () => {
+    vi.useFakeTimers();
     for (let jumpAt = 1; jumpAt <= READS; jumpAt += 1) {
       const { outcome, calls } = await run(jumpAt, false);
       expect(outcome).toBeInstanceOf(AllEndpointsFailedError);
@@ -452,6 +479,7 @@ describe("a token that arrives while an unverified endpoint is being selected", 
 describe("cache read routing without pin and selective heldHead", () => {
   test("background cache refreshes work when headLag (and pinning) is disabled", async () => {
     let reply = "0x11";
+    const refreshed = deferred<void>();
     const a = node("a", { value: 100 }, (method) => (method === "eth_call" ? reply : undefined));
     const client = createPool({
       endpoints: [a.config],
@@ -459,15 +487,25 @@ describe("cache read routing without pin and selective heldHead", () => {
       verifyIdentity: false,
       headLag: false,
       cache: { refreshInterval: false, hotMinReads: 1 },
+      now: () => 0,
+      onEvent: (event) => {
+        if (event.type === "success" && event.method === "eth_call" && a.count("eth_call") === 2) {
+          refreshed.resolve();
+        }
+      },
     });
-    await expect(client.request({ method: "eth_call", params: [TX] })).resolves.toBe("0x11");
-    reply = "0x22";
-    client.observeHead({ number: 101 });
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    await expect(client.request({ method: "eth_call", params: [TX] })).resolves.toBe("0x22");
-    expect(a.count("eth_call")).toBe(2);
-    expect(client.cacheStats().refreshes).toBe(1);
-    client.close();
+    try {
+      await expect(client.request({ method: "eth_call", params: [TX] })).resolves.toBe("0x11");
+      reply = "0x22";
+      client.observeHead({ number: 101 });
+      await refreshed.promise;
+      await settle();
+      await expect(client.request({ method: "eth_call", params: [TX] })).resolves.toBe("0x22");
+      expect(a.count("eth_call")).toBe(2);
+      expect(client.cacheStats().refreshes).toBe(1);
+    } finally {
+      client.close();
+    }
   });
 
   test("heldHead skips endpoints that do not support the cached method", async () => {
@@ -477,12 +515,16 @@ describe("cache read routing without pin and selective heldHead", () => {
       policy: evmPolicy(1, true),
       headLag: { probeInterval: false },
       cache: { refreshInterval: false },
+      now: () => 0,
     });
-    await client.probe();
-    await expect(client.request({ method: "eth_call", params: [TX, "0x64"] })).resolves.toBe("0xaa");
-    await expect(client.request({ method: "eth_call", params: [TX, "0x64"] })).resolves.toBe("0xaa");
-    expect(a.count("eth_call")).toBe(1);
-    expect(client.cacheStats().hits).toBe(1);
-    client.close();
+    try {
+      await client.probe();
+      await expect(client.request({ method: "eth_call", params: [TX, "0x64"] })).resolves.toBe("0xaa");
+      await expect(client.request({ method: "eth_call", params: [TX, "0x64"] })).resolves.toBe("0xaa");
+      expect(a.count("eth_call")).toBe(1);
+      expect(client.cacheStats().hits).toBe(1);
+    } finally {
+      client.close();
+    }
   });
 });

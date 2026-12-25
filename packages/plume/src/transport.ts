@@ -1,7 +1,7 @@
 import type { RpcPool } from "@smart-rpc/core";
 import { evmTransport, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
-import { PLUME_MAINNET_REGISTRY } from "./registry.js";
+import { PLUME_MAINNET_RUNTIME_ENDPOINTS } from "./registry.js";
 
 export const PLUME_CHAIN_ID = 98866;
 export const PLUME_MAINNET_CAIP = "eip155:98866";
@@ -18,7 +18,7 @@ export function plume(options: PlumeOptions = {}): RpcPool {
     ...options,
     chainId: PLUME_CHAIN_ID,
     chainIds: [PLUME_MAINNET_CAIP],
-    endpoints: options.endpoints ?? PLUME_MAINNET_REGISTRY,
+    endpoints: options.endpoints ?? PLUME_MAINNET_RUNTIME_ENDPOINTS,
     blockTimeMs: options.blockTimeMs ?? PLUME_BLOCK_TIME_MS,
   });
 }

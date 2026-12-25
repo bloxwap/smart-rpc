@@ -1,7 +1,7 @@
 import type { RpcPool } from "@smart-rpc/core";
 import { evmTransport, type EthereumEndpoint, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
-import { ETHERLINK_MAINNET_REGISTRY, ETHERLINK_PUBLIC_LIMITS } from "./registry.js";
+import { ETHERLINK_MAINNET_RUNTIME_ENDPOINTS, ETHERLINK_PUBLIC_LIMITS } from "./registry.js";
 
 export const ETHERLINK_CHAIN_ID = 42793;
 export const ETHERLINK_MAINNET_CAIP = "eip155:42793";
@@ -28,7 +28,7 @@ export function etherlink(options: EtherlinkOptions = {}): RpcPool {
     ...options,
     chainId: ETHERLINK_CHAIN_ID,
     chainIds: [ETHERLINK_MAINNET_CAIP],
-    endpoints: (options.endpoints ?? ETHERLINK_MAINNET_REGISTRY).map(configureEndpoint),
+    endpoints: (options.endpoints ?? ETHERLINK_MAINNET_RUNTIME_ENDPOINTS).map(configureEndpoint),
     blockTimeMs: options.blockTimeMs ?? ETHERLINK_BLOCK_TIME_MS,
   });
 }
@@ -47,7 +47,7 @@ function configureEndpoint(endpoint: EthereumEndpoint): EthereumEndpoint {
   if (url.protocol === "ws:" || url.protocol === "wss:") {
     throw new Error("Etherlink has no public WebSocket endpoint on node.mainnet.etherlink.com. Supply a verified dedicated WebSocket URL.");
   }
-  const known = ETHERLINK_MAINNET_REGISTRY[0]!;
+  const known = ETHERLINK_MAINNET_RUNTIME_ENDPOINTS[0]!;
   return {
     ...known,
     ...config,

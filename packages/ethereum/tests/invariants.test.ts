@@ -74,4 +74,13 @@ describe("shared ethereum credentials", () => {
     first.close();
     scope.close();
   });
+
+  test("handles null pinLatest option without throwing TypeError", () => {
+    const client = ethereum({
+      endpoints: ["https://a.example"],
+      pinLatest: null as unknown as boolean,
+      headLag: false,
+    });
+    client.close();
+  });
 });

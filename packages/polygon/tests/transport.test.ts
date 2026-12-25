@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import type { EthereumEndpointConfig } from "@smart-rpc/ethereum";
 import { POLYGON_CHAIN_ID, POLYGON_MAINNET_CAIP, POLYGON_MAINNET_ENDPOINTS, POLYGON_MAINNET_REGISTRY, POLYGON_NATIVE_CURRENCY, POLYGON_PUBLIC_METHODS, POLYGON_RPC_URL, POLYGON_WS_URL, polygon } from "../src/index.js";
 
@@ -21,6 +21,8 @@ function mockRpc(answer: (call: Call) => unknown | Promise<unknown> = () => "0x1
 }
 
 const inactive = { probeInterval: false as const };
+
+afterEach(() => vi.useRealTimers());
 const account = "0x0000000000000000000000000000000000001234";
 const officialEndpoint: EthereumEndpointConfig = {
   url: POLYGON_RPC_URL,
@@ -147,13 +149,16 @@ describe("Polygon PoS transport", () => {
   });
 
   test("uses the shared bounded retry policy for a failing Polygon read", async () => {
+    vi.useFakeTimers();
     const mock = mockRpc(({ method }) => method === "eth_chainId" ? "0x89" : new Response("unavailable", { status: 503 }));
     const pool = polygon({
       endpoints: ["https://retry.example/rpc"], fetchFn: mock.fetchFn,
       headLag: inactive, retryCount: 2, retryDelay: 1, random: () => 0, race: false,
     });
     try {
-      await expect(pool.request({ method: "eth_getBalance", params: [account, "latest"] })).rejects.toThrow();
+      const pending = pool.request({ method: "eth_getBalance", params: [account, "latest"] }).catch((error: unknown) => error);
+      await vi.runAllTimersAsync();
+      expect(await pending).toBeInstanceOf(Error);
       expect(mock.calls.filter(({ method }) => method === "eth_getBalance")).toHaveLength(3);
       expect(pool.snapshot()[0]?.ejected).toBe(true);
     } finally { pool.close(); }

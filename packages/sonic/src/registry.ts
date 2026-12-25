@@ -31,53 +31,72 @@ const reviewedAt = "2026-12-17";
  */
 const blockTags = ["latest", "pending", "safe", "finalized", "earliest"] as const;
 
-export const SONIC_MAINNET_REGISTRY: readonly SonicPublicRpcEndpoint[] = [
+/** @internal Runtime-only defaults without documentation provenance metadata. */
+export const SONIC_MAINNET_RUNTIME_ENDPOINTS: readonly EthereumEndpointConfig[] = [
   {
-    id: "sonic-drpc",
-    provider: "dRPC",
     url: "https://sonic.drpc.org",
-    webSocketUrl: "wss://sonic.drpc.org",
-    sourceUrls: [chainlistSource, "https://drpc.org/chainlist/sonic-mainnet-rpc", "https://drpc.org/docs/howitworks/ratelimiting"],
-    reviewedAt,
     unsupportedMethods: filterMethods,
     capabilities: { blockTags, archive: true, debug: false, trace: false, subscriptions: false, pinning: false, batch: true, maxBatchSize: 3, maxLogBlockRange: 100 },
   },
   {
-    id: "sonic-sentio",
-    provider: "Sentio",
     url: "https://sonic-mainnet.rpc.sentio.xyz",
-    sourceUrls: [chainlistSource, "https://docs.sentio.xyz/docs/supported-network"],
-    reviewedAt,
     unsupportedMethods: filterMethods,
     capabilities: { blockTags, archive: true, debug: false, trace: false, subscriptions: false, pinning: false, batch: true, maxBatchSize: 5, maxLogBlockRange: 100 },
   },
   {
-    id: "sonic-tenderly",
-    provider: "Tenderly",
     url: "https://sonic.gateway.tenderly.co",
-    webSocketUrl: "wss://sonic.gateway.tenderly.co",
-    sourceUrls: [chainlistSource, "https://docs.tenderly.co/node-rpc/rpc-reference"],
-    reviewedAt,
     capabilities: { blockTags, archive: true, debug: false, trace: false, subscriptions: false, pinning: false, batch: true, maxBatchSize: 5 },
   },
   {
-    id: "sonic-publicnode",
-    provider: "PublicNode",
     url: "https://sonic-rpc.publicnode.com",
-    webSocketUrl: "wss://sonic-rpc.publicnode.com",
-    sourceUrls: [chainlistSource, "https://sonic.publicnode.com/"],
-    reviewedAt,
     capabilities: { blockTags, archive: true, debug: false, trace: false, subscriptions: false, pinning: false, batch: true, maxBatchSize: 10 },
   },
   {
-    id: "sonic-official",
-    provider: "Sonic Labs",
     url: SONIC_RPC_URL,
-    sourceUrls: [officialSource, chainlistSource],
-    reviewedAt,
     capabilities: { blockTags, archive: true, debug: false, trace: false, subscriptions: false, pinning: false, batch: true, maxBatchSize: 10 },
   },
 ];
 
+const SONIC_MAINNET_METADATA = [
+  {
+    id: "sonic-drpc",
+    provider: "dRPC",
+    webSocketUrl: "wss://sonic.drpc.org",
+    sourceUrls: [chainlistSource, "https://drpc.org/chainlist/sonic-mainnet-rpc", "https://drpc.org/docs/howitworks/ratelimiting"],
+    reviewedAt,
+  },
+  {
+    id: "sonic-sentio",
+    provider: "Sentio",
+    sourceUrls: [chainlistSource, "https://docs.sentio.xyz/docs/supported-network"],
+    reviewedAt,
+  },
+  {
+    id: "sonic-tenderly",
+    provider: "Tenderly",
+    webSocketUrl: "wss://sonic.gateway.tenderly.co",
+    sourceUrls: [chainlistSource, "https://docs.tenderly.co/node-rpc/rpc-reference"],
+    reviewedAt,
+  },
+  {
+    id: "sonic-publicnode",
+    provider: "PublicNode",
+    webSocketUrl: "wss://sonic-rpc.publicnode.com",
+    sourceUrls: [chainlistSource, "https://sonic.publicnode.com/"],
+    reviewedAt,
+  },
+  {
+    id: "sonic-official",
+    provider: "Sonic Labs",
+    sourceUrls: [officialSource, chainlistSource],
+    reviewedAt,
+  },
+] as const;
+
+const buildRegistry = (): readonly SonicPublicRpcEndpoint[] =>
+  SONIC_MAINNET_RUNTIME_ENDPOINTS.map((endpoint, index) => ({ ...SONIC_MAINNET_METADATA[index]!, ...endpoint }));
+
+export const SONIC_MAINNET_REGISTRY: readonly SonicPublicRpcEndpoint[] = /* @__PURE__ */ buildRegistry();
+
 const endpointUrls = (entries: readonly { readonly url: string }[]): readonly string[] => entries.map(({ url }) => url);
-export const SONIC_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(SONIC_MAINNET_REGISTRY);
+export const SONIC_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(SONIC_MAINNET_RUNTIME_ENDPOINTS);

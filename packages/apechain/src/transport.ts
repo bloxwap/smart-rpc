@@ -1,7 +1,7 @@
 import type { RpcPool } from "@smart-rpc/core";
 import { evmTransport, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
-import { APECHAIN_MAINNET_REGISTRY } from "./registry.js";
+import { APECHAIN_MAINNET_RUNTIME_ENDPOINTS } from "./registry.js";
 
 export const APECHAIN_CHAIN_ID = 33139;
 export const APECHAIN_MAINNET_CAIP = "eip155:33139";
@@ -18,7 +18,7 @@ export function apechain(options: ApeChainOptions = {}): RpcPool {
     ...options,
     chainId: APECHAIN_CHAIN_ID,
     chainIds: [APECHAIN_MAINNET_CAIP],
-    endpoints: options.endpoints ?? APECHAIN_MAINNET_REGISTRY,
+    endpoints: options.endpoints ?? APECHAIN_MAINNET_RUNTIME_ENDPOINTS,
     blockTimeMs: options.blockTimeMs ?? APECHAIN_BLOCK_TIME_MS,
   });
 }

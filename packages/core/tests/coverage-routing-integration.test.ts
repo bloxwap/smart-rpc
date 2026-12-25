@@ -155,17 +155,24 @@ test.each([false, true])("background cache reads reserve foreground tokens with 
 });
 
 test("an alternative failure does not immediately retry a provider's remembered restriction", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(0);
   let healthy = true;
   let refusals = 0;
   const client = pool([
     { id: "a", url: "a", weight: 100, call: async () => { refusals++; throw invalid("Request blocked"); } },
     { id: "b", url: "b", call: async () => { if (!healthy) throw new Error("unavailable"); return "ok"; } },
-  ], { routing: "best", now: () => 0, retryCount: 1 });
+  ], { routing: "best", now: () => Date.now(), retryCount: 1, random: () => 0 });
   try {
     const request = { method: "eth_getBalance", params: ["0x1", "latest"] };
     await client.request(request);
     healthy = false;
-    await expect(client.request(request)).rejects.toThrow();
+    const failed = client.request(request).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    await vi.advanceTimersByTimeAsync(200);
+    expect(await failed).toBeInstanceOf(Error);
     expect(refusals).toBe(1);
   } finally { client.close(); }
 });

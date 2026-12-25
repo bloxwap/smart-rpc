@@ -20,60 +20,90 @@ const sources = [
   "https://docs.celo.org/build/tools/nodes/forno",
 ] as const;
 
-/**
- * `archive` is enabled only where repeated live probes (2026-11-08: block 1 plus
- * five spread historical blocks, on separate runs) returned historical state.
- * Forno documents non-archive nodes, so it stays disabled there even though it
- * answered such probes; Ankr/Tenderly mainnet lack pre-L2-migration state.
- */
-function publicRpc(
+const FORNO_UNSUPPORTED = ["eth_sendTransaction", "eth_sign", "eth_signTransaction"] as const;
+const DRPC_UNSUPPORTED = [
+  "eth_newFilter",
+  "eth_newBlockFilter",
+  "eth_newPendingTransactionFilter",
+  "eth_getFilterChanges",
+  "eth_getFilterLogs",
+  "eth_uninstallFilter",
+] as const;
+
+const celoCaps = (archive = false) => ({
+  archive,
+  pinning: false,
+  blockTags: ["latest", "pending"] as const,
+  batch: false,
+  debug: false,
+  trace: false,
+  subscriptions: false,
+});
+
+function buildMainnetRuntimeEndpoints(): readonly EthereumEndpointConfig[] {
+  const nonArchive = celoCaps(false);
+  return [
+    { url: CELO_RPC_URL, unsupportedMethods: FORNO_UNSUPPORTED, capabilities: nonArchive },
+    { url: "https://rpc.ankr.com/celo", capabilities: nonArchive },
+    { url: "https://celo-rpc.publicnode.com", capabilities: nonArchive },
+    { url: "https://celo.gateway.tenderly.co", capabilities: nonArchive },
+    { url: "https://celo.api.pocket.network", capabilities: nonArchive },
+  ];
+}
+
+function buildSepoliaRuntimeEndpoints(): readonly EthereumEndpointConfig[] {
+  const nonArchive = celoCaps(false);
+  const archive = celoCaps(true);
+  return [
+    { url: CELO_SEPOLIA_RPC_URL, unsupportedMethods: FORNO_UNSUPPORTED, capabilities: nonArchive },
+    { url: "https://rpc.ankr.com/celo_sepolia", capabilities: archive },
+    { url: "https://celo-sepolia.drpc.org", unsupportedMethods: DRPC_UNSUPPORTED, capabilities: archive },
+    { url: "https://celo-sepolia.gateway.tenderly.co", capabilities: archive },
+  ];
+}
+
+/** @internal Runtime-only Celo mainnet defaults without documentation provenance metadata. */
+export const CELO_MAINNET_RUNTIME_ENDPOINTS: readonly EthereumEndpointConfig[] =
+  /* @__PURE__ */ buildMainnetRuntimeEndpoints();
+
+/** @internal Runtime-only Celo Sepolia defaults without documentation provenance metadata. */
+export const CELO_SEPOLIA_RUNTIME_ENDPOINTS: readonly EthereumEndpointConfig[] =
+  /* @__PURE__ */ buildSepoliaRuntimeEndpoints();
+
+function meta(
   id: string,
   provider: string,
-  url: string,
   websocketUrl: string | undefined,
   sourceUrls: readonly string[],
-  archive = false,
-): CeloPublicRpcEndpoint {
+): Pick<CeloPublicRpcEndpoint, "id" | "provider" | "sourceUrls" | "reviewedAt" | "websocketUrl"> {
   return {
-    id, url, provider, sourceUrls,
+    id,
+    provider,
+    sourceUrls,
     ...(websocketUrl === undefined ? {} : { websocketUrl }),
     reviewedAt: "2026-12-08",
-    capabilities: {
-      archive,
-      pinning: false,
-      blockTags: ["latest", "pending"],
-      batch: false,
-      debug: false,
-      trace: false,
-      subscriptions: false,
-    },
   };
 }
 
-function forno(
-  id: string,
-  url: string,
-  websocketUrl: string,
-  sourceUrls: readonly string[],
-): CeloPublicRpcEndpoint {
-  return {
-    ...publicRpc(id, "cLabs Forno", url, websocketUrl, sourceUrls),
-    // Forno does not hold signing keys. Submit locally signed transaction bytes.
-    unsupportedMethods: ["eth_sendTransaction", "eth_sign", "eth_signTransaction"],
-  };
+function buildMainnetRegistry(): readonly CeloPublicRpcEndpoint[] {
+  const metadata = [
+    meta("celo-forno-mainnet", "cLabs Forno", CELO_WEBSOCKET_URL, [...sources, "https://chainlist.org/chain/42220"]),
+    meta("celo-ankr-mainnet", "Ankr", "wss://rpc.ankr.com/celo", ["https://www.ankr.com/docs/rpc-service/chains/chains-list/c-i/", "https://chainlist.org/chain/42220"]),
+    meta("celo-publicnode-mainnet", "PublicNode", "wss://celo-rpc.publicnode.com", ["https://celo.publicnode.com/", "https://chainlist.org/chain/42220"]),
+    meta("celo-tenderly-mainnet", "Tenderly", "wss://celo.gateway.tenderly.co", ["https://docs.tenderly.co/node-rpc/rpc-reference", "https://chainlist.org/chain/42220"]),
+    meta("celo-pocket-mainnet", "Pocket Network", undefined, ["https://docs.pocket.network/developers/supported-chains/", "https://chainlist.org/chain/42220"]),
+  ];
+  return CELO_MAINNET_RUNTIME_ENDPOINTS.map((endpoint, index) => ({ ...metadata[index]!, ...endpoint }));
 }
 
-function drpc(
-  id: string,
-  url: string,
-  websocketUrl: string,
-  sourceUrls: readonly string[],
-  archive = false,
-): CeloPublicRpcEndpoint {
-  return {
-    ...publicRpc(id, "dRPC", url, websocketUrl, sourceUrls, archive),
-    unsupportedMethods: ["eth_newFilter", "eth_newBlockFilter", "eth_newPendingTransactionFilter", "eth_getFilterChanges", "eth_getFilterLogs", "eth_uninstallFilter"],
-  };
+function buildSepoliaRegistry(): readonly CeloPublicRpcEndpoint[] {
+  const metadata = [
+    meta("celo-forno-sepolia", "cLabs Forno", CELO_SEPOLIA_WEBSOCKET_URL, [...sources, "https://chainlist.org/chain/11142220"]),
+    meta("celo-ankr-sepolia", "Ankr", "wss://rpc.ankr.com/celo_sepolia", ["https://www.ankr.com/docs/rpc-service/chains/chains-list/c-i/", "https://chainlist.org/chain/11142220"]),
+    meta("celo-drpc-sepolia", "dRPC", "wss://celo-sepolia.drpc.org", ["https://drpc.org/chainlist/celo-sepolia-rpc", "https://drpc.org/docs/howitworks/ratelimiting", "https://chainlist.org/chain/11142220"]),
+    meta("celo-tenderly-sepolia", "Tenderly", "wss://celo-sepolia.gateway.tenderly.co", ["https://docs.tenderly.co/node-rpc/rpc-reference", "https://chainlist.org/chain/11142220"]),
+  ];
+  return CELO_SEPOLIA_RUNTIME_ENDPOINTS.map((endpoint, index) => ({ ...metadata[index]!, ...endpoint }));
 }
 
 /**
@@ -83,18 +113,15 @@ function drpc(
  * eth_getTransactionCount calls with HTTP 400 `-32601 method does not exist`,
  * which the pool treats as a terminal capability error, not an outage.
  */
-export const CELO_MAINNET_REGISTRY: readonly CeloPublicRpcEndpoint[] = [
-  forno("celo-forno-mainnet", CELO_RPC_URL, CELO_WEBSOCKET_URL, [...sources, "https://chainlist.org/chain/42220"]),
-  publicRpc("celo-ankr-mainnet", "Ankr", "https://rpc.ankr.com/celo", "wss://rpc.ankr.com/celo", ["https://www.ankr.com/docs/rpc-service/chains/chains-list/c-i/", "https://chainlist.org/chain/42220"]),
-  publicRpc("celo-publicnode-mainnet", "PublicNode", "https://celo-rpc.publicnode.com", "wss://celo-rpc.publicnode.com", ["https://celo.publicnode.com/", "https://chainlist.org/chain/42220"]),
-  publicRpc("celo-tenderly-mainnet", "Tenderly", "https://celo.gateway.tenderly.co", "wss://celo.gateway.tenderly.co", ["https://docs.tenderly.co/node-rpc/rpc-reference", "https://chainlist.org/chain/42220"]),
-  publicRpc("celo-pocket-mainnet", "Pocket Network", "https://celo.api.pocket.network", undefined, ["https://docs.pocket.network/developers/supported-chains/", "https://chainlist.org/chain/42220"]),
-];
-export const CELO_SEPOLIA_REGISTRY: readonly CeloPublicRpcEndpoint[] = [
-  forno("celo-forno-sepolia", CELO_SEPOLIA_RPC_URL, CELO_SEPOLIA_WEBSOCKET_URL, [...sources, "https://chainlist.org/chain/11142220"]),
-  publicRpc("celo-ankr-sepolia", "Ankr", "https://rpc.ankr.com/celo_sepolia", "wss://rpc.ankr.com/celo_sepolia", ["https://www.ankr.com/docs/rpc-service/chains/chains-list/c-i/", "https://chainlist.org/chain/11142220"], true),
-  drpc("celo-drpc-sepolia", "https://celo-sepolia.drpc.org", "wss://celo-sepolia.drpc.org", ["https://drpc.org/chainlist/celo-sepolia-rpc", "https://drpc.org/docs/howitworks/ratelimiting", "https://chainlist.org/chain/11142220"], true),
-  publicRpc("celo-tenderly-sepolia", "Tenderly", "https://celo-sepolia.gateway.tenderly.co", "wss://celo-sepolia.gateway.tenderly.co", ["https://docs.tenderly.co/node-rpc/rpc-reference", "https://chainlist.org/chain/11142220"], true),
-];
-export const CELO_MAINNET_ENDPOINTS: readonly string[] = CELO_MAINNET_REGISTRY.map(({ url }) => url);
-export const CELO_SEPOLIA_ENDPOINTS: readonly string[] = CELO_SEPOLIA_REGISTRY.map(({ url }) => url);
+export const CELO_MAINNET_REGISTRY: readonly CeloPublicRpcEndpoint[] =
+  /* @__PURE__ */ buildMainnetRegistry();
+export const CELO_SEPOLIA_REGISTRY: readonly CeloPublicRpcEndpoint[] =
+  /* @__PURE__ */ buildSepoliaRegistry();
+
+const endpointUrls = (entries: readonly { readonly url: string }[]): readonly string[] =>
+  entries.map(({ url }) => url);
+
+export const CELO_MAINNET_ENDPOINTS: readonly string[] =
+  /* @__PURE__ */ endpointUrls(CELO_MAINNET_RUNTIME_ENDPOINTS);
+export const CELO_SEPOLIA_ENDPOINTS: readonly string[] =
+  /* @__PURE__ */ endpointUrls(CELO_SEPOLIA_RUNTIME_ENDPOINTS);

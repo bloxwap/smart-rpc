@@ -50,6 +50,7 @@ export type ScopeProtocol = "evm" | "solana" | "tron" | "bitcoin" | "ton" | "xrp
 
 /** Classify an EVM, Solana, Tron, Bitcoin, TON, or XRPL RPC method into its {@link RequestCategory}, or undefined if unknown. */
 export function categorizeRpcMethod(method: string, protocol: ScopeProtocol): RequestCategory | undefined {
+  if (typeof method !== "string") return undefined;
   if (protocol === "solana") return categorizeSolanaMethod(method);
   if (protocol === "tron") return categorizeTronMethod(method);
   if (protocol === "bitcoin") return categorizeBitcoinMethod(method);

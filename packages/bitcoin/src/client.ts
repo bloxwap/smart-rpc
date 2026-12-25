@@ -1,4 +1,5 @@
 import {
+  assertHttpUrl,
   defaultPublicUrl,
   joinSafeSubpath,
   readResponseText,
@@ -8,7 +9,7 @@ import {
 } from "@smart-rpc/core/http-util";
 import type { EndpointCall } from "@smart-rpc/core/types";
 
-import { isEsploraMethod } from "./methods.js";
+import { isEsploraMethod, parseBitcoinHead } from "./methods.js";
 
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
@@ -23,13 +24,10 @@ export interface BitcoinCallerOptions {
 
 let nextId = 1;
 
-function trimTrailingSlash(value: string): string {
-  return value.endsWith("/") ? value.slice(0, -1) : value;
-}
-
-function httpError(message: string, status: number): Error {
+function httpError(message: string, response: Response): Error {
   const err = new Error(message);
-  Object.defineProperty(err, "status", { value: status });
+  Object.defineProperty(err, "status", { value: response.status });
+  Object.defineProperty(err, "headers", { value: response.headers });
   return err;
 }
 
@@ -39,12 +37,12 @@ function httpError(message: string, status: number): Error {
  * map transparently to `/block-height/0` and `/blocks/tip/height` for uniform identity & head checks.
  */
 export function bitcoinCaller(options: BitcoinCallerOptions): EndpointCall {
+  assertHttpUrl(options.url, "bitcoin() endpoint url");
   const fetchFn = options.fetchFn ?? fetch;
   const maxBytes = resolveMaxResponseBytes(options.maxResponseBytes, "bitcoin() maxResponseBytes");
-  const baseUrl = trimTrailingSlash(options.url);
   const effectivePublicUrl = options.publicUrl ?? defaultPublicUrl(options.url);
   const redactionPairs = effectivePublicUrl !== undefined && effectivePublicUrl !== options.url
-    ? urlRedactionPairs(options.url, effectivePublicUrl, [[baseUrl, effectivePublicUrl]])
+    ? urlRedactionPairs(options.url, effectivePublicUrl)
     : [];
   const jsonHeaders: Record<string, string> = options.headers
     ? { "content-type": "application/json", accept: "application/json", ...options.headers }
@@ -54,7 +52,7 @@ export function bitcoinCaller(options: BitcoinCallerOptions): EndpointCall {
     if (!isEsploraMethod(path)) {
       throw new Error("Invalid Bitcoin Esplora path.");
     }
-    const targetUrl = joinSafeSubpath(baseUrl, path);
+    const targetUrl = joinSafeSubpath(options.url, path);
     const isBroadcast = path === "/tx";
     const body = isBroadcast
       ? typeof params === "string"
@@ -75,11 +73,18 @@ export function bitcoinCaller(options: BitcoinCallerOptions): EndpointCall {
     });
     const text = await readResponseText(response, maxBytes);
     if (!response.ok) {
-      throw httpError(text.trim().slice(0, 300) || `Bitcoin Esplora HTTP ${response.status}`, response.status);
+      throw httpError(text.trim().slice(0, 300) || `Bitcoin Esplora HTTP ${response.status}`, response);
     }
     const trimmed = text.trim();
+    if (/^<(?:!doctype|html)\b/i.test(trimmed)) {
+      throw httpError("Bitcoin Esplora returned an HTML error page.", response);
+    }
     if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
-      return JSON.parse(trimmed) as unknown;
+      try {
+        return JSON.parse(trimmed) as unknown;
+      } catch {
+        throw httpError("Bitcoin Esplora returned malformed JSON.", response);
+      }
     }
     return trimmed;
   };
@@ -106,12 +111,12 @@ export function bitcoinCaller(options: BitcoinCallerOptions): EndpointCall {
       const msg = typeof rpcErr?.message === "string"
         ? rpcErr.message
         : text.trim().slice(0, 300) || `Bitcoin JSON-RPC HTTP ${response.status}`;
-      const err = httpError(msg, response.status);
+      const err = httpError(msg, response);
       if (typeof rpcErr?.code === "number") Object.defineProperty(err, "code", { value: rpcErr.code });
       throw err;
     }
     if (!parsed || !Object.hasOwn(parsed, "result")) {
-      throw httpError("Bitcoin JSON-RPC returned an invalid response.", response.status);
+      throw httpError("Bitcoin JSON-RPC returned an invalid response.", response);
     }
     return parsed.result;
   };
@@ -127,7 +132,11 @@ export function bitcoinCaller(options: BitcoinCallerOptions): EndpointCall {
         }
         if (request.method === "getblockcount") {
           const tip = await callEsplora("/blocks/tip/height", undefined, callOptions?.signal);
-          return Number(tip);
+          const height = parseBitcoinHead(tip);
+          if (height === null) {
+            throw new Error("Bitcoin Esplora /blocks/tip/height returned an invalid block height.");
+          }
+          return height;
         }
       }
       return await callJsonRpc(request.method, request.params, callOptions?.signal);

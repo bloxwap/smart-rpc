@@ -39,6 +39,9 @@ export async function requestLogs(
   filter: Readonly<Record<string, unknown>>,
   options: LogRangeOptions = {},
 ): Promise<unknown[]> {
+  if (typeof filter !== "object" || filter === null || Array.isArray(filter)) {
+    throw new Error("requestLogs filter must be an object.");
+  }
   const {
     maxBlockRange = 1_000,
     minBlockRange = 1,
@@ -47,7 +50,7 @@ export async function requestLogs(
     concurrency,
     chainId,
     signal,
-  } = options;
+  } = typeof options === "object" && options !== null ? options : {};
   if (
     !Number.isSafeInteger(maxBlockRange) || maxBlockRange < 1 ||
     !Number.isSafeInteger(minBlockRange) || minBlockRange < 1 ||
@@ -95,8 +98,10 @@ export async function requestLogs(
 
     for (let i = 0; i < pending.length; i += 1) {
       const chunk = pending[i]!;
-      const result = results[i]!;
-      if (result.status === "rejected") {
+      const result = results[i];
+      if (!result) {
+        failures.push({ chunk, reason: new Error("Pool omitted a log batch result."), bisectable: false, hint: undefined });
+      } else if (result.status === "rejected") {
         const error = toError(result.reason);
         const bisectable = autoBisect && chunk.end - chunk.start + 1n > minWidth && isRangeLimitError(error);
         const advertised = bisectable ? advertisedBlockLimit(error) : undefined;

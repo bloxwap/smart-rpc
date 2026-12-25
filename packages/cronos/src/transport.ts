@@ -1,7 +1,7 @@
 import type { RpcPool } from "@smart-rpc/core";
 import { evmTransport, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
-import { CRONOS_MAINNET_REGISTRY } from "./registry.js";
+import { CRONOS_MAINNET_RUNTIME_ENDPOINTS } from "./registry.js";
 
 export const CRONOS_CHAIN_ID = 25;
 export const CRONOS_MAINNET_CAIP = "eip155:25";
@@ -18,7 +18,7 @@ export function cronos(options: CronosOptions = {}): RpcPool {
     ...options,
     chainId: CRONOS_CHAIN_ID,
     chainIds: [CRONOS_MAINNET_CAIP],
-    endpoints: options.endpoints ?? CRONOS_MAINNET_REGISTRY,
+    endpoints: options.endpoints ?? CRONOS_MAINNET_RUNTIME_ENDPOINTS,
     blockTimeMs: options.blockTimeMs ?? CRONOS_BLOCK_TIME_MS,
   });
 }

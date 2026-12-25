@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import type { RpcEvent } from "@smart-rpc/core";
 
 import {
@@ -9,6 +9,8 @@ import {
 const address = "0x1111111111111111111111111111111111111111";
 const zero = "0x0000000000000000000000000000000000000000";
 const idle = { probeInterval: false } as const;
+
+afterEach(() => vi.useRealTimers());
 interface Call { url: string; method: string; params: unknown[]; headers: Headers }
 interface Wire { id: number; method: string; params?: unknown[] }
 interface RpcFailure { error: { code: number; message: string; data?: string } }
@@ -190,10 +192,13 @@ describe("Arc", () => {
   });
 
   test("bounds retries and all upstream requests within one operation", async () => {
+    vi.useFakeTimers();
     const mock = mockRpc(({ method }) => method === "eth_chainId" ? "0x13b2" : new Response("Unavailable", { status: 503 }));
-    const client = arc({ endpoints: ["https://arc.example"], fetchFn: mock.fetchFn, headLag: idle, race: false, retryCount: 10, retryDelay: 1, operationBudget: { maxRequests: 3 } });
+    const client = arc({ endpoints: ["https://arc.example"], fetchFn: mock.fetchFn, headLag: idle, race: false, retryCount: 10, retryDelay: 1, random: () => 0, operationBudget: { maxRequests: 3 } });
     try {
-      await expect(client.request({ method: "eth_getBalance", params: [address, "latest"] })).rejects.toThrow();
+      const pending = client.request({ method: "eth_getBalance", params: [address, "latest"] }).catch((error: unknown) => error);
+      await vi.runAllTimersAsync();
+      expect(await pending).toBeInstanceOf(Error);
       expect(mock.calls).toHaveLength(3);
     } finally { client.close(); }
   });

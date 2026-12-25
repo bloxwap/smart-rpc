@@ -1,5 +1,6 @@
 import type { EndpointCall } from "@smart-rpc/core";
 import {
+  assertHttpUrl,
   defaultPublicUrl,
   readResponseText,
   redactError,
@@ -19,6 +20,7 @@ export function jsonRpcCaller(
   publicUrl?: string | undefined,
   maxResponseBytes?: number | undefined,
 ): EndpointCall {
+  assertHttpUrl(url, "solana() endpoint url");
   const maxBytes = resolveMaxResponseBytes(maxResponseBytes, "solana() maxResponseBytes");
   const effectivePublicUrl = publicUrl ?? defaultPublicUrl(url);
   const redactionPairs = effectivePublicUrl !== undefined && effectivePublicUrl !== url
@@ -52,13 +54,18 @@ export function jsonRpcCaller(
         }
       }
       const envelope = isRecord(body) ? body : undefined;
+      const hasError = envelope !== undefined && (
+        (envelope.error !== null && envelope.error !== undefined) ||
+        (Object.hasOwn(envelope, "error") && !Object.hasOwn(envelope, "result"))
+      );
       const jsonRpc = envelope !== undefined && (
         Object.hasOwn(envelope, "result") || Object.hasOwn(envelope, "error") || envelope.jsonrpc !== undefined || envelope.id !== undefined
       );
-      if (jsonRpc && (envelope?.jsonrpc !== "2.0" || !sameRpcId(envelope?.id, id))) {
+      const idValid = sameRpcId(envelope?.id, id) || (hasError && envelope?.id === null);
+      if (jsonRpc && (envelope?.jsonrpc !== "2.0" || !idValid)) {
         throw responseError("Solana RPC returned an invalid JSON-RPC response: mismatched id.", response);
       }
-      if (!response.ok || (envelope && Object.hasOwn(envelope, "error"))) {
+      if (!response.ok || hasError) {
         const rpcError = isRecord(envelope?.error) ? envelope.error : undefined;
         const message = typeof rpcError?.message === "string"
           ? rpcError.message

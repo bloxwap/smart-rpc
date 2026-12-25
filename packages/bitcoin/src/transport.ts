@@ -138,6 +138,10 @@ export function bitcoin(options: BitcoinOptions = {}): RpcPool {
           }
           return (!poolScope || poolScope(method)) && (!endpointScope || endpointScope(method));
         },
+        supportsRequest: !jsonRpc
+          ? (request): boolean =>
+              request.method !== "getblockhash" || (Array.isArray(request.params) && request.params[0] === 0)
+          : undefined,
       };
     }),
     policy: {

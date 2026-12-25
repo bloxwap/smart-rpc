@@ -1,7 +1,7 @@
 import type { RpcPool } from "@smart-rpc/core";
 import { evmTransport, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
-import { TEMPO_MAINNET_REGISTRY } from "./registry.js";
+import { TEMPO_MAINNET_RUNTIME_ENDPOINTS } from "./registry.js";
 
 export const TEMPO_CHAIN_ID = 4217;
 export const TEMPO_MAINNET_CAIP = "eip155:4217";
@@ -19,7 +19,7 @@ export function tempo(options: TempoOptions = {}): RpcPool {
     ...options,
     chainId: TEMPO_CHAIN_ID,
     chainIds: [TEMPO_MAINNET_CAIP],
-    endpoints: options.endpoints ?? TEMPO_MAINNET_REGISTRY,
+    endpoints: options.endpoints ?? TEMPO_MAINNET_RUNTIME_ENDPOINTS,
     blockTimeMs: options.blockTimeMs ?? TEMPO_BLOCK_TIME_MS,
   });
 }

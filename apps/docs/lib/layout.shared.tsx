@@ -9,7 +9,7 @@ export function baseOptions(): BaseLayoutProps {
           {/* Supplied Bloxwap artwork; the mark is never redrawn. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
-            src={assetUrl("/logos/bloxwap-icon-green.svg")}
+            src={assetUrl("/icon.svg")}
             alt="Bloxwap"
             width={28}
             height={28}

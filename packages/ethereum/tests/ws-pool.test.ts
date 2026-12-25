@@ -93,6 +93,7 @@ const flush = async (): Promise<void> => {
 };
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -488,13 +489,15 @@ describe("createWebSocketPool failover and recovery", () => {
   });
 
   test("onError when all backups fail does not cause unhandled rejection", async () => {
+    vi.useFakeTimers();
     const unhandled = vi.fn();
     process.on("unhandledRejection", unhandled);
+    let pool: ReturnType<typeof createWebSocketPool> | undefined;
     try {
       const { connect, controls } = makeMockConnect((url) =>
         url === "wss://b.example" ? { connectError: new Error("B offline") } : {},
       );
-      const pool = createWebSocketPool({
+      pool = createWebSocketPool({
         endpoints: ["wss://a.example", "wss://b.example"],
         expectedChainId: 1,
         connect,
@@ -502,12 +505,12 @@ describe("createWebSocketPool failover and recovery", () => {
 
       await pool.subscribe({ params: ["newHeads"], onData: () => undefined });
       controls[0]!.subs[0]!.options.onError?.(new Error("A died"));
-      await flush();
+      await vi.advanceTimersByTimeAsync(0);
 
       expect(pool.activeEndpoint()).toBeUndefined();
       expect(unhandled).not.toHaveBeenCalled();
-      pool.close();
     } finally {
+      pool?.close();
       process.off("unhandledRejection", unhandled);
     }
   });
@@ -892,20 +895,23 @@ describe("createWebSocketPool subscribe racing a failover", () => {
   });
 
   test("unsubscribing after every endpoint failed resolves without touching the dead upstream", async () => {
+    vi.useFakeTimers();
     const { connect, controls } = makeMockConnect((url) =>
       url === "wss://b.example" ? { connectError: new Error("B offline") } : {},
     );
     const pool = createWebSocketPool({ endpoints: ["wss://a.example", "wss://b.example"], expectedChainId: 1, connect });
+    try {
+      const sub = await pool.subscribe({ params: ["newHeads"], onData: () => undefined });
+      controls[0]!.subs[0]!.options.onError?.(new Error("A died"));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(pool.activeEndpoint()).toBeUndefined();
 
-    const sub = await pool.subscribe({ params: ["newHeads"], onData: () => undefined });
-    controls[0]!.subs[0]!.options.onError?.(new Error("A died"));
-    await flush();
-    expect(pool.activeEndpoint()).toBeUndefined();
-
-    await expect(sub.unsubscribe()).resolves.toEqual({ result: true });
-    expect(controls[0]!.subs[0]!.unsubscribe).not.toHaveBeenCalled();
-    expect(sub.subscriptionId).toBe(controls[0]!.subs[0]!.id);
-    pool.close();
+      await expect(sub.unsubscribe()).resolves.toEqual({ result: true });
+      expect(controls[0]!.subs[0]!.unsubscribe).not.toHaveBeenCalled();
+      expect(sub.subscriptionId).toBe(controls[0]!.subs[0]!.id);
+    } finally {
+      pool.close();
+    }
   });
 });
 
@@ -1200,5 +1206,63 @@ describe("createWebSocketPool parallel replay and idle heartbeat", () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(callMock).not.toHaveBeenCalled();
     quietPool.close();
+  });
+
+  test("rejects timer options exceeding MAX_TIMER_MS and guards non-array subscription params in onData", async () => {
+    expect(() =>
+      createWebSocketPool({ endpoints: ["wss://a.example"], expectedChainId: 1, timeout: 3_000_000_000 }),
+    ).toThrow(/timeout/);
+    expect(() =>
+      createWebSocketPool({ endpoints: ["wss://a.example"], expectedChainId: 1, heartbeatInterval: 3_000_000_000 }),
+    ).toThrow(/heartbeatInterval/);
+    expect(() =>
+      createWebSocketPool({ endpoints: ["wss://a.example"], expectedChainId: 1, heartbeatTimeout: 3_000_000_000 }),
+    ).toThrow(/heartbeatTimeout/);
+
+    let pushData: ((d: unknown) => void) | undefined;
+    const received: unknown[] = [];
+    const onHead = vi.fn();
+    const pool = createWebSocketPool({
+      endpoints: ["wss://ws.example"],
+      expectedChainId: 1,
+      heartbeatInterval: false,
+      onHead,
+      connect: (url) => ({
+        url,
+        kind: "websocket",
+        call: async () => "0x1",
+        retryAfter: () => 0,
+        close: () => undefined,
+        subscribe: async (opts) => {
+          pushData = opts.onData as (d: unknown) => void;
+          return { subscriptionId: "0x1", unsubscribe: async () => ({ result: true }) as never };
+        },
+      }),
+    });
+    try {
+      await pool.subscribe({ params: undefined as never, onData: (d) => received.push(d) });
+      expect(() => pushData?.({ number: "0x1" })).not.toThrow();
+      expect(onHead).not.toHaveBeenCalled();
+      expect(received).toEqual([{ number: "0x1" }]);
+    } finally {
+      pool.close();
+    }
+  });
+
+  test("isolates throwing onEvent listeners during connect, failover, and close", async () => {
+    const { connect } = makeMockConnect();
+    const pool = createWebSocketPool({
+      endpoints: ["wss://a.example", "wss://b.example"],
+      expectedChainId: 1,
+      heartbeatInterval: false,
+      onEvent: () => { throw new Error("listener boom"); },
+      connect,
+    });
+    const sub = await pool.subscribe({ params: ["newHeads"], onData: () => undefined });
+    expect(pool.activeEndpoint()).toBe("wss://a.example");
+    await pool.failover();
+    expect(pool.activeEndpoint()).toBe("wss://b.example");
+    await sub.unsubscribe();
+    expect(() => pool.close()).not.toThrow();
   });
 });

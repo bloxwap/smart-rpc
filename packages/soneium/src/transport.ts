@@ -1,7 +1,7 @@
 import type { RpcPool } from "@smart-rpc/core";
 import { evmTransport, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
-import { SONEIUM_MAINNET_REGISTRY } from "./registry.js";
+import { SONEIUM_MAINNET_RUNTIME_ENDPOINTS } from "./registry.js";
 
 export const SONEIUM_CHAIN_ID = 1868;
 export const SONEIUM_MAINNET_CAIP = "eip155:1868";
@@ -18,7 +18,7 @@ export function soneium(options: SoneiumOptions = {}): RpcPool {
     ...options,
     chainId: SONEIUM_CHAIN_ID,
     chainIds: [SONEIUM_MAINNET_CAIP],
-    endpoints: options.endpoints ?? SONEIUM_MAINNET_REGISTRY,
+    endpoints: options.endpoints ?? SONEIUM_MAINNET_RUNTIME_ENDPOINTS,
     blockTimeMs: options.blockTimeMs ?? SONEIUM_BLOCK_TIME_MS,
   });
 }

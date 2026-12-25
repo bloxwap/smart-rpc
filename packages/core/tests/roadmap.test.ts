@@ -167,11 +167,14 @@ describe("capability and identity boundaries", () => {
 
   test("pre-aborted callers send no identity request and cannot receive cached results", async () => {
     const call = vi.fn(async () => "0x1");
-    const client = pool([{ url: "a", call }], { verifyIdentity: true, cache: true });
-    const controller = new AbortController(); controller.abort();
-    await expect(client.request({ ...read, signal: controller.signal })).rejects.toMatchObject({ name: "AbortError" });
-    expect(call).not.toHaveBeenCalled();
-    client.close();
+    const client = pool([{ url: "a", call }], { verifyIdentity: true, cache: { refreshInterval: false }, now: () => 0 });
+    try {
+      const controller = new AbortController(); controller.abort();
+      await expect(client.request({ ...read, signal: controller.signal })).rejects.toMatchObject({ name: "AbortError" });
+      expect(call).not.toHaveBeenCalled();
+    } finally {
+      client.close();
+    }
   });
 });
 
@@ -283,24 +286,33 @@ describe("reorg and finality cache semantics", () => {
     let count = 0;
     const client = pool([{ url: "a", call: async ({ method }) => {
       count += 1; return method === "eth_getTransactionReceipt" ? null : `0x${count}`;
-    } }], { cache: true });
-    await client.request({ ...read, params: ["0xabc", "pending"] });
-    await client.request({ ...read, params: ["0xabc", "pending"] });
-    await client.request({ method: "eth_getTransactionReceipt", params: ["0xhash"] });
-    await client.request({ method: "eth_getTransactionReceipt", params: ["0xhash"] });
-    expect(count).toBe(4);
-    client.close();
+    } }], { cache: { refreshInterval: false }, now: () => 0 });
+    try {
+      await client.request({ ...read, params: ["0xabc", "pending"] });
+      await client.request({ ...read, params: ["0xabc", "pending"] });
+      await client.request({ method: "eth_getTransactionReceipt", params: ["0xhash"] });
+      await client.request({ method: "eth_getTransactionReceipt", params: ["0xhash"] });
+      expect(count).toBe(4);
+    } finally {
+      client.close();
+    }
   });
 
   test("safe/finalized/latest and extensions remain separate cache keys", async () => {
     const seen: unknown[] = [];
-    const client = pool([{ url: "a", call: async ({ params }) => { seen.push(params); return params; } }], { cache: true });
-    for (const tag of ["latest", "safe", "finalized"]) await client.request({ method: "eth_call", params: [{ feeCurrency: "0xa" }, tag] });
-    await client.request({ method: "eth_call", params: [{ feeCurrency: "0xb" }, "safe"] });
-    await client.request({ method: "eth_call", params: [{ feeCurrency: "0xa" }, "safe"] });
-    expect(seen).toHaveLength(4);
-    expect(seen).toContainEqual([{ feeCurrency: "0xa" }, "finalized"]);
-    client.close();
+    const client = pool([{ url: "a", call: async ({ params }) => { seen.push(params); return params; } }], {
+      cache: { refreshInterval: false },
+      now: () => 0,
+    });
+    try {
+      for (const tag of ["latest", "safe", "finalized"]) await client.request({ method: "eth_call", params: [{ feeCurrency: "0xa" }, tag] });
+      await client.request({ method: "eth_call", params: [{ feeCurrency: "0xb" }, "safe"] });
+      await client.request({ method: "eth_call", params: [{ feeCurrency: "0xa" }, "safe"] });
+      expect(seen).toHaveLength(4);
+      expect(seen).toContainEqual([{ feeCurrency: "0xa" }, "finalized"]);
+    } finally {
+      client.close();
+    }
   });
 
   test("a same-height replacement block invalidates cached inclusion and state", async () => {
@@ -310,17 +322,20 @@ describe("reorg and finality cache semantics", () => {
       if (method === "eth_getBlockByNumber" || method === "eth_getBlockByHash") return { number: "0xa", hash };
       if (method === "eth_blockNumber") return "0xa";
       reads += 1; return hash;
-    } }], { cache: true, coalesce: false });
-    await client.request({ method: "eth_getBlockByNumber", params: ["latest", false] });
-    await client.request(read);
-    await client.request(read);
-    expect(reads).toBe(1);
-    hash = "0xnew";
-    // A hash selector cannot be answered by the latest-to-number alias.
-    await client.request({ method: "eth_getBlockByHash", params: ["0xhash", false] });
-    await expect(client.request(read)).resolves.toBe("0xnew");
-    expect(reads).toBe(2);
-    client.close();
+    } }], { cache: { refreshInterval: false }, coalesce: false, now: () => 0 });
+    try {
+      await client.request({ method: "eth_getBlockByNumber", params: ["latest", false] });
+      await client.request(read);
+      await client.request(read);
+      expect(reads).toBe(1);
+      hash = "0xnew";
+      // A hash selector cannot be answered by the latest-to-number alias.
+      await client.request({ method: "eth_getBlockByHash", params: ["0xhash", false] });
+      await expect(client.request(read)).resolves.toBe("0xnew");
+      expect(reads).toBe(2);
+    } finally {
+      client.close();
+    }
   });
 
   test("an in-flight pre-reorg fill cannot repopulate the invalidated cache", () => {

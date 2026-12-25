@@ -202,6 +202,7 @@ describe("XRPL JSON-RPC transport", () => {
     expect(parseXrplNetworkId({ info: { validated_ledger: { seq: 1 } } })).toBe(0);
     expect(parseXrplNetworkId({ info: { network_id: 1, validated_ledger: { seq: 1 } } })).toBe(1);
     expect(parseXrplNetworkId({ info: { network_id: -1, validated_ledger: { seq: 1 } } })).toBeNull();
+    expect(parseXrplNetworkId({ info: { validated_ledger: { seq: Number.NaN } } })).toBeNull();
     expect(parseXrplNetworkId({ info: {} })).toBeNull();
     expect(parseXrplNetworkId(null)).toBeNull();
 
@@ -209,5 +210,16 @@ describe("XRPL JSON-RPC transport", () => {
     expect(cache.classify("tx", undefined)).toBe("immutable");
     expect(cache.classify("account_info", undefined)).toBe("fresh");
     expect(cache.classify("submit", undefined)).toBe(false);
+
+    expect(() => xrplCaller({ url: "ftp://xrpl.example" })).toThrow(/http: or https:/);
+  });
+
+  test("preserves Retry-After headers on rate-limited XRPL errors", async () => {
+    const caller = xrplCaller({
+      url: "https://xrpl.example",
+      fetchFn: async () => new Response("slowDown", { status: 429, headers: { "retry-after": "11" } }),
+    });
+    const err = await caller({ method: "server_info" }).catch((e: unknown) => e) as Error & { headers?: Headers };
+    expect(err.headers?.get("retry-after")).toBe("11");
   });
 });

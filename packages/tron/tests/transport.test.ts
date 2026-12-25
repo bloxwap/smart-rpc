@@ -64,6 +64,33 @@ describe("tron() registries and networks", () => {
     expect(defaultChainIds("nile")).toContain(TRON_NILE_CAIP);
   });
 
+  test("wires default runtime endpoints for mainnet, shasta, and nile", async () => {
+    const mock = mockTronFetch((url, body) => {
+      if (body.method === "eth_chainId") return `0x${TRON_NILE_CHAIN_ID.toString(16)}`;
+      if (body.method === "eth_blockNumber") return "0x100";
+      if (url.endsWith("/wallet/getblockbynum")) return { blockID: TRON_NILE_GENESIS_BLOCK_ID };
+      if (url.endsWith("/wallet/getnowblock")) return { block_header: { raw_data: { number: 256 } } };
+      return {};
+    });
+
+    for (const [network, expected] of [
+      ["mainnet", TRON_MAINNET_ENDPOINTS],
+      ["shasta", TRON_SHASTA_ENDPOINTS],
+      ["nile", TRON_NILE_ENDPOINTS],
+    ] as const) {
+      const pool = tron({ network, onDemand: true, fetchFn: mock.fetchFn, random: () => 0 });
+      try {
+        expect(pool.endpoints.map((endpoint) => endpoint.url)).toEqual(expected);
+        if (network === "nile") {
+          await expect(pool.request({ method: "eth_blockNumber" })).resolves.toBe("0x100");
+        }
+      } finally {
+        pool.close();
+      }
+    }
+    expect(mock.calls.some((call) => TRON_NILE_ENDPOINTS.some((url) => call.url.startsWith(url)))).toBe(true);
+  });
+
   test("validates chainId, chainIds, and blank endpoint URLs", () => {
     expect(() => tron({ chainId: 0 })).toThrow(/positive integer/);
     expect(() => tron({ chainIds: [] })).toThrow(/at least one CAIP-2 chainId/);

@@ -1,7 +1,7 @@
 import type { RpcPool } from "@smart-rpc/core";
 import { evmTransport, type EthereumEndpoint, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
-import { BASE_MAINNET_REGISTRY } from "./registry.js";
+import { BASE_MAINNET_RUNTIME_ENDPOINTS } from "./registry.js";
 
 export const BASE_CHAIN_ID = 8453;
 export const BASE_MAINNET_CAIP = "eip155:8453";
@@ -18,7 +18,7 @@ export interface BaseOptions extends Omit<EthereumOptions, "chainId" | "chainIds
  * Ethereum settlement meaning. No preconfirmation feed enters this pool.
  */
 export function base(options: BaseOptions = {}): RpcPool {
-  const endpoints = options.endpoints ?? BASE_MAINNET_REGISTRY;
+  const endpoints = options.endpoints ?? BASE_MAINNET_RUNTIME_ENDPOINTS;
   for (const endpoint of endpoints) assertGeneralRpc(endpoint);
   return evmTransport({
     ...options,

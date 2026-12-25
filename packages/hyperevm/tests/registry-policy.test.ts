@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 
 import {
   defaultRankPolicy,
+  endpointKey,
   LOGS_RANGE_PROBE,
   PRECOMPILE_PROBE,
   rankRegistry,
@@ -219,5 +220,67 @@ describe("rewrite safeguards", () => {
       row.url === "https://a.example/evm" ? { ...row, eligible: false, weight: 0, rank: null } : row,
     );
     expect(refuseRegistryRewrite(previous, minorDrop)).toBeUndefined();
+  });
+
+  test("filters non-finite latencies/lags and handles 200k samples without stack overflow", () => {
+    const url = "https://nan.example/evm";
+    const [nanRanked] = rankRegistry(
+      [endpoint(url)],
+      [{
+        at: new Date(NOW - 1_000).toISOString(),
+        url,
+        ok: true,
+        chainIdOk: true,
+        head: 100,
+        lag: Number.NaN,
+        methods: {
+          eth_blockNumber: { ms: Number.NaN, ok: true },
+          eth_call: { ms: Number.POSITIVE_INFINITY, ok: true },
+          eth_getLogs: { ms: -5, ok: true },
+        },
+      }],
+      NOW,
+    );
+    expect(nanRanked).toMatchObject({
+      eligible: false,
+      weight: 0,
+      rank: null,
+      stats: { latencyMs: null, tailMs: null, medianLag: null },
+    });
+
+    const bigUrl = "https://big.example/evm";
+    const at = new Date(NOW - 1_000).toISOString();
+    const bigObs: ProbeObservation[] = Array.from({ length: 200_000 }, (_, i) => ({
+      at,
+      url: bigUrl,
+      ok: true,
+      chainIdOk: true,
+      head: 100,
+      lag: 0,
+      methods: { eth_blockNumber: { ms: 50 + (i % 10), ok: true } },
+    }));
+    const [bigRanked] = rankRegistry([endpoint(bigUrl)], bigObs, NOW);
+    expect(bigRanked?.eligible).toBe(true);
+    expect(bigRanked?.stats?.tailMs).toBe(59);
+
+    // Linear trailing slash normalization and finite rounding with extreme values / NaN share cap.
+    expect(endpointKey(`https://rpc.example/${"/".repeat(50_000)}x/`)).toBe(`https://rpc.example/${"/".repeat(50_000)}x`);
+    const extremeUrl = "https://extreme.example/evm";
+    const [extremeRanked] = rankRegistry(
+      [endpoint(extremeUrl)],
+      [{
+        at,
+        url: extremeUrl,
+        ok: true,
+        chainIdOk: true,
+        head: 100,
+        lag: 0,
+        methods: { eth_blockNumber: { ms: Number.MAX_VALUE, ok: true } },
+      }],
+      NOW,
+      { ...defaultRankPolicy, maxNewNodeShare: Number.NaN },
+    );
+    expect(extremeRanked?.eligible).toBe(true);
+    expect(Number.isFinite(extremeRanked?.stats?.latencyMs)).toBe(true);
   });
 });

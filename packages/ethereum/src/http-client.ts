@@ -7,6 +7,7 @@
  */
 
 import { retryAfterMs } from "@smart-rpc/core/breaker";
+import { MAX_TIMER_MS } from "@smart-rpc/core/constants";
 import { abortError } from "@smart-rpc/core/error-util";
 import { isIdempotentMethod } from "@smart-rpc/core/evm-methods";
 import {
@@ -28,8 +29,7 @@ let nextRpcId = 1;
 
 interface PendingBatchItem {
   id: number;
-  method: string;
-  params: unknown;
+  serialized: string;
   resolve: (value: unknown) => void;
   reject: (error: unknown) => void;
   signal: AbortSignal | undefined;
@@ -68,8 +68,7 @@ export function createHttpConnection(
   const finalizeError = (error: unknown): unknown => {
     const redacted = redactionPairs.length > 0 ? coreRedactError(error, redactionPairs) : error;
     const waited = hint.take();
-    if (waited > 0) attachRetryAfter(redacted, waited);
-    return redacted;
+    return waited > 0 ? attachRetryAfter(redacted, waited) : redacted;
   };
 
   const sendSingle = async (
@@ -103,7 +102,7 @@ export function createHttpConnection(
       const text = await readResponseText(response, maxResponseBytes);
       const body = parseJson(text);
       const envelope = isRecord(body) ? body : undefined;
-      if (envelope && Object.hasOwn(envelope, "error")) {
+      if (envelope && hasRpcError(envelope)) {
         throw rpcItemError(envelope.error, response);
       }
       if (!response.ok) {
@@ -123,11 +122,12 @@ export function createHttpConnection(
   const dispatchBatch = async (slot: BatchSlot): Promise<void> => {
     slot.dispatched = true;
     const live = slot.items.filter((item) => !item.settled);
-    const payload = new Array<object>(live.length);
+    let body = "[";
     for (let i = 0; i < live.length; i += 1) {
-      const item = live[i]!;
-      payload[i] = { jsonrpc: "2.0", id: item.id, method: item.method, params: item.params };
+      if (i > 0) body += ",";
+      body += live[i]!.serialized;
     }
+    body += "]";
     let timer: ReturnType<typeof setTimeout> | undefined;
     if (options.timeout > 0) {
       timer = setTimeout(() => {
@@ -140,7 +140,7 @@ export function createHttpConnection(
       const response = await getFetch()(fetchUrl, {
         method: "POST",
         headers: baseHeaders,
-        body: JSON.stringify(payload),
+        body,
         signal: slot.controller.signal,
         redirect: "error",
       });
@@ -150,7 +150,7 @@ export function createHttpConnection(
       if (!response.ok) {
         const envelope = isRecord(parsedBody) ? parsedBody : undefined;
         const failure = finalizeError(
-          envelope && Object.hasOwn(envelope, "error")
+          envelope && hasRpcError(envelope)
             ? rpcItemError(envelope.error, response)
             : httpFailureError(response, envelope, text),
         );
@@ -184,6 +184,13 @@ export function createHttpConnection(
     signal: AbortSignal | undefined,
   ): Promise<unknown> => {
     if (signal?.aborted) return Promise.reject(abortError(signal));
+    const id = nextRpcId++;
+    let serialized: string;
+    try {
+      serialized = JSON.stringify({ jsonrpc: "2.0", id, method, params: params ?? [] });
+    } catch (error) {
+      return Promise.reject(finalizeError(error));
+    }
     let slot = currentBatch;
     if (!slot) {
       slot = {
@@ -199,9 +206,8 @@ export function createHttpConnection(
     const targetSlot = slot;
     return new Promise<unknown>((resolve, reject) => {
       const item: PendingBatchItem = {
-        id: nextRpcId++,
-        method,
-        params: params ?? [],
+        id,
+        serialized,
         resolve,
         reject,
         signal,
@@ -286,12 +292,30 @@ export function createHttpConnection(
 function resolveBatchConfig(
   options: ViemConnectionOptions["batch"],
 ): { enabled: boolean; wait: number; batchSize: number } {
-  const config = typeof options === "object" ? options : {};
+  const config = typeof options === "object" && options !== null ? options : {};
   const wait = config.wait ?? 0;
   const batchSize = config.batchSize ?? 1_000;
   if (!Number.isFinite(wait) || wait < 0) throw new Error("batch.wait must be a non-negative finite number.");
+  if (wait > MAX_TIMER_MS) throw new Error(`batch.wait must not exceed ${MAX_TIMER_MS}ms.`);
   if (!Number.isSafeInteger(batchSize) || batchSize < 1) throw new Error("batch.batchSize must be a positive safe integer.");
   return { enabled: Boolean(options), wait, batchSize };
+}
+
+function safeDecodeComponent(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+function encodeBase64Utf8(value: string): string {
+  const bytes = new TextEncoder().encode(value);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]!);
+  }
+  return btoa(binary);
 }
 
 function buildRequestConfig(
@@ -309,8 +333,8 @@ function buildRequestConfig(
   clean.password = "";
   const hasAuth = headers !== undefined && Object.keys(headers).some((k) => k.toLowerCase() === "authorization");
   if (!hasAuth) {
-    const credentials = `${decodeURIComponent(parsed.username)}:${decodeURIComponent(parsed.password)}`;
-    baseHeaders.authorization = `Basic ${btoa(credentials)}`;
+    const credentials = `${safeDecodeComponent(parsed.username)}:${safeDecodeComponent(parsed.password)}`;
+    baseHeaders.authorization = `Basic ${encodeBase64Utf8(credentials)}`;
   }
   return { fetchUrl: clean.href, baseHeaders };
 }
@@ -350,7 +374,7 @@ function settleBatchArray(
     item.settled = true;
     if (!entry) {
       item.reject(finalizeError(responseError("Batch JSON-RPC response missing item.", response)));
-    } else if (Object.hasOwn(entry, "error")) {
+    } else if (hasRpcError(entry)) {
       item.reject(finalizeError(rpcItemError(entry.error, response)));
     } else if (!Object.hasOwn(entry, "result")) {
       item.reject(finalizeError(responseError("Invalid JSON-RPC response: missing result.", response)));
@@ -409,15 +433,19 @@ function parseJson(text: string): unknown {
   }
 }
 
+function hasRpcError(record: Record<string, unknown>): boolean {
+  return (record.error !== null && record.error !== undefined) || (Object.hasOwn(record, "error") && !Object.hasOwn(record, "result"));
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export function rateLimitResetMs(headers: Headers, now: number): number {
+function rateLimitResetMs(headers: Headers, now: number): number {
   const raw = headers.get("x-ratelimit-reset") ?? headers.get("ratelimit-reset");
   if (raw === null) return 0;
   const n = Number(raw);
-  if (!Number.isFinite(n) || n <= 0) return 0;
+  if (!Number.isFinite(n) || n <= 0 || !Number.isFinite(now)) return 0;
   const ms = n > UNIX_EPOCH_MILLISECONDS_THRESHOLD
     ? Math.max(0, Math.ceil(n - now))
     : n > UNIX_EPOCH_SECONDS_THRESHOLD
@@ -426,7 +454,7 @@ export function rateLimitResetMs(headers: Headers, now: number): number {
   return Math.min(MAX_RATE_LIMIT_RESET_MS, ms);
 }
 
-export function retryHint(): { record: (response: Response) => void; take: () => number } {
+function retryHint(): { record: (response: Response) => void; take: () => number } {
   let until = 0;
   return {
     record(response: Response): void {
@@ -436,6 +464,7 @@ export function retryHint(): { record: (response: Response) => void; take: () =>
       if (asked > 0) until = Math.max(until, now + asked);
     },
     take(): number {
+      if (until === 0) return 0;
       const left = Math.max(0, until - Date.now());
       until = 0;
       return left;
@@ -443,18 +472,26 @@ export function retryHint(): { record: (response: Response) => void; take: () =>
   };
 }
 
-export function attachRetryAfter(error: unknown, ms: number): void {
-  if (typeof error !== "object" || error === null) return;
-  if (retryAfterMs(error) > 0) return;
+export function attachRetryAfter(error: unknown, ms: number): unknown {
+  if (typeof error !== "object" || error === null) return error;
+  if (!Number.isFinite(ms) || ms <= 0) return error;
+  if (retryAfterMs(error) > 0) return error;
   const seconds = Math.max(1, Math.ceil(ms / 1_000));
   const existing = "headers" in error && error.headers instanceof Headers ? new Headers(error.headers) : new Headers();
   existing.set("retry-after", String(seconds));
-  Object.defineProperty(error, "headers", {
-    configurable: true,
-    value: existing,
-  });
-}
-
-export function redactError(error: unknown, secretUrl: string, publicUrl: string): unknown {
-  return coreRedactError(error, urlRedactionPairs(secretUrl, publicUrl));
+  try {
+    Object.defineProperty(error, "headers", {
+      configurable: true,
+      value: existing,
+    });
+    return error;
+  } catch {
+    const record = error as Record<string, unknown>;
+    const clone = new Error(typeof record.message === "string" ? record.message : "RPC request failed.", { cause: error });
+    if (typeof record.name === "string") clone.name = record.name;
+    if (typeof record.status === "number") Object.defineProperty(clone, "status", { value: record.status });
+    if (typeof record.code === "number") Object.defineProperty(clone, "code", { value: record.code });
+    Object.defineProperty(clone, "headers", { configurable: true, value: existing });
+    return clone;
+  }
 }

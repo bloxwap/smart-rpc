@@ -154,6 +154,8 @@ describe("hyperevm public defaults", () => {
       chainId,
       fetchFn: mock.fetchFn,
       headLag: { probeInterval: false },
+      cache: { refreshInterval: false },
+      now: () => 10_000,
       routing: "best",
       race: false,
       onEvent: (event) => events.push(event),
@@ -168,7 +170,7 @@ describe("hyperevm public defaults", () => {
       // Rate limited is not unhealthy: the endpoint cools down for its Retry-After instead of being ejected.
       const limited = client.snapshot?.().find((row) => new URL(row.url).href === new URL(primary).href);
       expect(limited?.ejected).toBe(false);
-      expect(limited?.throttledMs).toBeGreaterThan(4_000);
+      expect(limited?.throttledMs).toBe(5_000);
       expect(events).toContainEqual(expect.objectContaining({ type: "throttle", endpoint: primary, cooldownMs: 5_000 }));
       expect(events).toContainEqual(expect.objectContaining({ type: "failover", from: primary }));
     } finally {
@@ -802,8 +804,25 @@ describe("hyperevm audit wins: WebSocket pool export, blockHashProbeTop, timedMa
 
       // Unknown chainId throws UnknownChainError.
       expect(() => client.observeHead({ chainId: "eip155:1", number: 700 })).toThrow(UnknownChainError);
+      // Null head throws descriptive chainId error instead of TypeError.
+      expect(() => client.observeHead(null as unknown as { number: number })).toThrow(/requires chainId/);
     } finally {
       client.close?.();
     }
+
+    // Null cache option defaults cleanly instead of throwing TypeError.
+    const nullCache = hyperevm({
+      cache: null as unknown as boolean,
+      endpoints: ["https://a.example"],
+      headLag: false,
+    });
+    await expect(nullCache.request(null as unknown as { method: string })).rejects.toThrow(/request must be an object/);
+    await expect(nullCache.requestBatch(null as unknown as [])).rejects.toThrow(/requires an array/);
+    const badBatch = await nullCache.requestBatch([null as unknown as { method: string }]);
+    expect(badBatch[0]?.status).toBe("rejected");
+    nullCache.close?.();
+
+    // Unsupported chainId is rejected explicitly instead of routing to testnet.
+    expect(() => hyperevm({ chainId: 1 as unknown as 999 })).toThrow(/chainId must be 999 or 998/);
   });
 });

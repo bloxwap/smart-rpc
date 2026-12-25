@@ -6,6 +6,8 @@
  * @module
  */
 
+import { MAX_TIMER_MS } from "./constants.js";
+
 /**
  * Idempotent methods that still never coalesce. A subscription belongs to one caller, and a filter's
  * id and its polls are state on one node. Transports may pass more.
@@ -180,8 +182,12 @@ function writeValue(value: unknown, depth: number, lowerHex: boolean): string | 
   }
   if (value === null) return "null";
   if (depth >= MAX_KEY_DEPTH) return undefined;
-  const toJson: unknown = (value as { toJSON?: unknown }).toJSON;
-  if (typeof toJson === "function") return writeValue(toJson.call(value), depth + 1, lowerHex);
+  try {
+    const toJson: unknown = (value as { toJSON?: unknown }).toJSON;
+    if (typeof toJson === "function") return writeValue(toJson.call(value), depth + 1, lowerHex);
+  } catch {
+    return undefined;
+  }
   if (Array.isArray(value)) {
     let result = "[";
     for (let index = 0; index < value.length; index += 1) {
@@ -266,10 +272,6 @@ export class Coalescer {
     this.#now = now;
   }
 
-  get size(): number {
-    return this.#entries.size;
-  }
-
   /** Callers waiting for the in-flight request for `key`. */
   waiting(key: string): number {
     return this.#entries.get(key)?.waiting ?? 0;
@@ -341,7 +343,7 @@ export class Coalescer {
       const snapshot = [...waiters];
       waiters.clear();
       for (let i = 0; i < snapshot.length; i += 1) snapshot[i]!();
-    }, Math.max(0, entry.deadline - now));
+    }, Math.min(MAX_TIMER_MS, Math.max(0, entry.deadline - now)));
     unrefTimer(timer);
     entry.timer = timer;
   }

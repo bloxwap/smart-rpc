@@ -24,16 +24,16 @@ Robinhood mainnet uses chain ID **4663**, native **ETH** with 18 decimals, and t
 
 `ROBINHOOD_INFRASTRUCTURE` records those URLs with explicit roles. Supplying a known sequencer or feed URL in `endpoints` throws before making a network request. Feed updates never enter full-block head scoring. [Infrastructure roles](https://docs.robinhood.com/chain/connecting/).
 
-The default pool is the official RPC, PublicNode, Pocket Network, GlobalStake and dRPC. GlobalStake (a provider named in the official connection guide, with its URL listed on [Chainlist](https://chainlist.org/chain/4663)) replaced thirdweb on 2026-11-08. thirdweb trailed the head by about 7 blocks, returned occasional HTTP 429s at 4–5 requests per second, and ran about 150 ms at the median. GlobalStake answered in about 77 ms, usually within one or two blocks of the head, with no errors at 5 requests per second.
+The default pool is Sentio (`https://robinhood.rpc.sentio.xyz`), GlobalStake (`https://rpc-robinhood.globalstake.io`), PublicNode (`https://robinhood-rpc.publicnode.com`), the official Robinhood Chain RPC (`https://rpc.mainnet.chain.robinhood.com`), and dRPC (`https://robinhood.drpc.org`). GlobalStake (a provider named in the official connection guide, with its URL listed on [Chainlist](https://chainlist.org/chain/4663)) replaced thirdweb on 2026-11-08, and Sentio replaced Pocket Network on 2026-12-08.
 
-Capabilities were re-verified live on 2026-11-08:
+Capabilities were re-verified live on 2026-12-08:
 
-- **Historical state:** routed only to Pocket, the one provider that served it consistently. The official RPC and GlobalStake are full nodes, PublicNode returns 403 for anything older than roughly 60–100 blocks, and dRPC alternated between answers and "Unknown state".
-- **HTTP batching:** allowed when you enable `batch`: at most 3 items on dRPC (its documented limit) and 10 elsewhere. 20-item batches succeeded, but 10 matches the other registries.
-- **Logs:** dRPC receives `eth_getLogs` spans of at most 100 blocks. PublicNode rejects logs without an `address`, and older ranges, and those calls fail over.
-- **Budgets:** only Pocket's gateway publishes a keyless allowance (2,000 requests per IP per minute, set as `rps: 33`).
+- **Historical state:** routed only to Sentio, the one default that served it consistently (`archive: true`). The official RPC and GlobalStake are full nodes, PublicNode returns 403 for anything older than roughly 60–100 blocks, and dRPC alternated between answers and "Unknown state".
+- **HTTP batching:** allowed when you enable `batch`: at most 3 items on dRPC (its documented limit), 5 on Sentio, and 10 elsewhere. 20-item batches succeeded on some nodes, but 10 matches the other registries.
+- **Logs:** dRPC receives `eth_getLogs` spans of at most 100 blocks and Sentio at most 1,000 blocks. PublicNode rejects logs without an `address`, and older ranges, and those calls fail over.
+- **Budgets:** none of the five defaults publish a keyless allowance, so local per-endpoint budgets are left unspecified.
 - **Not enabled:** automatic numeric pinning, debug/trace and subscriptions.
-- **Block tags:** only `latest` and `pending` are enabled. During review, Pocket's `safe` head trailed its `finalized` head.
+- **Block tags:** only `latest` and `pending` are enabled.
 
 These restrictions express what this package enables, rather than claiming a server cannot support anything else. A request for historical, `safe`, or `finalized` state fails when no endpoint advertises support; its block selector is never changed to `latest`.
 

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import type { RpcEvent } from "@smart-rpc/core";
 
 import {
@@ -54,6 +54,8 @@ function mockRpc(answer: (call: Call) => unknown | Promise<unknown>) {
 }
 
 const idle = { probeInterval: false } as const;
+
+afterEach(() => vi.useRealTimers());
 const address = "0x1111111111111111111111111111111111111111";
 const receipt = {
   transactionHash: `0x${"ab".repeat(32)}`,
@@ -250,13 +252,16 @@ describe("OP Mainnet transport", () => {
   });
 
   test("bounds transient retries by the configured attempt count", async () => {
+    vi.useFakeTimers();
     const mock = mockRpc(({ method }) => method === "eth_chainId" ? "0xa" : new Response("Unavailable", { status: 503 }));
     const client = optimism({
       endpoints: [OPTIMISM_RPC_URL],
-      fetchFn: mock.fetchFn, headLag: idle, retryCount: 1, retryDelay: 1, race: false,
+      fetchFn: mock.fetchFn, headLag: idle, retryCount: 1, retryDelay: 1, random: () => 0, race: false,
     });
     try {
-      await expect(client.request({ method: "eth_getBalance", params: [address, "latest"] })).rejects.toThrow();
+      const pending = client.request({ method: "eth_getBalance", params: [address, "latest"] }).catch((error: unknown) => error);
+      await vi.runAllTimersAsync();
+      expect(await pending).toBeInstanceOf(Error);
       expect(mock.calls.filter(({ method }) => method === "eth_getBalance")).toHaveLength(2);
     } finally {
       client.close();

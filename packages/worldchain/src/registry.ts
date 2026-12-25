@@ -32,28 +32,41 @@ const reviewedAt = "2026-12-17";
  */
 const blockTags = ["latest", "pending", "safe", "finalized", "earliest"] as const;
 
-export const WORLDCHAIN_MAINNET_REGISTRY: readonly WorldchainPublicRpcEndpoint[] = [
+/** @internal Runtime-only defaults without documentation provenance metadata. */
+export const WORLDCHAIN_MAINNET_RUNTIME_ENDPOINTS: readonly EthereumEndpointConfig[] = [
   {
-    id: "worldchain-official",
-    provider: "World Chain",
     url: WORLDCHAIN_RPC_URL,
-    webSocketUrl: "wss://worldchain-mainnet.g.alchemy.com/public",
-    sourceUrls: [officialSource, chainlistSource],
-    reviewedAt,
     unsupportedMethods: filterMethods,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 10, maxLogBlockRange: 100 },
   },
   {
-    id: "worldchain-drpc",
-    provider: "dRPC",
     url: "https://worldchain.drpc.org",
-    webSocketUrl: "wss://worldchain.drpc.org",
-    sourceUrls: [chainlistSource, "https://drpc.org/chainlist/worldchain-mainnet-rpc", "https://drpc.org/docs/howitworks/ratelimiting"],
-    reviewedAt,
     unsupportedMethods: filterMethods,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 3, maxLogBlockRange: 100 },
   },
 ];
 
+const WORLDCHAIN_MAINNET_METADATA = [
+  {
+    id: "worldchain-official",
+    provider: "World Chain",
+    webSocketUrl: "wss://worldchain-mainnet.g.alchemy.com/public",
+    sourceUrls: [officialSource, chainlistSource],
+    reviewedAt,
+  },
+  {
+    id: "worldchain-drpc",
+    provider: "dRPC",
+    webSocketUrl: "wss://worldchain.drpc.org",
+    sourceUrls: [chainlistSource, "https://drpc.org/chainlist/worldchain-mainnet-rpc", "https://drpc.org/docs/howitworks/ratelimiting"],
+    reviewedAt,
+  },
+] as const;
+
+const buildRegistry = (): readonly WorldchainPublicRpcEndpoint[] =>
+  WORLDCHAIN_MAINNET_RUNTIME_ENDPOINTS.map((endpoint, index) => ({ ...WORLDCHAIN_MAINNET_METADATA[index]!, ...endpoint }));
+
+export const WORLDCHAIN_MAINNET_REGISTRY: readonly WorldchainPublicRpcEndpoint[] = /* @__PURE__ */ buildRegistry();
+
 const endpointUrls = (entries: readonly { readonly url: string }[]): readonly string[] => entries.map(({ url }) => url);
-export const WORLDCHAIN_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(WORLDCHAIN_MAINNET_REGISTRY);
+export const WORLDCHAIN_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(WORLDCHAIN_MAINNET_RUNTIME_ENDPOINTS);

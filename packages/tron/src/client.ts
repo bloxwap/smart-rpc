@@ -1,4 +1,5 @@
 import {
+  assertHttpUrl,
   defaultPublicUrl,
   joinSafeSubpath,
   readResponseText,
@@ -27,10 +28,15 @@ let nextId = 1;
 
 /** Resolve the JSON-RPC endpoint URL for a Tron provider base URL. */
 export function resolveJsonRpcUrl(baseUrl: string, explicit?: string): string {
-  if (explicit !== undefined) return explicit;
-  const parsed = new URL(baseUrl);
+  if (explicit !== undefined) {
+    assertHttpUrl(explicit, "tron() jsonRpcUrl");
+    return explicit;
+  }
+  const parsed = assertHttpUrl(baseUrl, "tron() endpoint url");
   if (parsed.search !== "" || /\/jsonrpc\/?$/i.test(parsed.pathname)) return baseUrl;
-  return `${trimTrailingSlashes(baseUrl)}/jsonrpc`;
+  parsed.pathname = `${trimTrailingSlashes(parsed.pathname)}/jsonrpc`;
+  parsed.hash = "";
+  return parsed.href;
 }
 
 /** Resolve a validated native Tron FullNode / SolidityNode HTTP path against a provider base URL. */
@@ -42,9 +48,12 @@ export function resolveHttpApiUrl(baseUrl: string, normalizedMethod: string): st
 }
 
 function normalizeHttpApiBase(baseUrl: string): string {
-  let base = trimTrailingSlashes(baseUrl);
-  if (base.toLowerCase().endsWith("/jsonrpc")) base = trimTrailingSlashes(base.slice(0, -"/jsonrpc".length));
-  return base;
+  const parsed = assertHttpUrl(baseUrl, "tron() endpoint url");
+  let path = trimTrailingSlashes(parsed.pathname);
+  if (path.toLowerCase().endsWith("/jsonrpc")) path = trimTrailingSlashes(path.slice(0, -"/jsonrpc".length));
+  parsed.pathname = path || "/";
+  parsed.hash = "";
+  return parsed.href;
 }
 
 const UTF8_DECODER = /* @__PURE__ */ new TextDecoder("utf-8", { fatal: false });
@@ -71,9 +80,14 @@ export function tronCaller(options: TronCallerOptions): EndpointCall {
   const httpApiBase = normalizeHttpApiBase(options.url);
   const jsonRpcUrl = resolveJsonRpcUrl(options.url, options.jsonRpcUrl);
   const effectivePublicUrl = options.publicUrl ?? defaultPublicUrl(options.url);
-  const publicJsonRpcUrl = effectivePublicUrl !== undefined && effectivePublicUrl !== options.url
-    ? resolveJsonRpcUrl(effectivePublicUrl)
-    : undefined;
+  let publicJsonRpcUrl: string | undefined;
+  if (effectivePublicUrl !== undefined && effectivePublicUrl !== options.url) {
+    try {
+      publicJsonRpcUrl = resolveJsonRpcUrl(effectivePublicUrl);
+    } catch {
+      publicJsonRpcUrl = effectivePublicUrl;
+    }
+  }
   const redactionPairs = effectivePublicUrl !== undefined && effectivePublicUrl !== options.url
     ? urlRedactionPairs(options.url, effectivePublicUrl, [
         ...(publicJsonRpcUrl !== undefined && publicJsonRpcUrl !== jsonRpcUrl
@@ -143,16 +157,21 @@ export function tronCaller(options: TronCallerOptions): EndpointCall {
     const text = await readResponseText(response, maxBytes);
     const parsed = parseJson(text);
     const envelope = isRecord(parsed) ? parsed : undefined;
+    const hasError = envelope !== undefined && (
+      (envelope.error !== null && envelope.error !== undefined) ||
+      (Object.hasOwn(envelope, "error") && !Object.hasOwn(envelope, "result"))
+    );
     const isEnvelope = envelope !== undefined && (
       Object.hasOwn(envelope, "result") ||
       Object.hasOwn(envelope, "error") ||
       envelope.jsonrpc !== undefined ||
       envelope.id !== undefined
     );
-    if (isEnvelope && (envelope.jsonrpc !== "2.0" || envelope.id !== id)) {
+    const idValid = envelope?.id === id || (hasError && envelope?.id === null);
+    if (isEnvelope && (envelope.jsonrpc !== "2.0" || !idValid)) {
       throw tronResponseError("Tron JSON-RPC returned an invalid response: mismatched id.", response, "");
     }
-    if (!response.ok || (envelope && Object.hasOwn(envelope, "error"))) {
+    if (!response.ok || hasError) {
       const rpcError = isRecord(envelope?.error) ? envelope.error : undefined;
       const fallback = typeof envelope?.Error === "string"
         ? envelope.Error

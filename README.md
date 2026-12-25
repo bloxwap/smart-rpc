@@ -30,7 +30,7 @@ Node.js `>=22.12.0` is required. The package is ESM-only (`sideEffects: false`) 
 
 ## Release status
 
-[Version 0.10.1 on npm](https://www.npmjs.com/package/@bloxwap/smart-rpc/v/0.10.1) cuts CPU time when many callers share one large uncached response, keeps cache eviction fast at any cache size, and refreshes the HyperEVM RPC rankings. Expect breaking changes before `1.0`. See the [changelog](packages/smart-rpc/CHANGELOG.md) before upgrading.
+[Version 0.10.2 on npm](https://www.npmjs.com/package/@bloxwap/smart-rpc/v/0.10.2) adds HTTP redirect blocking, bounded HTTP response sizing (`maxResponseBytes`, default 16 MiB), strict Tron/Bitcoin path validation, hardened URL/credential redaction, pool-sharing isolation for Bitcoin/TON/XRPL, and an updated `viem` dependency. Expect breaking changes before `1.0`. See the [changelog](packages/smart-rpc/CHANGELOG.md) before upgrading.
 
 ## Usage
 

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import type { RpcEvent } from "@smart-rpc/core";
 
 import {
@@ -12,6 +12,8 @@ interface Body { id: number; method: string; params?: unknown[] }
 const chain = "0xa729";
 const account = "0x1111111111111111111111111111111111111111";
 const idle = { probeInterval: false } as const;
+
+afterEach(() => vi.useRealTimers());
 
 function mockRpc(answer: (call: Call) => unknown | Promise<unknown> = ({ method }) => method === "eth_chainId" ? chain : "0x64") {
   const calls: Call[] = [];
@@ -249,10 +251,13 @@ describe("Etherlink EVM transport", () => {
   });
 
   test("bounds retries and identity checks by a total operation budget", async () => {
+    vi.useFakeTimers();
     const mock = mockRpc(({ method }) => method === "eth_chainId" ? chain : new Response("unavailable", { status: 503 }));
-    const pool = etherlink({ endpoints: ["https://retry.example"], fetchFn: mock.fetchFn, headLag: idle, race: false, retryCount: 10, retryDelay: 1, operationBudget: { maxRequests: 3 } });
+    const pool = etherlink({ endpoints: ["https://retry.example"], fetchFn: mock.fetchFn, headLag: idle, race: false, retryCount: 10, retryDelay: 1, random: () => 0, operationBudget: { maxRequests: 3 } });
     try {
-      await expect(pool.request({ method: "eth_getBalance", params: [account, "latest"] })).rejects.toThrow();
+      const pending = pool.request({ method: "eth_getBalance", params: [account, "latest"] }).catch((error: unknown) => error);
+      await vi.runAllTimersAsync();
+      expect(await pending).toBeInstanceOf(Error);
       expect(mock.calls).toHaveLength(3);
       expect(mock.calls.filter(({ method }) => method === "eth_getBalance")).toHaveLength(2);
     } finally { pool.close(); }

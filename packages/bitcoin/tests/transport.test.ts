@@ -160,6 +160,8 @@ describe("Bitcoin hybrid transport", () => {
       fetchFn: async () => Response.json({ jsonrpc: "2.0", id: 1, result: "not-a-hash" }),
       headLag: { probeInterval: false },
       race: false,
+      retryCount: 0,
+      random: () => 0,
     });
     try {
       await expect(badIdPool.request({ method: "getblockcount" })).rejects.toThrow();
@@ -241,5 +243,59 @@ describe("Bitcoin hybrid transport", () => {
     expect(cache.classify("getblockhash", [0])).toBe("immutable");
     expect(cache.classify("getblockcount", undefined)).toBe("fresh");
     expect(cache.classify("sendrawtransaction", ["hex"])).toBe(false);
+  });
+
+  test("rejects empty or non-integer Esplora /blocks/tip/height replies and preserves trailing query slash", async () => {
+    for (const body of ["", "   ", "[]", "null"]) {
+      const caller = bitcoinCaller({
+        url: "https://esplora.example/api",
+        jsonRpcSupported: false,
+        fetchFn: async () => new Response(body, { status: 200 }),
+      });
+      await expect(caller({ method: "getblockcount", params: [] })).rejects.toThrow(/invalid block height/);
+    }
+
+    let seenUrl = "";
+    const queryCaller = bitcoinCaller({
+      url: "https://esplora.example/api?token=abc/",
+      jsonRpcSupported: false,
+      fetchFn: async (input) => {
+        seenUrl = String(input);
+        return new Response("880000", { status: 200 });
+      },
+    });
+    await expect(queryCaller({ method: "getblockcount", params: [] })).resolves.toBe(880000);
+    expect(seenUrl).toBe("https://esplora.example/api/blocks/tip/height?token=abc/");
+  });
+
+  test("rejects invalid URLs, HTML or malformed Esplora JSON, preserves Retry-After headers, and blocks Esplora getblockhash(N>0)", async () => {
+    expect(() => bitcoinCaller({ url: "file:///etc/passwd" })).toThrow(/http: or https:/);
+    const caller = bitcoinCaller({
+      url: "https://esplora.example/api",
+      jsonRpcSupported: false,
+      fetchFn: async (input) => {
+        const url = String(input);
+        if (url.endsWith("/fee-estimates")) return new Response("<html>502</html>", { status: 200 });
+        if (url.endsWith("/mempool")) return new Response("{broken", { status: 200 });
+        return new Response("too many", { status: 429, headers: { "retry-after": "7" } });
+      },
+    });
+    await expect(caller({ method: "/fee-estimates" })).rejects.toThrow(/HTML error page/);
+    await expect(caller({ method: "/mempool" })).rejects.toThrow(/malformed JSON/);
+    const err = await caller({ method: "/blocks/tip/height" }).catch((e: unknown) => e) as Error & { headers?: Headers };
+    expect(err.headers?.get("retry-after")).toBe("7");
+
+    const esploraPool = bitcoin({
+      endpoints: [{ url: "https://esplora.example/api", capabilities: { jsonRpc: false, esplora: true } }],
+      verifyIdentity: false,
+      headLag: { probeInterval: false },
+      fetchFn: async () => new Response(BITCOIN_MAINNET_GENESIS_HASH),
+    });
+    try {
+      await expect(esploraPool.request({ method: "getblockhash", params: [0] })).resolves.toBe(BITCOIN_MAINNET_GENESIS_HASH);
+      await expect(esploraPool.request({ method: "getblockhash", params: [100] })).rejects.toThrow(/No RPC endpoint supports/);
+    } finally {
+      esploraPool.close();
+    }
   });
 });

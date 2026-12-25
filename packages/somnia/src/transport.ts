@@ -1,7 +1,7 @@
 import type { RpcPool } from "@smart-rpc/core";
 import { evmTransport, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
-import { SOMNIA_MAINNET_REGISTRY } from "./registry.js";
+import { SOMNIA_MAINNET_RUNTIME_ENDPOINTS } from "./registry.js";
 
 export const SOMNIA_CHAIN_ID = 5031;
 export const SOMNIA_MAINNET_CAIP = "eip155:5031";
@@ -18,7 +18,7 @@ export function somnia(options: SomniaOptions = {}): RpcPool {
     ...options,
     chainId: SOMNIA_CHAIN_ID,
     chainIds: [SOMNIA_MAINNET_CAIP],
-    endpoints: options.endpoints ?? SOMNIA_MAINNET_REGISTRY,
+    endpoints: options.endpoints ?? SOMNIA_MAINNET_RUNTIME_ENDPOINTS,
     blockTimeMs: options.blockTimeMs ?? SOMNIA_BLOCK_TIME_MS,
   });
 }

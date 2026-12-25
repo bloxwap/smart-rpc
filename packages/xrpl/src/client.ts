@@ -1,4 +1,5 @@
 import {
+  assertHttpUrl,
   defaultPublicUrl,
   readResponseText,
   redactToError,
@@ -17,9 +18,10 @@ export interface XrplCallerOptions {
   readonly headers?: Readonly<Record<string, string>> | undefined;
 }
 
-function xrplError(message: string, status: number, code?: number): Error {
+function xrplError(message: string, response: Response, code?: number): Error {
   const err = new Error(message);
-  Object.defineProperty(err, "status", { value: status });
+  Object.defineProperty(err, "status", { value: response.status });
+  Object.defineProperty(err, "headers", { value: response.headers });
   if (code !== undefined) Object.defineProperty(err, "code", { value: code });
   return err;
 }
@@ -36,6 +38,7 @@ function normalizeXrplParams(params: unknown): [Record<string, unknown>] {
 
 /** XRPL JSON-RPC caller handling rippled `{ result: { status, ... } }` envelopes. */
 export function xrplCaller(options: XrplCallerOptions): EndpointCall {
+  assertHttpUrl(options.url, "xrpl() endpoint url");
   const fetchFn = options.fetchFn ?? fetch;
   const maxBytes = resolveMaxResponseBytes(options.maxResponseBytes, "xrpl() maxResponseBytes");
   const effectivePublicUrl = options.publicUrl ?? defaultPublicUrl(options.url);
@@ -85,10 +88,10 @@ export function xrplCaller(options: XrplCallerOptions): EndpointCall {
           : typeof rpcErr === "object" && typeof rpcErr?.code === "number"
             ? rpcErr.code
             : undefined;
-        throw xrplError(msg, response.status, code);
+        throw xrplError(msg, response, code);
       }
       if (!result) {
-        throw xrplError("XRPL JSON-RPC returned an invalid response.", response.status);
+        throw xrplError("XRPL JSON-RPC returned an invalid response.", response);
       }
       return result;
     } catch (error) {

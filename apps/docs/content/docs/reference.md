@@ -42,7 +42,7 @@ pnpm add @bloxwap/smart-rpc
 yarn add @bloxwap/smart-rpc
 ```
 
-That install is the whole library. Core, Ethereum, HyperEVM, and Solana are compiled into `@bloxwap/smart-rpc`. There is no second package to add for a chain. `viem` is a dependency of this package, used by the Ethereum and HyperEVM subpaths as `http()` / `webSocket()` child transports. Solana speaks JSON-RPC over `fetch`. A bundler that only imports `@bloxwap/smart-rpc/solana` does not include the EVM transports.
+That install is the whole library. Core and all 57 built-in transports (51 EVM chains, Solana, Eclipse, Tron, Bitcoin, TON, and XRPL) are compiled into `@bloxwap/smart-rpc`. There is no second package to add for a chain. Every chain speaks HTTP JSON-RPC (or REST where applicable) over native `fetch` with zero `viem` import; the EVM subpaths lazily load the included `viem` dependency only when a WebSocket (`ws:` / `wss:`) connection is needed. A bundler that only imports `@bloxwap/smart-rpc/solana` or `@bloxwap/smart-rpc/tron` does not include the EVM transports or `viem`.
 
 ## Layout
 
@@ -52,16 +52,17 @@ That install is the whole library. Core, Ethereum, HyperEVM, and Solana are comp
 | `@bloxwap/smart-rpc/ethereum` | EVM JSON-RPC. Probe `eth_blockNumber`. Quarantine on `eth_chainId`. Pins `"latest"`. |
 | `@bloxwap/smart-rpc/hyperevm` | Ethereum transport with separate public RPC pools for `eip155:999` / `eip155:998`. |
 | `@bloxwap/smart-rpc/solana` | Probe `getSlot`. Quarantine on `getGenesisHash`. |
-| `packages/core`, `packages/ethereum`, `packages/hyperevm`, `packages/solana` | Private workspace packages. Not published. The release build compiles them into `@bloxwap/smart-rpc`. |
+| `@bloxwap/smart-rpc/tron` | Native FullNode `/wallet/*` HTTP API and `/jsonrpc`. Probe `wallet/getnowblock` / `eth_blockNumber`. Quarantine on `eth_chainId` / block 0 ID. |
+| `packages/core`, `packages/*` | Private workspace packages (`ethereum`, `hyperevm`, `solana`, `tron`, and the remaining 53 chain packages). Not published. The release build compiles them into `@bloxwap/smart-rpc`. |
 | `examples/quick-start` | The snippet above |
 
 HyperEVM mainnet is chain id 999 (`eip155:999`); testnet is chain id 998 (`eip155:998`). `hyperevm()` with no arguments serves both through separate endpoint pools. Both include the official RPC and documented public alternatives. The official mainnet URL keeps the reference budget of 1.5 requests per second, burst 3.
 
-Solana registers `solana:mainnet` and the genesis-hash CAIP-2 id `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d`. Devnet and testnet have the same pair of aliases.
+Solana registers `solana:mainnet` and the genesis-hash CAIP-2 id `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d`. Devnet and testnet have the same pair of aliases. Tron registers `tron:0x2b6653dc`, `tron:mainnet`, and `tron:728126428` (plus Shasta and Nile aliases).
 
 ## Public RPC defaults
 
-The package also includes these EVM transports. Each factory uses the shared Ethereum adapter and core routing policies, verifies its own chain identity, and accepts dedicated endpoints and HTTP headers. Import the factory from its subpath, for example `import { base } from "@bloxwap/smart-rpc/base"`.
+The package also includes these additional EVM and non-EVM transports. Each EVM factory uses the shared Ethereum adapter and core routing policies, and every factory verifies its own chain identity and accepts dedicated endpoints and HTTP headers. Import the factory from its subpath, for example `import { base } from "@bloxwap/smart-rpc/base"`.
 
 | Transport and provider notes | Subpath / factory | CAIP-2 id |
 | --- | --- | --- |
@@ -79,7 +80,7 @@ The package also includes these EVM transports. Each factory uses the shared Eth
 | [Arc](/docs/transports/arc/) | `arc` | `eip155:5042` |
 | [Etherlink](/docs/transports/etherlink/) | `etherlink` | `eip155:42793` |
 | [Avalanche C-Chain](/docs/transports/avalanche/) | `avalanche` | `eip155:43114` |
-| [Celo](/docs/transports/celo/) | `celo` | `eip155:42220` |
+| [Celo](/docs/transports/celo/) | `celo` | `eip155:42220`, `eip155:11142220` |
 | [Gnosis](/docs/transports/gnosis/) | `gnosis` | `eip155:100` |
 | [Mantle](/docs/transports/mantle/) | `mantle` | `eip155:5000` |
 | [Flare](/docs/transports/flare/) | `flare` | `eip155:14` |
@@ -115,13 +116,13 @@ The package also includes these EVM transports. Each factory uses the shared Eth
 | [Mythos](/docs/transports/mythos/) | `mythos` | `eip155:42018` |
 | [Zircuit](/docs/transports/zircuit/) | `zircuit` | `eip155:48900` |
 | [Eclipse](/docs/transports/eclipse/) | `eclipse` | `solana:eclipse`, `solana:eclipse-testnet` |
-| [Bitcoin](/docs/transports/bitcoin/) | `bitcoin` | `bip122:000000000019d6689c085ae165831e93`, `bitcoin:mainnet` |
-| [TON](/docs/transports/ton/) | `ton` | `ton:mainnet`, `ton:-239` |
-| [XRP Ledger](/docs/transports/xrpl/) | `xrpl` | `xrpl:0`, `xrpl:mainnet` |
+| [Bitcoin](/docs/transports/bitcoin/) | `bitcoin` | `bip122:000000000019d6689c085ae165831e93`, `bitcoin:mainnet`, `bitcoin:testnet`, `bitcoin:testnet4` |
+| [TON](/docs/transports/ton/) | `ton` | `ton:mainnet`, `ton:-239`, `ton:testnet`, `ton:-3` |
+| [XRP Ledger](/docs/transports/xrpl/) | `xrpl` | `xrpl:0`, `xrpl:mainnet`, `xrpl:1`, `xrpl:testnet` |
 
-The existing `ethereum`, `hyperevm`, and `solana` subpaths remain available. Public endpoint records expose verified restrictions; undocumented numeric quotas and optional capabilities are not assumed. See each transport's notes before enabling archive, debug/trace, finality tags, HTTP batches, or subscriptions.
+The core `ethereum`, `hyperevm`, `solana`, and `tron` subpaths are listed in [Layout](#layout) above. Public endpoint records expose verified restrictions; undocumented numeric quotas and optional capabilities are not assumed. See each transport's notes before enabling archive, debug/trace, finality tags, HTTP batches, or subscriptions.
 
-Ethereum mainnet, HyperEVM mainnet/testnet, and Solana mainnet/devnet/testnet have source-backed registries of free HTTP endpoints that do not require an API key. The transports pass those endpoints into the shared pool, so defaults use the same scoring, identity checks, failover, racing, circuit breakers, caching, and request budgets as custom endpoints. Endpoint discovery does not run in the client.
+All 57 built-in transports (covering 68 networks across EVM, SVM, Tron, Bitcoin, TON, and XRPL) ship with source-backed registries of free HTTP endpoints that do not require an API key. The transports pass those endpoints into the shared pool, so defaults use the same scoring, identity checks, failover, racing, circuit breakers, caching, and request budgets as custom endpoints. Endpoint discovery does not run in the client.
 
 Each registry entry records its provider, source URLs, review date, and local request budget. These budgets are conservative client settings, not purchased capacity or provider guarantees. They cover calls, retries, identity checks, and probes in that pool; other clients and processes sharing your IP can also consume the provider's quota. Services that require a free account or API key are documented separately and can be configured explicitly.
 
@@ -131,6 +132,7 @@ See [Public RPCs](/docs/public-rpcs/) for coverage, provider sources, restrictio
 import { ETHEREUM_MAINNET_REGISTRY } from "@bloxwap/smart-rpc/ethereum";
 import { HYPEREVM_MAINNET_REGISTRY, HYPEREVM_TESTNET_REGISTRY } from "@bloxwap/smart-rpc/hyperevm";
 import { MAINNET_REGISTRY, DEVNET_REGISTRY, TESTNET_REGISTRY } from "@bloxwap/smart-rpc/solana";
+import { TRON_MAINNET_REGISTRY, TRON_SHASTA_REGISTRY, TRON_NILE_REGISTRY } from "@bloxwap/smart-rpc/tron";
 ```
 
 Passing `endpoints` replaces the selected network's defaults. With no `endpoints`, `ethereum()` passes each registry entry's budget, unsupported methods and capabilities (archive, batch size, log span) into the pool. To add your own provider while keeping the public pool, its budgets and its capabilities, map its exported registry:
@@ -186,7 +188,7 @@ The shared scoring, breaker and retry constants follow `@bloxwap/smart-hyperevm`
 
 - Score: latency mix 0.6, upward EWMA 0.4, downward 0.2, tail 0.5 / 0.05, error step 0.3, liveness step 0.15, error weight 8, prior 250ms, 5 samples to full confidence, 3 samples to blend a method. A successful sample faster than the 250ms prior counts in full straight away. Slow or failure-only results are still pulled toward the prior until 5 samples.
 - Weight: the score is divided by the endpoint weight. With `weighting: "prior"` (the HyperEVM default) the weight moves linearly to 1 over the endpoint's first 5 latency samples.
-- In-flight penalty: `1 + n + 0.25 n²`.
+- In-flight penalty: `1 + 0.25 n + 0.25 n²` (`1 + 0.25 * n + queueWeight * n²` at the default `queueWeight: 0.25`).
 - Routing: power of two choices. Safe reads race the top 2 endpoints. The second slot goes first to an endpoint that has no latency sample yet. Racers and hedges must be within `maxLag` and keep a spare token. Race losers are not aborted: they finish in the background, their latency is scored, their answers are discarded, and they stop counting as in-flight. A caller abort still cancels every racer. Hedging is off by default; when it is enabled, hedge losers are aborted.
 - Breaker: eject after 3 failures. Cooldown starts at 5s and doubles up to 60s. A health probe cannot clear a streak that includes a failed call. A `Retry-After` on an endpoint failure such as HTTP 503 ejects immediately, capped at 60s. Rate limits never reach the breaker (see [Rate limits](#rate-limits)).
 - Retries: 2 extra attempts, 10s per attempt. Another live endpoint is tried at once. Re-trying an endpoint that already failed this call waits a jittered backoff from 100ms, doubling, capped at 2s.
@@ -236,7 +238,7 @@ When every endpoint is in a cooldown or `Retry-After` window, a call waits up to
 
 `ethereum({ blockTimeMs })` and the EVM chain factories built on it accept `blockTimeMs`; `solana({ slotTimeMs })` accepts the slot time. A custom `ChainPolicy` can set `blockTimeMs`, `isRateLimited`, `isRestriction` and `isHeadSensitive`. The published root exports the `ChainPolicy`, `EndpointSnapshot` and `RpcEvent` types that carry these fields. Inside the workspace, `@smart-rpc/core` also exports `classifyRpcError`, `isRateLimitError`, `isProviderRestriction`, `RpcErrorClass`, `blockCadence`, `BLOCK_RATE_HEADROOM`, `DEFAULT_LAG_TOLERANCE_MS`, `isHeadSensitiveRead`, the `RATE_LIMIT_*` constants and `RateLimitOutcome`.
 
-Pass `retryCount`, `timeout`, `operationBudget`, `race`, `breaker`, `budget`, `cache`, `persist`, `sharing`, `endpoints`, `now`, and `random` on a transport to override a default. Registration stays explicit:
+Pass `retryCount`, `timeout`, `maxResponseBytes` (default 16 MiB), `operationBudget`, `race`, `breaker`, `budget`, `cache`, `persist`, `sharing`, `endpoints`, `now`, and `random` on a transport to override a default. Registration stays explicit:
 
 ```ts
 createSmartRpc({ transports: [hyperevm({ endpoints: ["https://rpc.hyperliquid.xyz/evm"] })] });
@@ -286,7 +288,7 @@ const rpc = createSmartRpc({ transports: [base] });
 await rpc.request({ chainId: "eip155:8453", method: "eth_blockNumber", params: [] });
 ```
 
-For an EVM chain that viem already speaks, prefer `ethereum({ chainId, endpoints })` from `@bloxwap/smart-rpc/ethereum`. It wires `http()` / `webSocket()`, pinning, and `eth_chainId`.
+For an EVM chain, prefer `ethereum({ chainId, endpoints })` from `@bloxwap/smart-rpc/ethereum`. It wires the native HTTP JSON-RPC client, lazy viem `webSocket()` connections, pinning, and `eth_chainId`.
 
 To ship a new chain inside this repo, add a private workspace package and a subpath file under `packages/smart-rpc/src` that re-exports its factory. The release build compiles that subpath into `@bloxwap/smart-rpc`. Leave `src/index.ts` as a re-export of the core only, so the new chain is not imported by the package root.
 
@@ -299,6 +301,6 @@ pnpm test
 pnpm build
 ```
 
-Node 22 and pnpm 10. The workspace is `packages/*` and `examples/*`.
+Node 22 and pnpm 10. The workspace is `apps/*`, `packages/*`, and `examples/*`.
 
-`pnpm check:rpcs --protocol base` checks a built transport's public endpoints for chain identity and current head. Omit `--protocol` to check all registries. The manual **Public RPC smoke** GitHub Actions workflow runs the same check and saves its report; normal CI remains independent of public endpoint availability. Each chain package documents additional opt-in capability checks.
+`pnpm check:rpcs --protocol base` checks a built transport's public endpoints for chain identity and current head. Omit `--protocol` to check all 53 supported EVM, Solana, and Eclipse registries (run `pnpm check:rpcs --help` for the exact list; Tron, Bitcoin, TON, and XRPL are not included). Live checks run locally on demand; CI remains independent of public endpoint availability. Each chain package documents additional opt-in capability checks.

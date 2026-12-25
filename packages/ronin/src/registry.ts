@@ -29,36 +29,51 @@ const reviewedAt = "2026-12-17";
  */
 const blockTags = ["latest","pending","safe","finalized"] as const;
 
-export const RONIN_MAINNET_REGISTRY: readonly RoninPublicRpcEndpoint[] = [
+/** @internal Runtime-only defaults without documentation provenance metadata. */
+export const RONIN_MAINNET_RUNTIME_ENDPOINTS: readonly EthereumEndpointConfig[] = [
   {
-    id: "ronin-drpc",
-    provider: "dRPC",
     url: "https://ronin.drpc.org",
-    webSocketUrl: "wss://ronin.drpc.org",
-    sourceUrls: [chainlistSource, "https://drpc.org/chainlist/ronin-mainnet-rpc", "https://drpc.org/docs/howitworks/ratelimiting"],
-    reviewedAt,
     unsupportedMethods: filterMethods,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: false, batch: true, maxBatchSize: 3, maxLogBlockRange: 100 },
   },
   {
-    id: "ronin-official",
-    provider: "Ronin",
     url: RONIN_RPC_URL,
-    sourceUrls: [chainlistSource, officialSource],
-    reviewedAt,
     unsupportedMethods: filterMethods,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: false, batch: true, maxBatchSize: 3 },
   },
   {
-    id: "ronin-tenderly",
-    provider: "Tenderly",
     url: "https://ronin.gateway.tenderly.co",
-    webSocketUrl: "wss://ronin.gateway.tenderly.co",
-    sourceUrls: [chainlistSource, "https://docs.tenderly.co/node-rpc/rpc-reference"],
-    reviewedAt,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 10 },
   },
 ];
 
+const RONIN_MAINNET_METADATA = [
+  {
+    id: "ronin-drpc",
+    provider: "dRPC",
+    webSocketUrl: "wss://ronin.drpc.org",
+    sourceUrls: [chainlistSource, "https://drpc.org/chainlist/ronin-mainnet-rpc", "https://drpc.org/docs/howitworks/ratelimiting"],
+    reviewedAt,
+  },
+  {
+    id: "ronin-official",
+    provider: "Ronin",
+    sourceUrls: [chainlistSource, officialSource],
+    reviewedAt,
+  },
+  {
+    id: "ronin-tenderly",
+    provider: "Tenderly",
+    webSocketUrl: "wss://ronin.gateway.tenderly.co",
+    sourceUrls: [chainlistSource, "https://docs.tenderly.co/node-rpc/rpc-reference"],
+    reviewedAt,
+  },
+] as const;
+
+const buildRegistry = (): readonly RoninPublicRpcEndpoint[] =>
+  RONIN_MAINNET_RUNTIME_ENDPOINTS.map((endpoint, index) => ({ ...RONIN_MAINNET_METADATA[index]!, ...endpoint }));
+
+export const RONIN_MAINNET_REGISTRY: readonly RoninPublicRpcEndpoint[] = /* @__PURE__ */ buildRegistry();
+
 const endpointUrls = (entries: readonly { readonly url: string }[]): readonly string[] => entries.map(({ url }) => url);
-export const RONIN_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(RONIN_MAINNET_REGISTRY);
+export const RONIN_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(RONIN_MAINNET_RUNTIME_ENDPOINTS);

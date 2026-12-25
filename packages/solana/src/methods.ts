@@ -9,13 +9,13 @@
 import type { CacheKind, CachePolicy } from "@smart-rpc/core/cache";
 import { isRateLimitError } from "@smart-rpc/core/evm-methods";
 
-const REBROADCAST = new Set(["sendTransaction", "sendRawTransaction"]);
+const REBROADCAST = /* @__PURE__ */ new Set(["sendTransaction", "sendRawTransaction"]);
 
 /**
  * Known idempotent Solana reads. Anything else, including `sendBundle` and `requestAirdrop`,
  * is sent once: not raced, retried, or coalesced.
  */
-const SAFE_SOLANA_METHODS = new Set([
+const SAFE_SOLANA_METHODS = /* @__PURE__ */ new Set([
   "getAccountInfo",
   "getBalance",
   "getBlock",
@@ -76,7 +76,7 @@ const UNSAFE_SOLANA = /send|sign|submit|airdrop/i;
  * `getSignatureStatuses` are coalesced but not cached: a cached "latest" history query becomes a hot key the read
  * cache would refresh every tick against the expensive history index.
  */
-const CACHEABLE = new Set([
+const CACHEABLE = /* @__PURE__ */ new Set([
   "getBalance",
   "getBlock",
   "getBlockHeight",
@@ -108,10 +108,10 @@ const CACHEABLE = new Set([
   "isBlockhashValid",
 ]);
 
-const IMMUTABLE = new Set(["getGenesisHash", "getEpochSchedule", "getIdentity", "getVersion"]);
+const IMMUTABLE = /* @__PURE__ */ new Set(["getGenesisHash", "getEpochSchedule", "getIdentity", "getVersion"]);
 
 /** Reads of a fixed slot, signature, or cluster constant: a lagging endpoint answers them as well as a fresh one. */
-const FIXED_READS = new Set([
+const FIXED_READS = /* @__PURE__ */ new Set([
   "getBlock",
   "getBlockTime",
   "getBlocks",
@@ -148,17 +148,6 @@ export function isSolanaRateLimit(error: Error): boolean {
   if (!("code" in error) || error.code !== -32005) return true;
   const status = "status" in error ? error.status : undefined;
   return status === 429 || /rate[- ]?limit|too many requests/i.test(error.message);
-}
-
-/** True when the method may be raced and retried. Sends fail over only as rebroadcasts. */
-export function isSafeSolanaMethod(
-  method: string,
-  blocked: readonly string[] = [],
-  allowed: readonly string[] = [],
-): boolean {
-  if (blocked.includes(method)) return false;
-  if (SAFE_SOLANA_METHODS.has(method)) return true;
-  return allowed.includes(method) && !UNSAFE_SOLANA.test(method);
 }
 
 /** Precompile a zero-allocation `isSafeMethod` predicate for `solana()`. */

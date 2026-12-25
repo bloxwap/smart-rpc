@@ -1,7 +1,7 @@
 import type { RpcPool } from "@smart-rpc/core";
 import { evmTransport, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
-import { ARC_MAINNET_REGISTRY } from "./registry.js";
+import { ARC_MAINNET_RUNTIME_ENDPOINTS } from "./registry.js";
 
 export const ARC_CHAIN_ID = 5042;
 export const ARC_MAINNET_CAIP = "eip155:5042";
@@ -24,7 +24,7 @@ export function arc(options: ArcOptions = {}): RpcPool {
     ...options,
     chainId: ARC_CHAIN_ID,
     chainIds: [ARC_MAINNET_CAIP],
-    endpoints: options.endpoints ?? ARC_MAINNET_REGISTRY,
+    endpoints: options.endpoints ?? ARC_MAINNET_RUNTIME_ENDPOINTS,
     blockTimeMs: options.blockTimeMs ?? ARC_BLOCK_TIME_MS,
   });
 }

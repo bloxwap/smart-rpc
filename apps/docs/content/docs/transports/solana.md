@@ -11,7 +11,9 @@ import { solana } from "@bloxwap/smart-rpc/solana";
 
 const providers = createProviders({
   alchemy: process.env.ALCHEMY_API_KEY,
-  quicknode: process.env.QUICKNODE_SOLANA_URL,
+  custom: {
+    "solana:mainnet": [{ url: process.env.QUICKNODE_SOLANA_URL!, label: "quicknode:solana" }],
+  },
 });
 
 const rpc = createSmartRpc({
@@ -45,11 +47,12 @@ Slots arrive roughly every `220ms` (`slotTimeMs: 220`), setting the default `hea
 
 ## Default registry and capabilities
 
-Mainnet defaults include Solana's public cluster (`api.mainnet.solana.com`), PublicNode (`solana-rpc.publicnode.com`), and Pocket Network (`solana.api.pocket.network`) with conservative local token buckets. Keyed endpoints from `createProviders()` or custom `endpoints` are recommended for production traffic and heavy indexed queries:
+Mainnet defaults include Solana's public cluster (`api.mainnet.solana.com`), Sentio (`solana.rpc.sentio.xyz`), PublicNode (`solana-rpc.publicnode.com`), and Pocket Network (`solana.api.pocket.network`) with conservative local token buckets. Keyed endpoints from `createProviders()` or custom `endpoints` are recommended for production traffic and heavy indexed queries:
 
 | Provider | Default budget | Method routing notes |
 | --- | --- | --- |
 | Solana public cluster | `rps: 3`, `burst: 6` | Serves all standard read methods within public cluster method limits. |
+| Sentio | `rps: 4`, `burst: 8` | Keyless HTTPS gateway (`https://solana.rpc.sentio.xyz`). |
 | PublicNode | `rps: 4`, `burst: 8` | Keyless gateway excludes token-gated indexed scans (`getProgramAccounts`, `getTokenAccountsByOwner`, `getTokenAccountsByDelegate`, `getTokenAccountBalance`, `getTokenSupply`, `getTokenLargestAccounts`, `getSupply`, `getLargestAccounts`) so callers never receive terminal `-32602` / HTTP 403 errors. |
 | Pocket Network | `rps: 3`, `burst: 3` | Excludes `getTokenAccountsByOwner` and `getProgramAccounts`. |
 

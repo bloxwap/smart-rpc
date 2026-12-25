@@ -21,7 +21,7 @@ export interface MethodStat {
   n: number;
 }
 
-/** Knobs for {@link endpointScore}. Defaults match the HyperEVM transport. */
+/** Knobs for {@link computeEndpointScore}. Defaults match the HyperEVM transport. */
 export interface ScoreConfig {
   /** Weight of the mean EWMA inside the service estimate. The rest is the tail. */
   latencyMix: number;
@@ -130,7 +130,7 @@ export function observe(
   ok: boolean,
   config: ScoreConfig = defaultScoreConfig,
 ): void {
-  const latency = latencyMs < 0 ? 0 : latencyMs;
+  const latency = Number.isFinite(latencyMs) && latencyMs > 0 ? latencyMs : 0;
   if (stat.n === 0) {
     stat.ewma = ok ? latency : 0;
     stat.tail = latency;
@@ -163,7 +163,7 @@ export function observeLiveness(
     stat.error = clamp01(mix(stat.error, 0, config.livenessAlpha));
     return;
   }
-  const penalty = penaltyMs < 0 ? 0 : penaltyMs;
+  const penalty = Number.isFinite(penaltyMs) && penaltyMs > 0 ? penaltyMs : 0;
   if (stat.n === 0) {
     stat.tail = penalty;
     stat.error = 1;
@@ -196,18 +196,8 @@ export function serviceMs(stat: MethodStat, config: ScoreConfig = defaultScoreCo
  * Default `queueWeight` is 0.25, so the penalty is `1 + 0.25 n + 0.25 n^2`.
  */
 export function inflation(inflight: number, queueWeight: number = defaultScoreConfig.queueWeight): number {
-  const queue = inflight < 0 ? 0 : inflight;
+  const queue = Number.isFinite(inflight) && inflight > 0 ? inflight : 0;
   return 1 + 0.25 * queue + queueWeight * queue * queue;
-}
-
-export interface EndpointScoreInput {
-  global: MethodStat;
-  method: MethodStat | undefined;
-  perMethod: boolean;
-  inflight: number;
-  lagPenalty: number;
-  weight: number;
-  config?: ScoreConfig | undefined;
 }
 
 /** Allocation-free flat-argument score calculation used by {@link Scoreboard} hot loops. @internal */
@@ -230,20 +220,8 @@ export function computeEndpointScore(
     error = blend * method.error + (1 - blend) * globalError;
   }
   const penalty = 1 + config.errorWeight * error;
-  const lag = lagPenalty < 1 ? 1 : lagPenalty;
-  const effectiveWeight = weight > 0 ? weight : 1;
-  return (service * inflation(inflight, config.queueWeight) * penalty * lag) / effectiveWeight;
-}
-
-/** Lower is better. Weight above 1 prefers an endpoint the caller already trusts. */
-export function endpointScore(input: EndpointScoreInput): number {
-  return computeEndpointScore(
-    input.global,
-    input.method,
-    input.perMethod,
-    input.inflight,
-    input.lagPenalty,
-    input.weight,
-    input.config ?? defaultScoreConfig,
-  );
+  const lag = Number.isFinite(lagPenalty) && lagPenalty > 1 ? lagPenalty : 1;
+  const effectiveWeight = Number.isFinite(weight) && weight > 0 ? weight : 1;
+  const raw = (service * inflation(inflight, config.queueWeight) * penalty * lag) / effectiveWeight;
+  return Number.isFinite(raw) ? raw : Number.MAX_VALUE;
 }

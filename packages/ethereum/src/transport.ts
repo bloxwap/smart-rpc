@@ -6,7 +6,6 @@
  * @module
  */
 
-import type { BudgetConfig } from "@smart-rpc/core/budget";
 import type { RpcPool } from "@smart-rpc/core/types";
 
 import {
@@ -15,7 +14,7 @@ import {
   type EthereumEndpointConfig,
   type EthereumOptions,
 } from "./evm.js";
-import { ETHEREUM_MAINNET_REGISTRY } from "./registry.js";
+import { ETHEREUM_MAINNET_RUNTIME_ENDPOINTS } from "./registry.js";
 
 export { ETHEREUM_MAINNET_ENDPOINTS } from "./registry.js";
 export type { EthereumEndpoint, EthereumEndpointConfig, EthereumOptions };
@@ -31,16 +30,5 @@ export function ethereum(options: EthereumOptions = {}): RpcPool {
 function defaultMainnetEndpoints(): readonly EthereumEndpoint[] {
   // Capabilities and provider budgets are routing facts: dropping them would send archive reads to a
   // latest-only node, oversize batches or log ranges, or let URLs of one provider overspend its quota.
-  return ETHEREUM_MAINNET_REGISTRY.map((entry) => {
-    const shared = entry as { providerGroup?: string | undefined; providerBudget?: BudgetConfig | undefined };
-    return {
-      url: entry.url,
-      rps: entry.rps,
-      burst: entry.burst,
-      unsupportedMethods: entry.unsupportedMethods,
-      capabilities: entry.capabilities,
-      providerGroup: shared.providerGroup,
-      providerBudget: shared.providerBudget,
-    };
-  });
+  return ETHEREUM_MAINNET_RUNTIME_ENDPOINTS;
 }

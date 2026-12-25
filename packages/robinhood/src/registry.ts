@@ -1,4 +1,4 @@
-import type { EthereumEndpointConfig } from "@smart-rpc/ethereum";
+import type { EthereumEndpointCapabilities, EthereumEndpointConfig } from "@smart-rpc/ethereum";
 
 export const ROBINHOOD_CHAIN_ID = 4663;
 export const ROBINHOOD_MAINNET_CAIP = "eip155:4663";
@@ -17,26 +17,13 @@ export interface RobinhoodRpcEndpoint extends EthereumEndpointConfig {
   readonly provider: string;
   readonly sourceUrls: readonly string[];
   readonly reviewedAt: string;
+  readonly capabilities: EthereumEndpointCapabilities;
 }
 
-/**
- * Public access is documented, but the official endpoint publishes no numeric quota or
- * archive/finality SLA. Only Pocket's gateway publishes a keyless allowance.
- * Capabilities were re-verified live on 2026-11-08: `batch` where a 20-item JSON batch
- * succeeded, capped at 10 for consistency with the other registries (dRPC documents 3);
- * `archive` only where historical state answered consistently across repeated probes.
- * safe/finalized stay disabled: Pocket's `safe` head trailed its `finalized` head during review.
- * False capabilities are conservative client restrictions, not claims about the whole chain.
- */
-export const ROBINHOOD_MAINNET_REGISTRY = [
+/** @internal Runtime-only Robinhood defaults without documentation provenance metadata. */
+export const ROBINHOOD_MAINNET_RUNTIME_ENDPOINTS = [
   {
     url: "https://robinhood.rpc.sentio.xyz",
-    provider: "Sentio",
-    sourceUrls: [
-      "https://docs.sentio.xyz/docs/supported-network",
-      "https://chainlist.org/chain/4663",
-    ],
-    reviewedAt: "2026-12-08",
     // Live-verified 2026-12-08: ~52-56ms reads with 8/8 concurrent burst stability, 5-item batches,
     // 1,000-block log range, and historical state at block 1. Replaces slow Pocket (180-712ms).
     capabilities: {
@@ -56,12 +43,6 @@ export const ROBINHOOD_MAINNET_REGISTRY = [
     // (same as the official RPC), returned sporadic HTTP 429s at 4-5 rps, and ran ~150 ms p50.
     // GlobalStake answered at ~77 ms p50, usually within 1-2 blocks of the head, with no errors at 5 rps.
     url: "https://rpc-robinhood.globalstake.io",
-    provider: "GlobalStake",
-    sourceUrls: [
-      "https://chainlist.org/chain/4663",
-      "https://docs.robinhood.com/chain/connecting/",
-    ],
-    reviewedAt: "2026-12-08",
     capabilities: {
       archive: false,
       pinning: false,
@@ -75,12 +56,6 @@ export const ROBINHOOD_MAINNET_REGISTRY = [
   },
   {
     url: "https://robinhood-rpc.publicnode.com",
-    provider: "PublicNode",
-    sourceUrls: [
-      "https://chainlist.org/chain/4663",
-      "https://www.publicnode.com/",
-    ],
-    reviewedAt: "2026-12-08",
     // State or logs older than roughly 60-100 blocks return 403 "Archive requests require a personal token".
     capabilities: {
       archive: false,
@@ -95,12 +70,6 @@ export const ROBINHOOD_MAINNET_REGISTRY = [
   },
   {
     url: ROBINHOOD_RPC_URL,
-    provider: "Robinhood Chain",
-    sourceUrls: [
-      "https://docs.robinhood.com/chain/connecting/",
-      "https://chainlist.org/chain/4663",
-    ],
-    reviewedAt: "2026-12-08",
     // Full node: historical state returns "historical state ... is not available".
     capabilities: {
       archive: false,
@@ -115,13 +84,6 @@ export const ROBINHOOD_MAINNET_REGISTRY = [
   },
   {
     url: "https://robinhood.drpc.org",
-    provider: "dRPC",
-    sourceUrls: [
-      "https://drpc.org/chainlist/robinhood-mainnet-rpc",
-      "https://docs.robinhood.com/chain/connecting/",
-      "https://drpc.org/docs/howitworks/ratelimiting",
-    ],
-    reviewedAt: "2026-12-08",
     unsupportedMethods: [
       "eth_newFilter",
       "eth_newBlockFilter",
@@ -144,6 +106,73 @@ export const ROBINHOOD_MAINNET_REGISTRY = [
       blockTags: ["latest", "pending"],
     },
   },
-] as const satisfies readonly RobinhoodRpcEndpoint[];
+] as const satisfies readonly EthereumEndpointConfig[];
 
-export const ROBINHOOD_MAINNET_ENDPOINTS: readonly string[] = ROBINHOOD_MAINNET_REGISTRY.map(({ url }) => url);
+function buildRobinhoodRegistry() {
+  const [sentio, globalstake, publicnode, official, drpc] = ROBINHOOD_MAINNET_RUNTIME_ENDPOINTS;
+  return [
+    {
+      ...sentio,
+      provider: "Sentio",
+      sourceUrls: [
+        "https://docs.sentio.xyz/docs/supported-network",
+        "https://chainlist.org/chain/4663",
+      ],
+      reviewedAt: "2026-12-08",
+    },
+    {
+      ...globalstake,
+      provider: "GlobalStake",
+      sourceUrls: [
+        "https://chainlist.org/chain/4663",
+        "https://docs.robinhood.com/chain/connecting/",
+      ],
+      reviewedAt: "2026-12-08",
+    },
+    {
+      ...publicnode,
+      provider: "PublicNode",
+      sourceUrls: [
+        "https://chainlist.org/chain/4663",
+        "https://www.publicnode.com/",
+      ],
+      reviewedAt: "2026-12-08",
+    },
+    {
+      ...official,
+      provider: "Robinhood Chain",
+      sourceUrls: [
+        "https://docs.robinhood.com/chain/connecting/",
+        "https://chainlist.org/chain/4663",
+      ],
+      reviewedAt: "2026-12-08",
+    },
+    {
+      ...drpc,
+      provider: "dRPC",
+      sourceUrls: [
+        "https://drpc.org/chainlist/robinhood-mainnet-rpc",
+        "https://docs.robinhood.com/chain/connecting/",
+        "https://drpc.org/docs/howitworks/ratelimiting",
+      ],
+      reviewedAt: "2026-12-08",
+    },
+  ] as const satisfies readonly RobinhoodRpcEndpoint[];
+}
+
+/**
+ * Public access is documented, but the official endpoint publishes no numeric quota or
+ * archive/finality SLA. Only Pocket's gateway publishes a keyless allowance.
+ * Capabilities were re-verified live on 2026-11-08: `batch` where a 20-item JSON batch
+ * succeeded, capped at 10 for consistency with the other registries (dRPC documents 3);
+ * `archive` only where historical state answered consistently across repeated probes.
+ * safe/finalized stay disabled: Pocket's `safe` head trailed its `finalized` head during review.
+ * False capabilities are conservative client restrictions, not claims about the whole chain.
+ */
+export const ROBINHOOD_MAINNET_REGISTRY: readonly RobinhoodRpcEndpoint[] = /* @__PURE__ */ buildRobinhoodRegistry();
+
+const endpointUrls = (entries: readonly { readonly url: string }[]): readonly string[] =>
+  entries.map(({ url }) => url);
+
+export const ROBINHOOD_MAINNET_ENDPOINTS: readonly string[] =
+  /* @__PURE__ */ endpointUrls(ROBINHOOD_MAINNET_RUNTIME_ENDPOINTS);

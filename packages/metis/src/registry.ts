@@ -29,54 +29,73 @@ const reviewedAt = "2026-12-17";
  */
 const blockTags = ["latest","pending","safe","earliest"] as const;
 
-export const METIS_MAINNET_REGISTRY: readonly MetisPublicRpcEndpoint[] = [
+/** @internal Runtime-only defaults without documentation provenance metadata. */
+export const METIS_MAINNET_RUNTIME_ENDPOINTS: readonly EthereumEndpointConfig[] = [
   {
-    id: "metis-official",
-    provider: "Metis",
     url: METIS_RPC_URL,
-    sourceUrls: [chainlistSource, officialSource],
-    reviewedAt,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 10 },
   },
   {
-    id: "metis-drpc",
-    provider: "dRPC",
     url: "https://metis.drpc.org",
-    webSocketUrl: "wss://metis.drpc.org",
-    sourceUrls: [chainlistSource, "https://drpc.org/chainlist/metis-mainnet-rpc", "https://drpc.org/docs/howitworks/ratelimiting"],
-    reviewedAt,
     unsupportedMethods: filterMethods,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 3, maxLogBlockRange: 100 },
   },
   {
-    id: "metis-nodies",
-    provider: "Nodies",
     url: "https://metis-public.nodies.app",
-    sourceUrls: [chainlistSource, "https://www.nodies.app/"],
-    reviewedAt,
     unsupportedMethods: filterMethods,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 10, maxLogBlockRange: 10 },
   },
   {
-    id: "metis-sentio",
-    provider: "Sentio",
     url: "https://metis.rpc.sentio.xyz",
-    sourceUrls: [chainlistSource, "https://docs.sentio.xyz/docs/supported-network"],
-    reviewedAt,
     unsupportedMethods: filterMethods,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 5, maxLogBlockRange: 10 },
   },
   {
-    id: "metis-pocket",
-    provider: "Pocket Network",
     url: "https://metis.api.pocket.network",
-    sourceUrls: [chainlistSource, "https://pocket.network/"],
-    reviewedAt,
     rps: 33,
     unsupportedMethods: filterMethods,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 10 },
   },
 ];
 
+const METIS_MAINNET_METADATA = [
+  {
+    id: "metis-official",
+    provider: "Metis",
+    sourceUrls: [chainlistSource, officialSource],
+    reviewedAt,
+  },
+  {
+    id: "metis-drpc",
+    provider: "dRPC",
+    webSocketUrl: "wss://metis.drpc.org",
+    sourceUrls: [chainlistSource, "https://drpc.org/chainlist/metis-mainnet-rpc", "https://drpc.org/docs/howitworks/ratelimiting"],
+    reviewedAt,
+  },
+  {
+    id: "metis-nodies",
+    provider: "Nodies",
+    sourceUrls: [chainlistSource, "https://www.nodies.app/"],
+    reviewedAt,
+  },
+  {
+    id: "metis-sentio",
+    provider: "Sentio",
+    sourceUrls: [chainlistSource, "https://docs.sentio.xyz/docs/supported-network"],
+    reviewedAt,
+  },
+  {
+    id: "metis-pocket",
+    provider: "Pocket Network",
+    sourceUrls: [chainlistSource, "https://pocket.network/"],
+    reviewedAt,
+  },
+] as const;
+
+const buildRegistry = (): readonly MetisPublicRpcEndpoint[] =>
+  METIS_MAINNET_RUNTIME_ENDPOINTS.map((endpoint, index) => ({ ...METIS_MAINNET_METADATA[index]!, ...endpoint }));
+
+export const METIS_MAINNET_REGISTRY: readonly MetisPublicRpcEndpoint[] = /* @__PURE__ */ buildRegistry();
+
 const endpointUrls = (entries: readonly { readonly url: string }[]): readonly string[] => entries.map(({ url }) => url);
-export const METIS_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(METIS_MAINNET_REGISTRY);
+export const METIS_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(METIS_MAINNET_RUNTIME_ENDPOINTS);

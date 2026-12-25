@@ -1,7 +1,7 @@
 import type { RpcPool } from "@smart-rpc/core";
 import { evmTransport, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
-import { MEGAETH_MAINNET_REGISTRY } from "./registry.js";
+import { MEGAETH_MAINNET_RUNTIME_ENDPOINTS } from "./registry.js";
 
 export const MEGAETH_CHAIN_ID = 4326;
 export const MEGAETH_MAINNET_CAIP = "eip155:4326";
@@ -18,7 +18,7 @@ export function megaeth(options: MegaethOptions = {}): RpcPool {
     ...options,
     chainId: MEGAETH_CHAIN_ID,
     chainIds: [MEGAETH_MAINNET_CAIP],
-    endpoints: options.endpoints ?? MEGAETH_MAINNET_REGISTRY,
+    endpoints: options.endpoints ?? MEGAETH_MAINNET_RUNTIME_ENDPOINTS,
     blockTimeMs: options.blockTimeMs ?? MEGAETH_BLOCK_TIME_MS,
   });
 }

@@ -1,7 +1,7 @@
 import type { RpcPool } from "@smart-rpc/core";
 import { evmTransport, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
-import { ELYSIUM_MAINNET_REGISTRY } from "./registry.js";
+import { ELYSIUM_MAINNET_RUNTIME_ENDPOINTS } from "./registry.js";
 
 export const ELYSIUM_CHAIN_ID = 99901;
 export const ELYSIUM_MAINNET_CAIP = "eip155:99901";
@@ -18,7 +18,7 @@ export function elysium(options: ElysiumOptions = {}): RpcPool {
     ...options,
     chainId: ELYSIUM_CHAIN_ID,
     chainIds: [ELYSIUM_MAINNET_CAIP],
-    endpoints: options.endpoints ?? ELYSIUM_MAINNET_REGISTRY,
+    endpoints: options.endpoints ?? ELYSIUM_MAINNET_RUNTIME_ENDPOINTS,
     blockTimeMs: options.blockTimeMs ?? ELYSIUM_BLOCK_TIME_MS,
   });
 }

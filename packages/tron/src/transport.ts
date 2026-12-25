@@ -41,7 +41,7 @@ import {
 import {
   defaultChainId,
   defaultChainIds,
-  defaultEndpoints,
+  defaultRuntimeEndpoints,
   type TronEndpointConfig,
   type TronNetwork,
 } from "./registry.js";
@@ -83,7 +83,7 @@ export function tron(options: TronOptions = {}): RpcPool {
   }
   const chainIds = options.chainIds ?? defaultChainIds(network);
   assertTronChainIds(network, chainIds, expectedChainId, options.endpoints !== undefined, options.chainId !== undefined);
-  const baseEndpoints = options.endpoints ?? defaultEndpoints(network);
+  const baseEndpoints = options.endpoints ?? defaultRuntimeEndpoints(network);
   const endpoints = mergeTronProviders(network, expectedChainId, baseEndpoints, options.providers);
   const {
     network: _network,

@@ -29,33 +29,48 @@ const reviewedAt = "2026-12-17";
  */
 const blockTags = ["latest","pending","safe","finalized"] as const;
 
-export const BOBA_MAINNET_REGISTRY: readonly BobaPublicRpcEndpoint[] = [
+/** @internal Runtime-only defaults without documentation provenance metadata. */
+export const BOBA_MAINNET_RUNTIME_ENDPOINTS: readonly EthereumEndpointConfig[] = [
   {
-    id: "boba-tenderly",
-    provider: "Tenderly",
     url: "https://gateway.tenderly.co/public/boba-ethereum",
-    sourceUrls: [chainlistSource, "https://docs.tenderly.co/node-rpc/rpc-reference"],
-    reviewedAt,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 5 },
   },
   {
-    id: "boba-official",
-    provider: "Boba Network",
     url: BOBA_RPC_URL,
-    sourceUrls: [chainlistSource, officialSource],
-    reviewedAt,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 10 },
   },
   {
-    id: "boba-alchemy",
-    provider: "Alchemy Public",
     url: "https://boba-mainnet.g.alchemy.com/public",
-    sourceUrls: [chainlistSource, "https://docs.alchemy.com/"],
-    reviewedAt,
     unsupportedMethods: filterMethods,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 10, maxLogBlockRange: 10 },
   },
 ];
 
+const BOBA_MAINNET_METADATA = [
+  {
+    id: "boba-tenderly",
+    provider: "Tenderly",
+    sourceUrls: [chainlistSource, "https://docs.tenderly.co/node-rpc/rpc-reference"],
+    reviewedAt,
+  },
+  {
+    id: "boba-official",
+    provider: "Boba Network",
+    sourceUrls: [chainlistSource, officialSource],
+    reviewedAt,
+  },
+  {
+    id: "boba-alchemy",
+    provider: "Alchemy Public",
+    sourceUrls: [chainlistSource, "https://docs.alchemy.com/"],
+    reviewedAt,
+  },
+] as const;
+
+const buildRegistry = (): readonly BobaPublicRpcEndpoint[] =>
+  BOBA_MAINNET_RUNTIME_ENDPOINTS.map((endpoint, index) => ({ ...BOBA_MAINNET_METADATA[index]!, ...endpoint }));
+
+export const BOBA_MAINNET_REGISTRY: readonly BobaPublicRpcEndpoint[] = /* @__PURE__ */ buildRegistry();
+
 const endpointUrls = (entries: readonly { readonly url: string }[]): readonly string[] => entries.map(({ url }) => url);
-export const BOBA_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(BOBA_MAINNET_REGISTRY);
+export const BOBA_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(BOBA_MAINNET_RUNTIME_ENDPOINTS);

@@ -1,7 +1,7 @@
 import type { HeadLagOptions, RpcPool } from "@smart-rpc/core";
 import { evmTransport, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
-import { PLASMA_MAINNET_REGISTRY } from "./registry.js";
+import { PLASMA_MAINNET_RUNTIME_ENDPOINTS } from "./registry.js";
 
 export const PLASMA_CHAIN_ID = 9745;
 export const PLASMA_MAINNET_CAIP = "eip155:9745";
@@ -26,7 +26,7 @@ export function plasma(options: PlasmaOptions = {}): RpcPool {
     ...options,
     chainId: PLASMA_CHAIN_ID,
     chainIds: [PLASMA_MAINNET_CAIP],
-    endpoints: options.endpoints ?? PLASMA_MAINNET_REGISTRY,
+    endpoints: options.endpoints ?? PLASMA_MAINNET_RUNTIME_ENDPOINTS,
     blockTimeMs: options.blockTimeMs ?? PLASMA_BLOCK_TIME_MS,
     headLag: options.headLag === false
       ? false

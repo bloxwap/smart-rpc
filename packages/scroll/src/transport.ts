@@ -1,7 +1,7 @@
 import type { RpcPool } from "@smart-rpc/core";
 import { evmTransport, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
-import { SCROLL_MAINNET_REGISTRY } from "./registry.js";
+import { SCROLL_MAINNET_RUNTIME_ENDPOINTS } from "./registry.js";
 
 export const SCROLL_CHAIN_ID = 534352;
 export const SCROLL_MAINNET_CAIP = "eip155:534352";
@@ -18,7 +18,7 @@ export function scroll(options: ScrollOptions = {}): RpcPool {
     ...options,
     chainId: SCROLL_CHAIN_ID,
     chainIds: [SCROLL_MAINNET_CAIP],
-    endpoints: options.endpoints ?? SCROLL_MAINNET_REGISTRY,
+    endpoints: options.endpoints ?? SCROLL_MAINNET_RUNTIME_ENDPOINTS,
     blockTimeMs: options.blockTimeMs ?? SCROLL_BLOCK_TIME_MS,
   });
 }

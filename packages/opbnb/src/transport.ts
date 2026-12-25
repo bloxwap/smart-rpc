@@ -1,7 +1,7 @@
 import type { RpcPool } from "@smart-rpc/core";
 import { evmTransport, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
-import { OPBNB_MAINNET_REGISTRY } from "./registry.js";
+import { OPBNB_MAINNET_RUNTIME_ENDPOINTS } from "./registry.js";
 
 export const OPBNB_CHAIN_ID = 204;
 export const OPBNB_MAINNET_CAIP = "eip155:204";
@@ -21,7 +21,7 @@ export function opbnb(options: OpBnbOptions = {}): RpcPool {
     ...options,
     chainId: OPBNB_CHAIN_ID,
     chainIds: [OPBNB_MAINNET_CAIP],
-    endpoints: options.endpoints ?? OPBNB_MAINNET_REGISTRY,
+    endpoints: options.endpoints ?? OPBNB_MAINNET_RUNTIME_ENDPOINTS,
     blockTimeMs: options.blockTimeMs ?? OPBNB_BLOCK_TIME_MS,
   });
 }

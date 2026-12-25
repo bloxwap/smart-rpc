@@ -1,6 +1,6 @@
 ---
 title: opBNB
-description: "opBNB mainnet transport (eip155:204) defaults, BSC settlement parent metadata, and verified archive routing."
+description: "opBNB mainnet transport (eip155:204) defaults, BSC settlement parent metadata, and provider capability configuration."
 ---
 
 ```ts
@@ -20,7 +20,7 @@ The private `@smart-rpc/opbnb` workspace package composes the shared Ethereum ad
 
 The [official network page](https://docs.bnbchain.org/bnb-opbnb/get-started/network-info/) advertises WSS generally. [PublicNode's own page and embedded endpoint configuration](https://opbnb.publicnode.com/) provide the explicit WSS URL and current HTTP hostname. The older `https://opbnb.publicnode.com` URL in network docs is the provider's landing page; it is not synthesized into a socket URL. NodeReal requires user-owned credentials and remains opt-in.
 
-The registry also includes thirdweb and Pocket Network over HTTP. dRPC was removed on 2026-11-17 after repeated balance-read timeouts; earlier log probes also failed. Numeric historical state routes only to thirdweb, whose `archive` flag was verified live on 2026-11-08 (block 1 plus five spread historical blocks on separate runs).
+`OPBNB_MAINNET_REGISTRY` includes four HTTP defaults: BNB Chain (`https://opbnb-mainnet-rpc.bnbchain.org`), Sentio (`https://opbnb.rpc.sentio.xyz`), PublicNode (`https://opbnb-rpc.publicnode.com`), and Pocket Network (`https://opbnb.api.pocket.network`). dRPC was removed on 2026-11-17 after repeated balance-read timeouts, and thirdweb was removed on 2026-12-08 after burst-rate-limit failures. None of the four public defaults enable `archive: true`; configure a dedicated archive endpoint for historical state reads.
 
 Default capabilities permit latest/pending reads and ordinary execution RPC. Other historical state, safe/finalized tags, debug/trace, HTTP batching, numeric state pinning and subscriptions require explicit provider configuration after verification. HTTP defaults never open a WebSocket. `OPBNB_MAINNET_WEBSOCKET_ENDPOINTS` records provider URLs; use the Ethereum adapter's dedicated WebSocket session API for notification subscriptions and reconnect/resubscribe behavior. op-node administrative/rollup APIs and sequencer feeds are not substitutes for execution RPC endpoints.
 

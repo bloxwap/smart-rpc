@@ -24,4 +24,4 @@ Verified live on 2026-12-17:
 | Mainnet | Toncenter | `https://toncenter.com/api/v2/jsonRPC` | `rps: 1, burst: 1` |
 | Testnet | Toncenter | `https://testnet.toncenter.com/api/v2/jsonRPC` | `rps: 1, burst: 1` |
 
-Keyed providers (`createProviders({ alchemy, drpc })`) expand automatically to TON mainnet and testnet ahead of public defaults, or pass a Toncenter `X-API-Key` header via `endpoints`.
+Keyed providers expand automatically ahead of public defaults: `createProviders({ drpc })` covers both TON mainnet and testnet, and `createProviders({ alchemy })` covers TON mainnet (or pass a Toncenter `X-API-Key` header via `endpoints`).

@@ -40,16 +40,6 @@ export interface PinConfig {
   skipPrecompiles: boolean;
 }
 
-/** One endpoint's head, as the scoreboard reports it. */
-export interface HeadReading {
-  readonly id: string;
-  readonly head: number;
-  /** Milliseconds since the head was seen. */
-  readonly ageMs: number;
-  /** False when no reference head is believed or this head is ignored as implausible. */
-  readonly trusted: boolean;
-}
-
 /** A block to pin to, and the endpoints known to hold it. */
 export interface PinTarget {
   readonly block: number;
@@ -58,13 +48,11 @@ export interface PinTarget {
 
 /** What the pin reads from the pool. */
 export interface PinSource {
-  /** Heads seen in the last `maxAgeMs`, capped at the pool's `staleMs`. */
-  heads: (maxAgeMs: number) => readonly HeadReading[];
-  /** Optional zero-allocation head visitor. */
-  forEachHead?: ((
+  /** Visit every head seen in the last `maxAgeMs`, capped at the pool's `staleMs`. */
+  forEachHead: (
     maxAgeMs: number,
     visit: (id: string, head: number, ageMs: number, trusted: boolean) => void,
-  ) => void) | undefined;
+  ) => void;
   /** Blocks behind the highest servable head that still pin. */
   maxLag: number;
   /** True when `id` may serve `method` now. */
@@ -72,7 +60,7 @@ export interface PinSource {
 }
 
 export function resolvePin(value: boolean | PinLatestOptions | undefined, skipPrecompiles = false): PinConfig {
-  const options = typeof value === "object" ? value : {};
+  const options = typeof value === "object" && value !== null ? value : {};
   const freshMs = options.freshMs ?? DEFAULT_PIN_FRESH_MS;
   if (!Number.isFinite(freshMs) || freshMs < 0) {
     throw new Error(`smart-rpc pin.freshMs must be a finite number, 0 or more, got ${String(freshMs)}.`);
@@ -275,13 +263,7 @@ export class LatestPin {
       if (ageMs <= this.#config.freshMs) fresh = true;
       if (head > top) top = head;
     };
-    if (this.#source.forEachHead) {
-      this.#source.forEachHead(Number.POSITIVE_INFINITY, accept);
-    } else {
-      for (const reading of this.#source.heads(Number.POSITIVE_INFINITY)) {
-        accept(reading.id, reading.head, reading.ageMs, reading.trusted);
-      }
-    }
+    this.#source.forEachHead(Number.POSITIVE_INFINITY, accept);
     if (!fresh || top < 0) return null;
     const cutoff = top - this.#source.maxLag;
     let floor = top;

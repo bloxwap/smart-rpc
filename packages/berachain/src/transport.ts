@@ -1,7 +1,7 @@
 import type { RpcPool } from "@smart-rpc/core";
 import { evmTransport, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
-import { BERACHAIN_MAINNET_REGISTRY } from "./registry.js";
+import { BERACHAIN_MAINNET_RUNTIME_ENDPOINTS } from "./registry.js";
 
 export const BERACHAIN_CHAIN_ID = 80094;
 export const BERACHAIN_MAINNET_CAIP = "eip155:80094";
@@ -18,7 +18,7 @@ export function berachain(options: BerachainOptions = {}): RpcPool {
     ...options,
     chainId: BERACHAIN_CHAIN_ID,
     chainIds: [BERACHAIN_MAINNET_CAIP],
-    endpoints: options.endpoints ?? BERACHAIN_MAINNET_REGISTRY,
+    endpoints: options.endpoints ?? BERACHAIN_MAINNET_RUNTIME_ENDPOINTS,
     blockTimeMs: options.blockTimeMs ?? BERACHAIN_BLOCK_TIME_MS,
   });
 }

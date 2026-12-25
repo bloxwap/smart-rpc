@@ -1,7 +1,7 @@
 import type { RpcPool } from "@smart-rpc/core";
 import { evmTransport, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
-import { SHAPE_MAINNET_REGISTRY } from "./registry.js";
+import { SHAPE_MAINNET_RUNTIME_ENDPOINTS } from "./registry.js";
 
 export const SHAPE_CHAIN_ID = 360;
 export const SHAPE_MAINNET_CAIP = "eip155:360";
@@ -18,7 +18,7 @@ export function shape(options: ShapeOptions = {}): RpcPool {
     ...options,
     chainId: SHAPE_CHAIN_ID,
     chainIds: [SHAPE_MAINNET_CAIP],
-    endpoints: options.endpoints ?? SHAPE_MAINNET_REGISTRY,
+    endpoints: options.endpoints ?? SHAPE_MAINNET_RUNTIME_ENDPOINTS,
     blockTimeMs: options.blockTimeMs ?? SHAPE_BLOCK_TIME_MS,
   });
 }

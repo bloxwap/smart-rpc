@@ -34,24 +34,37 @@ export interface XLayerPublicEndpoint extends EthereumEndpointConfig {
   readonly reviewedAt: string;
 }
 
-/**
- * Conservative client settings; unverified advanced features require explicit opt-in.
- * Archive flags and log ranges below come from live probes on 2026-11-08 (state at
- * block 1 and head-100k, and each provider's own range-limit error). Latest-state
- * pinning stays off, so these flags only open explicit historical reads.
- */
-export const XLAYER_MAINNET_REGISTRY: readonly XLayerPublicEndpoint[] = [
+const xlayerBlockTags = ["latest", "pending"] as const;
+
+const okxRuntime = (url: string): EthereumEndpointConfig => ({
+  url,
+  // Local defaults leave room for probes and other users of the same public IP.
+  rps: 2,
+  burst: 3,
+  providerGroup: XLAYER_PUBLIC_PROVIDER_GROUP,
+  providerBudget: XLAYER_PUBLIC_RPC_BUDGET,
+  supportedMethods: XLAYER_PUBLIC_METHODS,
+  capabilities: {
+    // Live probes served state at block 1 and head-100k; latest stays unpinned.
+    archive: true,
+    blockTags: xlayerBlockTags,
+    debug: false,
+    trace: false,
+    subscriptions: false,
+    pinning: false,
+    batch: false,
+    // Observed: "block range greater than 100 max".
+    maxLogBlockRange: 100,
+  },
+});
+
+/** @internal Runtime-only X Layer defaults without documentation provenance metadata. */
+export const XLAYER_MAINNET_RUNTIME_ENDPOINTS: readonly EthereumEndpointConfig[] = [
   {
     url: "https://xlayer-mainnet.rpc.sentio.xyz",
-    provider: "Sentio",
-    sourceUrls: [
-      "https://chainlist.org/chain/196",
-      "https://docs.sentio.xyz/docs/supported-network",
-    ],
-    reviewedAt: "2026-12-08",
     capabilities: {
       archive: true,
-      blockTags: ["latest", "pending"] as const,
+      blockTags: xlayerBlockTags,
       debug: false,
       trace: false,
       subscriptions: false,
@@ -63,13 +76,6 @@ export const XLAYER_MAINNET_REGISTRY: readonly XLayerPublicEndpoint[] = [
   },
   {
     url: "https://xlayer.drpc.org",
-    provider: "dRPC",
-    sourceUrls: [
-      "https://chainlist.org/chain/196",
-      "https://drpc.org/chainlist/xlayer-mainnet-rpc",
-      "https://drpc.org/docs/howitworks/ratelimiting",
-    ],
-    reviewedAt: "2026-12-08",
     unsupportedMethods: [
       "eth_newFilter",
       "eth_newBlockFilter",
@@ -80,7 +86,7 @@ export const XLAYER_MAINNET_REGISTRY: readonly XLayerPublicEndpoint[] = [
     ],
     capabilities: {
       archive: true,
-      blockTags: ["latest", "pending"] as const,
+      blockTags: xlayerBlockTags,
       debug: false,
       trace: false,
       subscriptions: false,
@@ -90,36 +96,62 @@ export const XLAYER_MAINNET_REGISTRY: readonly XLayerPublicEndpoint[] = [
       maxLogBlockRange: 100,
     },
   },
-  ...[
-    XLAYER_RPC_URL,
-    XLAYER_ALTERNATE_RPC_URL,
-  ].map((url) => ({
-    url,
-    provider: "OKX",
-    sourceUrls: [
-      "https://web3.okx.com/onchainos/dev-docs/xlayer/developer/build-on-xlayer/network-information",
-      "https://web3.okx.com/onchainos/dev-docs/xlayer/developer/rpc-endpoints/rpc-endpoints",
-    ],
-    reviewedAt: "2026-12-08",
-    // Local defaults leave room for probes and other users of the same public IP.
-    rps: 2,
-    burst: 3,
-    providerGroup: XLAYER_PUBLIC_PROVIDER_GROUP,
-    providerBudget: XLAYER_PUBLIC_RPC_BUDGET,
-    supportedMethods: XLAYER_PUBLIC_METHODS,
-    capabilities: {
-      // Live probes served state at block 1 and head-100k; latest stays unpinned.
-      archive: true,
-      blockTags: ["latest", "pending"] as const,
-      debug: false,
-      trace: false,
-      subscriptions: false,
-      pinning: false,
-      batch: false,
-      // Observed: "block range greater than 100 max".
-      maxLogBlockRange: 100,
-    },
-  })),
+  /* @__PURE__ */ okxRuntime(XLAYER_RPC_URL),
+  /* @__PURE__ */ okxRuntime(XLAYER_ALTERNATE_RPC_URL),
 ];
 
-export const XLAYER_MAINNET_ENDPOINTS: readonly string[] = XLAYER_MAINNET_REGISTRY.map(({ url }) => url);
+const okxSources = [
+  "https://web3.okx.com/onchainos/dev-docs/xlayer/developer/build-on-xlayer/network-information",
+  "https://web3.okx.com/onchainos/dev-docs/xlayer/developer/rpc-endpoints/rpc-endpoints",
+] as const;
+
+const XLAYER_MAINNET_METADATA = [
+  {
+    provider: "Sentio",
+    sourceUrls: [
+      "https://chainlist.org/chain/196",
+      "https://docs.sentio.xyz/docs/supported-network",
+    ],
+    reviewedAt: "2026-12-08",
+  },
+  {
+    provider: "dRPC",
+    sourceUrls: [
+      "https://chainlist.org/chain/196",
+      "https://drpc.org/chainlist/xlayer-mainnet-rpc",
+      "https://drpc.org/docs/howitworks/ratelimiting",
+    ],
+    reviewedAt: "2026-12-08",
+  },
+  {
+    provider: "OKX",
+    sourceUrls: okxSources,
+    reviewedAt: "2026-12-08",
+  },
+  {
+    provider: "OKX",
+    sourceUrls: okxSources,
+    reviewedAt: "2026-12-08",
+  },
+] as const;
+
+const buildRegistry = (): readonly XLayerPublicEndpoint[] =>
+  XLAYER_MAINNET_RUNTIME_ENDPOINTS.map((endpoint, index) => ({
+    ...XLAYER_MAINNET_METADATA[index]!,
+    ...endpoint,
+  }));
+
+/**
+ * Conservative client settings; unverified advanced features require explicit opt-in.
+ * Archive flags and log ranges below come from live probes on 2026-11-08 (state at
+ * block 1 and head-100k, and each provider's own range-limit error). Latest-state
+ * pinning stays off, so these flags only open explicit historical reads.
+ */
+export const XLAYER_MAINNET_REGISTRY: readonly XLayerPublicEndpoint[] =
+  /* @__PURE__ */ buildRegistry();
+
+const endpointUrls = (entries: readonly { readonly url: string }[]): readonly string[] =>
+  entries.map(({ url }) => url);
+
+export const XLAYER_MAINNET_ENDPOINTS: readonly string[] =
+  /* @__PURE__ */ endpointUrls(XLAYER_MAINNET_RUNTIME_ENDPOINTS);

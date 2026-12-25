@@ -1,7 +1,7 @@
 import type { RpcPool } from "@smart-rpc/core";
 import { evmTransport, type EthereumEndpoint, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
-import { MANTLE_MAINNET_REGISTRY, MANTLE_MAINNET_WS_URL, MANTLE_RPC_URL } from "./registry.js";
+import { MANTLE_MAINNET_RUNTIME_ENDPOINTS, MANTLE_MAINNET_WS_URL, MANTLE_RPC_URL } from "./registry.js";
 
 export const MANTLE_CHAIN_ID = 5000;
 export const MANTLE_MAINNET_CAIP = "eip155:5000";
@@ -19,7 +19,7 @@ export function mantle(options: MantleOptions = {}): RpcPool {
     ...options,
     chainId: MANTLE_CHAIN_ID,
     chainIds: [MANTLE_MAINNET_CAIP],
-    endpoints: (options.endpoints ?? MANTLE_MAINNET_REGISTRY).map(configurePublic),
+    endpoints: (options.endpoints ?? MANTLE_MAINNET_RUNTIME_ENDPOINTS).map(configurePublic),
     blockTimeMs: options.blockTimeMs ?? MANTLE_BLOCK_TIME_MS,
   });
 }
@@ -29,7 +29,7 @@ function configurePublic(endpoint: EthereumEndpoint): EthereumEndpoint {
   const parsed = new URL(config.url);
   const host = parsed.hostname.toLowerCase().replace(/\.$/, "");
   if (host !== "rpc.mantle.xyz" && host !== new URL(MANTLE_MAINNET_WS_URL).hostname) return endpoint;
-  const known = MANTLE_MAINNET_REGISTRY.find(({ url }) => url === MANTLE_RPC_URL)!;
+  const known = MANTLE_MAINNET_RUNTIME_ENDPOINTS.find(({ url }) => url === MANTLE_RPC_URL)!;
   return {
     ...known,
     ...config,

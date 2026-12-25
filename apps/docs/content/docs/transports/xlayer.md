@@ -13,16 +13,16 @@ const rpc = createSmartRpc({ transports: [xlayer()] });
 const block = await rpc.request({ chainId: "eip155:196", method: "eth_blockNumber" });
 ```
 
-The native currency is OKB with 18 decimals. The two default URLs are `https://rpc.xlayer.tech` and `https://xlayerrpc.okx.com`. [Network information](https://web3.okx.com/onchainos/dev-docs/xlayer/developer/build-on-xlayer/network-information) and [viem's chain definition](https://github.com/wevm/viem/blob/main/src/chains/definitions/xLayer.ts) record the identity and currency metadata.
+The native currency is OKB with 18 decimals. `XLAYER_MAINNET_REGISTRY` includes four defaults: Sentio (`https://xlayer-mainnet.rpc.sentio.xyz`), dRPC (`https://xlayer.drpc.org`), and OKX's two official URLs (`https://rpc.xlayer.tech` and `https://xlayerrpc.okx.com`). [Network information](https://web3.okx.com/onchainos/dev-docs/xlayer/developer/build-on-xlayer/network-information) and [viem's chain definition](https://github.com/wevm/viem/blob/main/src/chains/definitions/xLayer.ts) record the identity and currency metadata.
 
-Both public URLs share the documented 100 requests/second/IP allowance through `providerGroup: "xlayer-public"`. Local defaults additionally use 2 requests/second with a burst of 3 per URL. These conservative client settings are not a provider guarantee; other pools, processes and clients sharing the IP are outside this pool's accounting. Identity checks, probes and retries consume the same budgets as caller traffic. [RPC documentation](https://web3.okx.com/onchainos/dev-docs/xlayer/developer/rpc-endpoints/rpc-endpoints)
+Both OKX public URLs share the documented 100 requests/second/IP allowance through `providerGroup: "xlayer-public"`. Local defaults additionally use 2 requests/second with a burst of 3 per URL. These conservative client settings are not a provider guarantee; other pools, processes and clients sharing the IP are outside this pool's accounting. Identity checks, probes and retries consume the same budgets as caller traffic. [RPC documentation](https://web3.okx.com/onchainos/dev-docs/xlayer/developer/rpc-endpoints/rpc-endpoints)
 
 | Public default | Behavior |
 | --- | --- |
 | Health | `eth_blockNumber`; `txpool_content` is empty and `eth_protocolVersion` is zero by design |
 | Method support | Documented allowlist; debug tracing requires an explicit capability |
 | State | `latest`/`pending`. Historical state routes to OKX, dRPC and Sentio, which served state at block 1 and head-100k on 2026-11-08. Numeric pinning and safe/finalized tags require provider configuration |
-| Log ranges | `maxLogBlockRange` is 100 on OKX, dRPC and thirdweb and 1,000 on Sentio, each taken from that provider's own error. Wider ranges are rejected before sending |
+| Log ranges | `maxLogBlockRange` is 100 on OKX and dRPC and 1,000 on Sentio, each taken from that provider's own error. Wider ranges are rejected before sending |
 | Wire batches | Disabled until the provider is verified; no invented numeric batch limit |
 | WebSocket | Explicit URLs are exported separately; HTTP defaults do not enable subscriptions |
 

@@ -32,8 +32,10 @@ export function blockCadence(blockTimeMs: number, toleranceMs: number = DEFAULT_
   if (!(Number.isFinite(toleranceMs) && toleranceMs > 0)) {
     throw new Error(`smart-rpc lag tolerance must be a positive number of milliseconds, got ${String(toleranceMs)}.`);
   }
-  return {
-    maxLag: Math.max(1, Math.round(toleranceMs / blockTimeMs)),
-    maxUnitsPerSecond: (1_000 / blockTimeMs) * BLOCK_RATE_HEADROOM,
-  };
+  const maxLag = Math.max(1, Math.round(toleranceMs / blockTimeMs));
+  const maxUnitsPerSecond = (1_000 / blockTimeMs) * BLOCK_RATE_HEADROOM;
+  if (!Number.isSafeInteger(maxLag) || !Number.isFinite(maxUnitsPerSecond)) {
+    throw new Error(`smart-rpc blockTimeMs (${String(blockTimeMs)}) is too small for toleranceMs (${String(toleranceMs)}).`);
+  }
+  return { maxLag, maxUnitsPerSecond };
 }

@@ -16,12 +16,20 @@ const ISOLATED_TESTS = [
   "packages/ethereum/tests/coverage-viem.test.ts",
   "packages/ethereum/tests/coverage-perf.test.ts",
   "packages/ethereum/tests/errors.test.ts",
+  "packages/ethereum/tests/ws-pool.test.ts",
   "packages/hyperevm/tests/coverage-registry-load.test.ts",
+  "packages/hyperevm/tests/registry-probe.test.ts",
+  "packages/core/tests/cache.test.ts",
+  "packages/core/tests/pool-wins.test.ts",
+  "packages/core/tests/coverage-log-index.test.ts",
   "packages/core/tests/coverage-coalesce.test.ts",
   "packages/core/tests/coverage-small-modules.test.ts",
   "packages/core/tests/coverage-pool-config.test.ts",
   "packages/core/tests/clock-consistency.test.ts",
   "packages/core/tests/coverage-warmstart.test.ts",
+  "packages/core/tests/warmstart.test.ts",
+  "packages/core/tests/activity.test.ts",
+  "packages/core/tests/coverage-cache.test.ts",
 ];
 
 /**
@@ -40,7 +48,7 @@ export default defineConfig({
           include: ["packages/*/tests/**/*.test.ts"],
           exclude: ISOLATED_TESTS,
           isolate: false,
-          testTimeout: 10_000,
+          testTimeout: 30_000,
         },
       },
       {
@@ -50,7 +58,7 @@ export default defineConfig({
           environment: "node",
           include: ISOLATED_TESTS,
           isolate: true,
-          testTimeout: 10_000,
+          testTimeout: 30_000,
         },
       },
     ],

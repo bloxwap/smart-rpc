@@ -46,7 +46,6 @@
   --font-bloxwap-mono: "Bloxwap Mono", "Bloxwap Mono Fallback", "SF Mono", Menlo, Consolas;
   --f-sans: var(--font-sans);
   --f-mono: var(--font-mono);
-  --radius-full: var(--hig-radius-pill);
   --space-xs: var(--hig-space-xs);
   --space-sm: var(--hig-space-sm);
   --space-md: var(--hig-space-md);
@@ -58,11 +57,7 @@
   --space-5xl: var(--hig-space-section);
   --space-6xl: 4rem;
   --duration-fast: var(--hig-motion-duration-fast);
-  --duration-base: var(--hig-motion-duration-base);
-  --duration-slow: var(--hig-motion-duration-slow);
   --ease-spring: var(--hig-motion-easing-standard);
-  --ease-standard: ease-out;
-  --icon-sm: 12px;
   --icon-md: 16px;
   --docs-target-size: var(--hig-button);
   --control-h: var(--docs-target-size);

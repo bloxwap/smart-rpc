@@ -29,25 +29,38 @@ const reviewedAt = "2026-12-17";
  */
 const blockTags = ["latest","pending","safe","finalized","earliest"] as const;
 
-export const SHAPE_MAINNET_REGISTRY: readonly ShapePublicRpcEndpoint[] = [
+/** @internal Runtime-only defaults without documentation provenance metadata. */
+export const SHAPE_MAINNET_RUNTIME_ENDPOINTS: readonly EthereumEndpointConfig[] = [
   {
-    id: "shape-alchemy",
-    provider: "Alchemy Public",
     url: "https://shape-mainnet.g.alchemy.com/public",
-    sourceUrls: [chainlistSource, "https://docs.alchemy.com/"],
-    reviewedAt,
     unsupportedMethods: filterMethods,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 10, maxLogBlockRange: 10 },
   },
   {
-    id: "shape-official",
-    provider: "Shape",
     url: SHAPE_RPC_URL,
-    sourceUrls: [chainlistSource, officialSource],
-    reviewedAt,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 10 },
   },
 ];
 
+const SHAPE_MAINNET_METADATA = [
+  {
+    id: "shape-alchemy",
+    provider: "Alchemy Public",
+    sourceUrls: [chainlistSource, "https://docs.alchemy.com/"],
+    reviewedAt,
+  },
+  {
+    id: "shape-official",
+    provider: "Shape",
+    sourceUrls: [chainlistSource, officialSource],
+    reviewedAt,
+  },
+] as const;
+
+const buildRegistry = (): readonly ShapePublicRpcEndpoint[] =>
+  SHAPE_MAINNET_RUNTIME_ENDPOINTS.map((endpoint, index) => ({ ...SHAPE_MAINNET_METADATA[index]!, ...endpoint }));
+
+export const SHAPE_MAINNET_REGISTRY: readonly ShapePublicRpcEndpoint[] = /* @__PURE__ */ buildRegistry();
+
 const endpointUrls = (entries: readonly { readonly url: string }[]): readonly string[] => entries.map(({ url }) => url);
-export const SHAPE_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(SHAPE_MAINNET_REGISTRY);
+export const SHAPE_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(SHAPE_MAINNET_RUNTIME_ENDPOINTS);

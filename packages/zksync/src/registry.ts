@@ -32,55 +32,74 @@ const reviewedAt = "2026-12-17";
  */
 const blockTags = ["latest", "pending", "safe", "finalized"] as const;
 
-export const ZKSYNC_MAINNET_REGISTRY: readonly ZksyncPublicRpcEndpoint[] = [
+/** @internal Runtime-only defaults without documentation provenance metadata. */
+export const ZKSYNC_MAINNET_RUNTIME_ENDPOINTS: readonly EthereumEndpointConfig[] = [
   {
-    id: "zksync-drpc",
-    provider: "dRPC",
     url: "https://zksync.drpc.org",
-    webSocketUrl: "wss://zksync.drpc.org",
-    sourceUrls: [chainlistSource, "https://drpc.org/chainlist/zksync-mainnet-rpc", "https://drpc.org/docs/howitworks/ratelimiting"],
-    reviewedAt,
     unsupportedMethods: filterMethods,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: false, batch: true, maxBatchSize: 3, maxLogBlockRange: 100 },
   },
   {
-    id: "zksync-sentio",
-    provider: "Sentio",
     url: "https://zksync-era.rpc.sentio.xyz",
-    sourceUrls: [chainlistSource, "https://docs.sentio.xyz/docs/supported-network"],
-    reviewedAt,
     unsupportedMethods: filterMethods,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 5, maxLogBlockRange: 100 },
   },
   {
-    id: "zksync-official",
-    provider: "zkSync",
     url: ZKSYNC_RPC_URL,
-    webSocketUrl: "wss://mainnet.era.zksync.io/ws",
-    sourceUrls: [officialSource, chainlistSource],
-    reviewedAt,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 10 },
   },
   {
-    id: "zksync-tenderly",
-    provider: "Tenderly",
     url: "https://zksync.gateway.tenderly.co",
-    webSocketUrl: "wss://zksync.gateway.tenderly.co",
-    sourceUrls: [chainlistSource, "https://docs.tenderly.co/node-rpc/rpc-reference"],
-    reviewedAt,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 5 },
   },
   {
-    id: "zksync-pocket",
-    provider: "Pocket Network",
     url: "https://zksync-era.api.pocket.network",
-    webSocketUrl: "wss://zksync-era.api.pocket.network",
-    sourceUrls: [chainlistSource, "https://pocket.network/"],
-    reviewedAt,
     rps: 33,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: false, batch: true, maxBatchSize: 10 },
   },
 ];
 
+const ZKSYNC_MAINNET_METADATA = [
+  {
+    id: "zksync-drpc",
+    provider: "dRPC",
+    webSocketUrl: "wss://zksync.drpc.org",
+    sourceUrls: [chainlistSource, "https://drpc.org/chainlist/zksync-mainnet-rpc", "https://drpc.org/docs/howitworks/ratelimiting"],
+    reviewedAt,
+  },
+  {
+    id: "zksync-sentio",
+    provider: "Sentio",
+    sourceUrls: [chainlistSource, "https://docs.sentio.xyz/docs/supported-network"],
+    reviewedAt,
+  },
+  {
+    id: "zksync-official",
+    provider: "zkSync",
+    webSocketUrl: "wss://mainnet.era.zksync.io/ws",
+    sourceUrls: [officialSource, chainlistSource],
+    reviewedAt,
+  },
+  {
+    id: "zksync-tenderly",
+    provider: "Tenderly",
+    webSocketUrl: "wss://zksync.gateway.tenderly.co",
+    sourceUrls: [chainlistSource, "https://docs.tenderly.co/node-rpc/rpc-reference"],
+    reviewedAt,
+  },
+  {
+    id: "zksync-pocket",
+    provider: "Pocket Network",
+    webSocketUrl: "wss://zksync-era.api.pocket.network",
+    sourceUrls: [chainlistSource, "https://pocket.network/"],
+    reviewedAt,
+  },
+] as const;
+
+const buildRegistry = (): readonly ZksyncPublicRpcEndpoint[] =>
+  ZKSYNC_MAINNET_RUNTIME_ENDPOINTS.map((endpoint, index) => ({ ...ZKSYNC_MAINNET_METADATA[index]!, ...endpoint }));
+
+export const ZKSYNC_MAINNET_REGISTRY: readonly ZksyncPublicRpcEndpoint[] = /* @__PURE__ */ buildRegistry();
+
 const endpointUrls = (entries: readonly { readonly url: string }[]): readonly string[] => entries.map(({ url }) => url);
-export const ZKSYNC_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(ZKSYNC_MAINNET_REGISTRY);
+export const ZKSYNC_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(ZKSYNC_MAINNET_RUNTIME_ENDPOINTS);

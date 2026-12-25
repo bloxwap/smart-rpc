@@ -7,7 +7,7 @@
  * the heads its peers had already reported when its own head arrived, never with blocks produced after it
  * was last sampled. On a fast chain a head sampled a few seconds earlier is otherwise mistaken for lag.
  * Power-of-two-choices draws two candidates and keeps the lower score, with the in-flight penalty applied
- * inside {@link endpointScore}.
+ * inside {@link computeEndpointScore}.
  * @module
  */
 
@@ -377,18 +377,6 @@ export class Scoreboard {
   }
 
   /**
-   * Heads seen in the last `maxAgeMs`, capped at `staleMs`. `trusted` is false when no reference is believed
-   * or the head is ignored as implausible.
-   */
-  heads(maxAgeMs: number): { id: string; head: number; ageMs: number; trusted: boolean }[] {
-    const readings: { id: string; head: number; ageMs: number; trusted: boolean }[] = [];
-    this.forEachHead(maxAgeMs, (id, head, ageMs, trusted) => {
-      readings.push({ id, head, ageMs, trusted });
-    });
-    return readings;
-  }
-
-  /**
    * How long to wait before cloning a safe read.
    * Cold endpoints use `minDelay`. After a few samples, wait until the call is slower than `multiplier` times the tail.
    */
@@ -521,7 +509,7 @@ export class Scoreboard {
     const cached = view.lags?.[endpoint.index];
     if (cached !== undefined && cached >= 0) return cached;
     if (endpoint.head >= view.best) {
-      (view.lags ??= new Int32Array(this.#endpoints.length).fill(-1))[endpoint.index] = 0;
+      (view.lags ??= new Float64Array(this.#endpoints.length).fill(-1))[endpoint.index] = 0;
       return 0;
     }
     const staleMs = this.#options.staleMs;
@@ -546,7 +534,7 @@ export class Scoreboard {
       }
     }
     const lag = reference - endpoint.head;
-    (view.lags ??= new Int32Array(this.#endpoints.length).fill(-1))[endpoint.index] = lag;
+    (view.lags ??= new Float64Array(this.#endpoints.length).fill(-1))[endpoint.index] = lag;
     return lag;
   }
 
@@ -588,7 +576,7 @@ export class Scoreboard {
   ): number {
     if (!view || endpoint.head === null || view.best === null || view.allWithinMaxLag) return 1;
     if (view.liars.size > 0 && view.liars.has(endpoint)) {
-      return 1 + config.lagWeight * (endpoint.head - view.best);
+      return 1 + config.lagWeight * Math.max(1, Math.abs(endpoint.head - view.best));
     }
     // Every aligned peer sample satisfies aligned <= sample.head <= view.best, so lag <= view.best - endpoint.head.
     if (view.best - endpoint.head <= this.#options.maxLag) return 1;
@@ -738,7 +726,7 @@ interface HeadView {
   readonly best: number | null;
   readonly liars: ReadonlySet<EndpointState>;
   /** Time-aligned lag per endpoint index, allocated lazily when any endpoint trails past `maxLag`. */
-  lags: Int32Array | undefined;
+  lags: Float64Array | undefined;
   /** True when no endpoint is implausible and every recorded head is within `maxLag` of `best`. */
   readonly allWithinMaxLag: boolean;
 }

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { CopyTextButton } from "@/components/ui/copy-text-button";
+import { CHAIN_COUNTS } from "@/lib/chains";
 
 const FILE = "smart-rpc.ts";
 
@@ -77,7 +78,7 @@ export function HeroCode() {
       </pre>
       <p className="code-status">
         <span aria-hidden="true" />
-        22 chains · EVM, Solana &amp; Tron · tree-shakeable ESM
+        {CHAIN_COUNTS.all} chains · EVM, SVM, Tron, Bitcoin, TON &amp; XRPL · tree-shakeable ESM
       </p>
     </figure>
   );

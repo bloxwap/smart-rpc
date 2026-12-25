@@ -32,41 +32,10 @@ export interface BscPublicRpcEndpoint extends EthereumEndpointConfig {
 const chainList = "https://chainlist.org/chain/56";
 const networkDocs = "https://docs.bnbchain.org/bnb-smart-chain/developers/json_rpc/json-rpc-endpoint/";
 
-/**
- * Source-backed public HTTPS defaults. Optional capabilities are not inferred from chain compatibility.
- * `archive` is enabled only where repeated live probes (2026-11-08: block 1 plus five spread
- * historical blocks, on separate runs) returned historical state. Pocket answered those on BSC
- * but not consistently on its other chains' supplier sets, so it stays disabled there.
- */
-export const BSC_MAINNET_REGISTRY: readonly BscPublicRpcEndpoint[] = [
-  {
-    id: "bsc-sentio",
-    url: "https://bsc.rpc.sentio.xyz",
-    provider: "Sentio",
-    sourceUrls: [chainList, "https://docs.sentio.xyz/docs/supported-network"],
-    reviewedAt: "2026-12-08",
-    unsupportedMethods: [...BSC_EXTENSION_METHODS],
-    capabilities: {
-      archive: true,
-      pinning: false,
-      blockTags: ["latest", "pending"] as const,
-      debug: false,
-      trace: false,
-      subscriptions: false,
-      batch: false,
-      maxLogBlockRange: 1_000,
-    },
-  },
-  ...[
-    ["bnb-public-dataseed", "https://bsc-dataseed-public.bnbchain.org"],
-    ["bnb-dataseed", BSC_RPC_URL],
-    ["bnb-ninicoin-dataseed", "https://bsc-dataseed1.ninicoin.io"],
-  ].map(([id, url]) => ({
-    id: id!,
-    url: url!,
-    provider: "BNB Chain public dataseeds",
-    sourceUrls: [networkDocs, chainList],
-    reviewedAt: "2026-12-08",
+function buildRuntimeEndpoints(): readonly EthereumEndpointConfig[] {
+  const bscBlockTags = ["latest", "pending"] as const;
+  const dataseedRuntime = (url: string): EthereumEndpointConfig => ({
+    url,
     rps: 5,
     burst: 10,
     providerGroup: "bnb-public-dataseeds",
@@ -75,30 +44,101 @@ export const BSC_MAINNET_REGISTRY: readonly BscPublicRpcEndpoint[] = [
     capabilities: {
       archive: false,
       pinning: false,
-      blockTags: ["latest", "pending"] as const,
+      blockTags: bscBlockTags,
       debug: false,
       trace: false,
       subscriptions: false,
       batch: false,
     },
-  })),
+  });
+  return [
+    {
+      url: "https://bsc.rpc.sentio.xyz",
+      unsupportedMethods: [...BSC_EXTENSION_METHODS],
+      capabilities: {
+        archive: true,
+        pinning: false,
+        blockTags: bscBlockTags,
+        debug: false,
+        trace: false,
+        subscriptions: false,
+        batch: false,
+        maxLogBlockRange: 1_000,
+      },
+    },
+    dataseedRuntime("https://bsc-dataseed-public.bnbchain.org"),
+    dataseedRuntime(BSC_RPC_URL),
+    dataseedRuntime("https://bsc-dataseed1.ninicoin.io"),
+    {
+      url: "https://bsc-rpc.publicnode.com",
+      unsupportedMethods: [...BSC_EXTENSION_METHODS],
+      capabilities: {
+        archive: false,
+        pinning: false,
+        blockTags: bscBlockTags,
+        debug: false,
+        trace: false,
+        subscriptions: false,
+        batch: false,
+      },
+    },
+  ];
+}
+
+/** @internal Runtime-only BSC mainnet defaults without documentation provenance metadata. */
+export const BSC_MAINNET_RUNTIME_ENDPOINTS: readonly EthereumEndpointConfig[] =
+  /* @__PURE__ */ buildRuntimeEndpoints();
+
+const BSC_MAINNET_METADATA = [
+  {
+    id: "bsc-sentio",
+    provider: "Sentio",
+    sourceUrls: [chainList, "https://docs.sentio.xyz/docs/supported-network"],
+    reviewedAt: "2026-12-08",
+  },
+  {
+    id: "bnb-public-dataseed",
+    provider: "BNB Chain public dataseeds",
+    sourceUrls: [networkDocs, chainList],
+    reviewedAt: "2026-12-08",
+  },
+  {
+    id: "bnb-dataseed",
+    provider: "BNB Chain public dataseeds",
+    sourceUrls: [networkDocs, chainList],
+    reviewedAt: "2026-12-08",
+  },
+  {
+    id: "bnb-ninicoin-dataseed",
+    provider: "BNB Chain public dataseeds",
+    sourceUrls: [networkDocs, chainList],
+    reviewedAt: "2026-12-08",
+  },
   {
     id: "bsc-publicnode",
-    url: "https://bsc-rpc.publicnode.com",
     provider: "PublicNode",
     sourceUrls: [networkDocs, chainList, "https://bsc.publicnode.com/"],
     reviewedAt: "2026-12-08",
-    unsupportedMethods: [...BSC_EXTENSION_METHODS],
-    capabilities: {
-      archive: false,
-      pinning: false,
-      blockTags: ["latest", "pending"] as const,
-      debug: false,
-      trace: false,
-      subscriptions: false,
-      batch: false,
-    },
   },
-];
+] as const;
 
-export const BSC_MAINNET_ENDPOINTS: readonly string[] = BSC_MAINNET_REGISTRY.map(({ url }) => url);
+const buildRegistry = (): readonly BscPublicRpcEndpoint[] =>
+  BSC_MAINNET_RUNTIME_ENDPOINTS.map((endpoint, index) => ({
+    ...BSC_MAINNET_METADATA[index]!,
+    ...endpoint,
+  }));
+
+/**
+ * Source-backed public HTTPS defaults. Optional capabilities are not inferred from chain compatibility.
+ * `archive` is enabled only where repeated live probes (2026-11-08: block 1 plus five spread
+ * historical blocks, on separate runs) returned historical state. Pocket answered those on BSC
+ * but not consistently on its other chains' supplier sets, so it stays disabled there.
+ */
+export const BSC_MAINNET_REGISTRY: readonly BscPublicRpcEndpoint[] =
+  /* @__PURE__ */ buildRegistry();
+
+const endpointUrls = (entries: readonly { readonly url: string }[]): readonly string[] =>
+  entries.map(({ url }) => url);
+
+export const BSC_MAINNET_ENDPOINTS: readonly string[] =
+  /* @__PURE__ */ endpointUrls(BSC_MAINNET_RUNTIME_ENDPOINTS);

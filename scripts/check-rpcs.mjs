@@ -159,7 +159,7 @@ export async function loadRegistries(protocol, importModule = (specifier) => imp
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Pace requests across all networks belonging to a provider; do not spend bursts. */
-export function providerPacer(groups) {
+export function providerPacer(groups, { now = () => performance.now(), sleep: wait = sleep } = {}) {
   const providers = new Map();
   for (const group of groups) {
     for (const entry of group.entries) {
@@ -173,11 +173,11 @@ export function providerPacer(groups) {
   }
   return async (entry) => {
     const provider = providers.get(entry.providerGroup ?? entry.provider);
-    const now = performance.now();
-    const reserved = Math.max(now, provider.next);
+    const current = now();
+    const reserved = Math.max(current, provider.next);
     provider.next = reserved + provider.interval;
-    const delay = reserved - now;
-    if (delay > 0) await sleep(delay);
+    const delay = reserved - current;
+    if (delay > 0) await wait(delay);
   };
 }
 

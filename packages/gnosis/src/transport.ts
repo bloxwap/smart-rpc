@@ -1,6 +1,6 @@
 import type { RpcPool } from "@smart-rpc/core";
 import { evmTransport, type EthereumOptions } from "@smart-rpc/ethereum/evm";
-import { GNOSIS_MAINNET_REGISTRY } from "./registry.js";
+import { GNOSIS_MAINNET_RUNTIME_ENDPOINTS } from "./registry.js";
 
 export const GNOSIS_CHAIN_ID = 100;
 export const GNOSIS_MAINNET_CAIP = "eip155:100";
@@ -12,7 +12,7 @@ export interface GnosisOptions extends Omit<EthereumOptions, "chainId" | "chainI
 
 /** Gnosis execution JSON-RPC using the canonical adapter and shared pool policies. */
 export function gnosis(options: GnosisOptions = {}): RpcPool {
-  const endpoints = options.endpoints ?? GNOSIS_MAINNET_REGISTRY;
+  const endpoints = options.endpoints ?? GNOSIS_MAINNET_RUNTIME_ENDPOINTS;
   for (const endpoint of endpoints) {
     const url = new URL(typeof endpoint === "string" ? endpoint : endpoint.url);
     const hostname = url.hostname.toLowerCase().replace(/\.$/, "");

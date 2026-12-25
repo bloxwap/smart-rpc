@@ -1,7 +1,7 @@
 import type { RpcPool } from "@smart-rpc/core";
 import { evmTransport, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
-import { ZORA_MAINNET_REGISTRY } from "./registry.js";
+import { ZORA_MAINNET_RUNTIME_ENDPOINTS } from "./registry.js";
 
 export const ZORA_CHAIN_ID = 7777777;
 export const ZORA_MAINNET_CAIP = "eip155:7777777";
@@ -18,7 +18,7 @@ export function zora(options: ZoraOptions = {}): RpcPool {
     ...options,
     chainId: ZORA_CHAIN_ID,
     chainIds: [ZORA_MAINNET_CAIP],
-    endpoints: options.endpoints ?? ZORA_MAINNET_REGISTRY,
+    endpoints: options.endpoints ?? ZORA_MAINNET_RUNTIME_ENDPOINTS,
     blockTimeMs: options.blockTimeMs ?? ZORA_BLOCK_TIME_MS,
   });
 }

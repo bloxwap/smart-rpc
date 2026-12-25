@@ -32,54 +32,73 @@ const reviewedAt = "2026-12-17";
  */
 const blockTags = ["latest", "pending", "safe", "finalized"] as const;
 
-export const MEGAETH_MAINNET_REGISTRY: readonly MegaethPublicRpcEndpoint[] = [
+/** @internal Runtime-only defaults without documentation provenance metadata. */
+export const MEGAETH_MAINNET_RUNTIME_ENDPOINTS: readonly EthereumEndpointConfig[] = [
   {
-    id: "megaeth-drpc",
-    provider: "dRPC",
     url: "https://megaeth.drpc.org",
-    webSocketUrl: "wss://megaeth.drpc.org",
-    sourceUrls: [chainlistSource, "https://drpc.org/chainlist/megaeth-mainnet-rpc", "https://drpc.org/docs/howitworks/ratelimiting"],
-    reviewedAt,
     unsupportedMethods: filterMethods,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 3, maxLogBlockRange: 100 },
   },
   {
-    id: "megaeth-official",
-    provider: "MegaETH",
     url: MEGAETH_RPC_URL,
-    webSocketUrl: "wss://mainnet.megaeth.com/ws",
-    sourceUrls: [officialSource, chainlistSource],
-    reviewedAt,
     unsupportedMethods: filterMethods,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 10 },
   },
   {
-    id: "megaeth-sentio",
-    provider: "Sentio",
     url: "https://megaeth.rpc.sentio.xyz",
-    sourceUrls: [chainlistSource, "https://docs.sentio.xyz/docs/supported-network"],
-    reviewedAt,
     unsupportedMethods: filterMethods,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: false, batch: true, maxBatchSize: 5, maxLogBlockRange: 100 },
   },
   {
-    id: "megaeth-tenderly",
-    provider: "Tenderly",
     url: "https://megaeth.gateway.tenderly.co",
-    webSocketUrl: "wss://megaeth.gateway.tenderly.co",
-    sourceUrls: [chainlistSource, "https://docs.tenderly.co/node-rpc/rpc-reference"],
-    reviewedAt,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 10 },
   },
   {
-    id: "megaeth-globalstake",
-    provider: "GlobalStake",
     url: "https://rpc-megaeth-mainnet.globalstake.io",
-    sourceUrls: [officialSource, chainlistSource],
-    reviewedAt,
     capabilities: { blockTags, debug: false, trace: false, subscriptions: false, pinning: false, archive: true, batch: true, maxBatchSize: 10 },
   },
 ];
 
+const MEGAETH_MAINNET_METADATA = [
+  {
+    id: "megaeth-drpc",
+    provider: "dRPC",
+    webSocketUrl: "wss://megaeth.drpc.org",
+    sourceUrls: [chainlistSource, "https://drpc.org/chainlist/megaeth-mainnet-rpc", "https://drpc.org/docs/howitworks/ratelimiting"],
+    reviewedAt,
+  },
+  {
+    id: "megaeth-official",
+    provider: "MegaETH",
+    webSocketUrl: "wss://mainnet.megaeth.com/ws",
+    sourceUrls: [officialSource, chainlistSource],
+    reviewedAt,
+  },
+  {
+    id: "megaeth-sentio",
+    provider: "Sentio",
+    sourceUrls: [chainlistSource, "https://docs.sentio.xyz/docs/supported-network"],
+    reviewedAt,
+  },
+  {
+    id: "megaeth-tenderly",
+    provider: "Tenderly",
+    webSocketUrl: "wss://megaeth.gateway.tenderly.co",
+    sourceUrls: [chainlistSource, "https://docs.tenderly.co/node-rpc/rpc-reference"],
+    reviewedAt,
+  },
+  {
+    id: "megaeth-globalstake",
+    provider: "GlobalStake",
+    sourceUrls: [officialSource, chainlistSource],
+    reviewedAt,
+  },
+] as const;
+
+const buildRegistry = (): readonly MegaethPublicRpcEndpoint[] =>
+  MEGAETH_MAINNET_RUNTIME_ENDPOINTS.map((endpoint, index) => ({ ...MEGAETH_MAINNET_METADATA[index]!, ...endpoint }));
+
+export const MEGAETH_MAINNET_REGISTRY: readonly MegaethPublicRpcEndpoint[] = /* @__PURE__ */ buildRegistry();
+
 const endpointUrls = (entries: readonly { readonly url: string }[]): readonly string[] => entries.map(({ url }) => url);
-export const MEGAETH_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(MEGAETH_MAINNET_REGISTRY);
+export const MEGAETH_MAINNET_ENDPOINTS: readonly string[] = /* @__PURE__ */ endpointUrls(MEGAETH_MAINNET_RUNTIME_ENDPOINTS);

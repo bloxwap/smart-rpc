@@ -122,4 +122,4 @@ pnpm benchmark:core -- --scenario logs-cache --threads 1,2,4 --iterations 10000
 pnpm benchmark:core -- --scenario plan --threads 1,2,4 --iterations 1000000
 ```
 
-The manual Public RPC smoke workflow now collects repeated head/state/call measurements. Deterministic validation includes the full test suite, 100% coverage, typechecking, release build, and documentation checks. Live endpoint audits remain separate from CI unit tests.
+Live head/state/call verification runs locally on demand via `pnpm check:rpcs --samples 5 --state`. Deterministic validation includes the full test suite, 100% coverage, typechecking, release build, and documentation checks. Live endpoint audits remain separate from CI unit tests.

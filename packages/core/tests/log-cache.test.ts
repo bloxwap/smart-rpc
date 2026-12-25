@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 import {
   EndpointCapabilityError,
@@ -83,18 +83,33 @@ function logsNode(
   };
 }
 
+const openPools: RpcPool[] = [];
+
+afterEach(() => {
+  while (openPools.length > 0) openPools.pop()!.close();
+  vi.useRealTimers();
+});
+
 function opened(
   nodes: readonly PoolEndpointConfig[],
   overrides: Partial<PoolOptions> = {},
   policy: ChainPolicy = evmPolicy(1, true),
 ): RpcPool {
-  return pool(nodes, {
-    cache: { refreshInterval: false },
+  const cache =
+    overrides.cache === undefined
+      ? { refreshInterval: false as const }
+      : typeof overrides.cache === "object" && overrides.cache !== null
+        ? { refreshInterval: false as const, ...overrides.cache }
+        : overrides.cache;
+  const client = pool(nodes, {
     coalesce: true,
     race: false,
     routing: "best",
     ...overrides,
+    cache,
   }, policy);
+  openPools.push(client);
+  return client;
 }
 
 function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
@@ -105,12 +120,8 @@ function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
   return { promise, resolve };
 }
 
-async function until(condition: () => boolean, ms = 1_000): Promise<void> {
-  const deadline = Date.now() + ms;
-  while (!condition()) {
-    if (Date.now() > deadline) throw new Error("Condition not met in time.");
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
+async function settle(): Promise<void> {
+  for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
 }
 
 const TABLE = [
@@ -188,13 +199,25 @@ describe("pool rolling log cache", () => {
   test("refreshes a hot latest filter with only its missing tail", async () => {
     const head = { value: 100 };
     const node = logsNode("a", head, TABLE);
-    const client = opened([node.config], { cache: { hotMinReads: 1 } });
+    const refreshed = deferred<void>();
+    const client = opened([node.config], {
+      cache: { hotMinReads: 1 },
+      now: () => 0,
+      onEvent: (event) => {
+        if (event.type === "success" && event.method === "eth_getLogs" && node.count("eth_getLogs") === 2) {
+          refreshed.resolve();
+        }
+      },
+    });
     await client.probe();
     await client.request({ method: "eth_getLogs", params: [filter(90)] });
     const bytesBefore = client.cacheStats().bytes;
     head.value = 103;
     await client.probe();
-    await until(() => node.count("eth_getLogs") === 2 && client.cacheStats().bytes > bytesBefore);
+    await refreshed.promise;
+    await settle();
+    expect(node.count("eth_getLogs")).toBe(2);
+    expect(client.cacheStats().bytes).toBeGreaterThan(bytesBefore);
     expect(node.calls.filter((call) => call.method === "eth_getLogs").at(-1)?.params).toEqual([
       { ...filter(101, 103), address: ADDRESS.toLowerCase() },
     ]);
@@ -235,6 +258,7 @@ describe("pool rolling log cache", () => {
     const head = { value: 100 };
     let hash = "0xold";
     const gate = deferred<Record<string, unknown>[]>();
+    const tailStarted = deferred<void>();
     let delayTail = false;
     const node = logsNode("a", head, TABLE, (call) => {
       if (call.method === "eth_getBlockByNumber" || call.method === "eth_getBlockByHash") {
@@ -247,6 +271,7 @@ describe("pool rolling log cache", () => {
       if (request.method === "eth_getLogs" && delayTail) {
         delayTail = false;
         node.calls.push({ method: request.method, params: request.params, signal: options?.signal });
+        tailStarted.resolve();
         return gate.promise;
       }
       return baseCall(request, options);
@@ -262,7 +287,7 @@ describe("pool rolling log cache", () => {
     await client.probe();
     delayTail = true;
     const pending = client.request({ method: "eth_getLogs", params: [filter(90)] });
-    await until(() => node.count("eth_getLogs") === 2);
+    await tailStarted.promise;
     hash = "0xnew";
     await client.request({ method: "eth_getBlockByHash", params: [HASH, false] });
     gate.resolve([log(101, 0)]);
@@ -322,19 +347,21 @@ describe("pool rolling log cache", () => {
   test("cancels a foreground fetch without filling or starting its fallback", async () => {
     const head = { value: 100 };
     const gate = deferred<Record<string, unknown>[]>();
+    const started = deferred<void>();
     const node = logsNode("a", head, TABLE, () => gate.promise);
     const baseCall = node.config.call;
     node.config.call = (request, options) => request.method === "eth_getLogs"
       ? (() => {
           node.calls.push({ method: request.method, params: request.params, signal: options?.signal });
+          started.resolve();
           return gate.promise;
         })()
       : baseCall(request, options);
-    const client = opened([node.config], { cache: { hotMinReads: 1 } });
+    const client = opened([node.config], { cache: { hotMinReads: 1 }, now: () => 0 });
     await client.probe();
     const controller = new AbortController();
     const pending = client.request({ method: "eth_getLogs", params: [filter(90)], signal: controller.signal });
-    await until(() => node.count("eth_getLogs") === 1);
+    await started.promise;
     controller.abort();
     await expect(pending).rejects.toMatchObject({ name: "AbortError" });
     expect(node.calls.find((call) => call.method === "eth_getLogs")?.signal?.aborted).toBe(true);
@@ -344,6 +371,7 @@ describe("pool rolling log cache", () => {
   });
 
   test("suppresses background log reads without endpoint budget", async () => {
+    vi.useFakeTimers();
     let now = 0;
     const head = { value: 100 };
     const node = logsNode("budgeted", head, TABLE);
@@ -356,7 +384,8 @@ describe("pool rolling log cache", () => {
     now += 2_001;
     head.value = 101;
     await client.request({ method: "eth_blockNumber" });
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await vi.advanceTimersByTimeAsync(10);
+    await settle();
     expect(node.count("eth_getLogs")).toBe(1);
     expect(client.cacheStats()).toMatchObject({ refreshes: 0, entries: 1 });
     client.close();
@@ -365,7 +394,7 @@ describe("pool rolling log cache", () => {
   test("retains one batch operation ceiling across log fetches", async () => {
     const head = { value: 100 };
     const node = logsNode("a", head, TABLE);
-    const client = opened([node.config], { operationBudget: { maxRequests: 1 } });
+    const client = opened([node.config], { operationBudget: { maxRequests: 1 }, now: () => 0 });
     await client.probe();
     const results = await client.requestBatch([
       { method: "eth_getLogs", params: [filter(90)] },

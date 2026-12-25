@@ -111,11 +111,19 @@ export function defaultBurst(rps: number): number {
 }
 
 /** Validate a transport-wide `budget` option. `false` disables every budget. */
+export function resolveDefaultBudget(value: BudgetOptions, where?: string): BudgetConfig;
+export function resolveDefaultBudget(
+  value: BudgetOptions | false | undefined,
+  where?: string,
+): BudgetConfig | false | undefined;
 export function resolveDefaultBudget(
   value: BudgetOptions | false | undefined,
   where = "smart-rpc budget",
 ): BudgetConfig | false | undefined {
   if (value === false || value === undefined) return value;
+  if (typeof value !== "object" || value === null) {
+    throw new Error(`${where} must be a budget object, false, or undefined.`);
+  }
   return validBudget(value.rps, value.burst, where, value.costByMethod, value.defaultCost);
 }
 
@@ -169,8 +177,14 @@ function validBudget(
   costByMethod?: Readonly<Record<string, number>>,
   defaultCost?: number,
 ): BudgetConfig {
-  if (!(Number.isFinite(rps) && rps > 0)) throw new Error(`${where}.rps must be a finite number above 0.`);
+  if (!(Number.isFinite(rps) && rps > 0 && Number.isFinite(1_000 / rps))) {
+    throw new Error(`${where}.rps must be a finite number above 0.`);
+  }
   if (burst !== undefined && !(Number.isFinite(burst) && burst >= 1)) {
+    throw new Error(`${where}.burst must be a finite number of at least 1.`);
+  }
+  const resolvedBurst = burst ?? defaultBurst(rps);
+  if (!Number.isFinite(resolvedBurst)) {
     throw new Error(`${where}.burst must be a finite number of at least 1.`);
   }
   if (defaultCost !== undefined && !(Number.isFinite(defaultCost) && defaultCost > 0)) {
@@ -178,15 +192,23 @@ function validBudget(
   }
   let validatedCosts: Record<string, number> | undefined;
   if (costByMethod !== undefined) {
+    if (typeof costByMethod !== "object" || costByMethod === null || Array.isArray(costByMethod)) {
+      throw new Error(`${where}.costByMethod must be an object.`);
+    }
     validatedCosts = {};
     for (const [method, cost] of Object.entries(costByMethod)) {
       if (!(Number.isFinite(cost) && cost > 0)) {
         throw new Error(`${where}.costByMethod["${method}"] must be a finite number above 0.`);
       }
-      validatedCosts[method] = cost;
+      Object.defineProperty(validatedCosts, method, {
+        value: cost,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
     }
   }
-  const config: BudgetConfig = { rps, burst: burst ?? defaultBurst(rps) };
+  const config: BudgetConfig = { rps, burst: resolvedBurst };
   if (validatedCosts !== undefined) config.costByMethod = validatedCosts;
   if (defaultCost !== undefined) config.defaultCost = defaultCost;
   return config;
@@ -214,8 +236,12 @@ function admitCost(bucket: Bucket, cost: number): number {
   return Math.max(0, Math.min(cost, bucket.burst));
 }
 
-function bucketCost(bucket: Bucket | undefined, method: string | undefined): number | undefined {
-  if (!bucket) return undefined;
+function waitMs(bucket: Bucket, cost: BudgetCost): number {
+  const raw = Math.ceil(((admitCost(bucket, unitCost(bucket, cost)) - bucket.tokens) * 1_000) / bucket.rps);
+  return Number.isFinite(raw) ? raw : Number.MAX_SAFE_INTEGER;
+}
+
+function bucketCost(bucket: Bucket, method: string | undefined): number | undefined {
   if (method !== undefined && bucket.costByMethod !== undefined && Object.hasOwn(bucket.costByMethod, method)) {
     return bucket.costByMethod[method];
   }
@@ -292,23 +318,12 @@ export class Budgets {
   }
 
   /**
-   * Token cost for `method` on endpoint `id`.
-   * Uses the endpoint's `costByMethod[method] ?? defaultCost`, falling back to its provider group's cost, else `1`.
-   */
-  costFor(id: string, method?: string): number {
-    const own = bucketCost(this.#buckets.get(id), method);
-    if (own !== undefined) return own;
-    const group = this.#groups.get(id);
-    const shared = group === undefined ? undefined : this.#providers.get(group);
-    return bucketCost(shared, method) ?? 1;
-  }
-
-  /**
    * True when `cost` may go now. `reserve` tokens (in each bucket's units) must remain beyond the admitted cost;
    * background work passes `1` so a caller always keeps a token. A reserve is never clamped to capacity, so work
    * whose cost fills the bucket is never treated as spare.
    */
   has(id: string, cost: BudgetCost = 1, reserve = 0): boolean {
+    if ((typeof cost === "number" && !Number.isFinite(cost)) || !Number.isFinite(reserve)) return false;
     if (this.#limits.size === 0 && this.#buckets.size === 0 && this.#providers.size === 0) return true;
     if (this.heldMs(id) > 0) return false;
     // Runs for every candidate of every pick: the two buckets are read in place, without building arrays.
@@ -324,6 +339,7 @@ export class Budgets {
    * heavy method's sustained rate still matches the configured one.
    */
   take(id: string, cost: BudgetCost = 1): boolean {
+    if (typeof cost === "number" && !Number.isFinite(cost)) return false;
     if (this.heldMs(id) > 0) return false;
     const own = this.#own(id);
     const ownCost = own ? unitCost(own, cost) : 0;
@@ -348,17 +364,18 @@ export class Budgets {
   }
 
   refillMs(ids: Iterable<string>, cost: BudgetCost = 1): number {
+    if (typeof cost === "number" && !Number.isFinite(cost)) return 0;
     let soonest = Number.POSITIVE_INFINITY;
     for (const id of ids) {
       let wait = this.heldMs(id);
       const own = this.#own(id);
       if (own) {
-        const ownWait = Math.ceil(((admitCost(own, unitCost(own, cost)) - own.tokens) * 1_000) / own.rps);
+        const ownWait = waitMs(own, cost);
         if (ownWait > wait) wait = ownWait;
       }
       const shared = this.#shared(id);
       if (shared) {
-        const sharedWait = Math.ceil(((admitCost(shared, unitCost(shared, cost)) - shared.tokens) * 1_000) / shared.rps);
+        const sharedWait = waitMs(shared, cost);
         if (sharedWait > wait) wait = sharedWait;
       }
       if (wait < soonest) soonest = wait;
@@ -387,7 +404,7 @@ export class Budgets {
       if (now - limit.until > RATE_LIMIT_MAX_COOLDOWN_MS) limit.strikes = 0;
       limit.strikes += 1;
     }
-    const asked = Math.min(RATE_LIMIT_MAX_RETRY_AFTER_MS, Math.max(0, retryAfterMs));
+    const asked = retryAfterMs > 0 ? Math.min(RATE_LIMIT_MAX_RETRY_AFTER_MS, retryAfterMs) : 0;
     const backoff = held ? 0 : Math.min(RATE_LIMIT_MAX_COOLDOWN_MS, RATE_LIMIT_COOLDOWN_MS * 2 ** (limit.strikes - 1));
     limit.until = Math.max(limit.until, now + (asked > 0 ? asked : backoff));
     const cooldownMs = limit.until - now;
@@ -419,7 +436,7 @@ export class Budgets {
 
   #cut(bucket: Bucket, now: number): void {
     if (now - bucket.cutAt < CUT_WINDOW_MS) return;
-    bucket.rps = Math.max(bucket.baseRps * MIN_RATE_SHARE, bucket.rps * RATE_LIMIT_DECREASE);
+    bucket.rps = Math.max(Number.MIN_VALUE, bucket.baseRps * MIN_RATE_SHARE, bucket.rps * RATE_LIMIT_DECREASE);
     bucket.burst = scaledBurst(bucket);
     bucket.tokens = Math.min(bucket.tokens, 0);
     bucket.cutAt = now;

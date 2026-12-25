@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import type { RpcEvent } from "@smart-rpc/core";
 
 import {
@@ -16,6 +16,10 @@ import {
 } from "../src/index.js";
 
 const XLAYER_OFFICIAL_ENDPOINTS = [XLAYER_RPC_URL, XLAYER_ALTERNATE_RPC_URL];
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 interface Call {
   id: number;
@@ -130,6 +134,7 @@ describe("X Layer defaults", () => {
   });
 
   test("shares the 100-token public ceiling across both URLs, including explicit public configs", async () => {
+    vi.useFakeTimers();
     const mock = mockRpc();
     const client = xlayer({
       endpoints: XLAYER_OFFICIAL_ENDPOINTS.map((url, index) => ({
@@ -151,7 +156,12 @@ describe("X Layer defaults", () => {
         await client.request({ method: index % 2 === 0 ? "eth_blockNumber" : "eth_gasPrice" });
       }
       expect(new Set(mock.calls.map(({ url }) => url))).toEqual(new Set(XLAYER_OFFICIAL_ENDPOINTS));
-      await expect(client.request({ method: "eth_gasPrice" })).rejects.toThrow();
+      const overflow = client.request({ method: "eth_gasPrice" }).then(
+        () => null,
+        (error: unknown) => error,
+      );
+      await vi.advanceTimersByTimeAsync(10);
+      expect(await overflow).toBeInstanceOf(Error);
       expect(mock.calls).toHaveLength(100);
     } finally { client.close(); }
   });

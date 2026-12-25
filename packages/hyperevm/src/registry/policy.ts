@@ -64,11 +64,12 @@ const LAG_GRACE_BLOCKS = 2;
 /** Endpoints trailing more than 5 blocks (~5s on HyperEVM) in median lag are chronically stale. */
 export const MAX_ELIGIBLE_MEDIAN_LAG = 5;
 /** Cold-start `eth_chainId` pays first-connection TCP+TLS setup, so exclude it from latency scoring. */
-const LATENCY_EXCLUDED_METHODS: ReadonlySet<string> = new Set(["eth_chainId"]);
+const LATENCY_EXCLUDED_METHODS: ReadonlySet<string> = /* @__PURE__ */ new Set(["eth_chainId"]);
 
 function round(value: number, digits: number): number {
   const scale = 10 ** digits;
-  return Math.round(value * scale) / scale;
+  const scaled = value * scale;
+  return Number.isFinite(scaled) ? Math.round(scaled) / scale : value;
 }
 
 function median(values: readonly number[]): number | null {
@@ -85,14 +86,24 @@ function median(values: readonly number[]): number | null {
 export function endpointKey(url: string): string {
   try {
     const parsed = new URL(url);
-    if (parsed.pathname.length > 1 && parsed.pathname.endsWith("/")) {
-      parsed.pathname = parsed.pathname.replace(/\/+$/, "");
-    }
+    let end = parsed.pathname.length;
+    while (end > 1 && parsed.pathname.charCodeAt(end - 1) === 47) end -= 1;
+    if (end !== parsed.pathname.length) parsed.pathname = parsed.pathname.slice(0, end);
     parsed.hash = "";
     return parsed.href;
   } catch {
     return url;
   }
+}
+
+function maxOf(values: readonly number[]): number | null {
+  if (values.length === 0) return null;
+  let best = values[0]!;
+  for (let i = 1; i < values.length; i += 1) {
+    const value = values[i]!;
+    if (value > best) best = value;
+  }
+  return best;
 }
 
 function methodMedians(observations: readonly ProbeObservation[]): { typical: number | null; tail: number | null } {
@@ -101,7 +112,7 @@ function methodMedians(observations: readonly ProbeObservation[]): { typical: nu
   for (const observation of observations) {
     if (!observation.ok || !observation.chainIdOk) continue;
     for (const [method, sample] of Object.entries(observation.methods)) {
-      if (!sample.ok || LATENCY_EXCLUDED_METHODS.has(method)) continue;
+      if (!sample.ok || LATENCY_EXCLUDED_METHODS.has(method) || !Number.isFinite(sample.ms) || sample.ms < 0) continue;
       const list = byMethod.get(method) ?? [];
       list.push(sample.ms);
       byMethod.set(method, list);
@@ -115,8 +126,8 @@ function methodMedians(observations: readonly ProbeObservation[]): { typical: nu
     if (value !== null) medians.push(value);
   }
   return {
-    typical: medians.length === 0 ? null : Math.max(...medians),
-    tail: samples.length === 0 ? null : Math.max(...samples),
+    typical: maxOf(medians),
+    tail: maxOf(samples),
   };
 }
 
@@ -159,7 +170,7 @@ function applyShareCap(rows: RegistryRanking[], policy: RankPolicy): void {
   const newWeight = fresh.reduce((sum, row) => sum + row.weight, 0);
   if (oldWeight <= 0 || newWeight <= 0) return;
   const share = newWeight / (oldWeight + newWeight);
-  if (share <= policy.maxNewNodeShare) return;
+  if (!(policy.maxNewNodeShare > 0 && policy.maxNewNodeShare < 1) || share <= policy.maxNewNodeShare) return;
   const allowed = (policy.maxNewNodeShare / (1 - policy.maxNewNodeShare)) * oldWeight;
   const scale = allowed / newWeight;
   for (const row of fresh) row.weight = round(row.weight * scale, 4);
@@ -190,7 +201,11 @@ export function rankRegistry<T extends { readonly url: string }>(
     const last = times[times.length - 1];
     const span = first !== undefined && last !== undefined ? last - first : 0;
     const { typical, tail } = methodMedians(mine);
-    const lag = median(mine.map((observation) => observation.lag).filter((value): value is number => value !== null));
+    const lag = median(
+      mine
+        .map((observation) => observation.lag)
+        .filter((value): value is number => typeof value === "number" && Number.isFinite(value)),
+    );
     const established = successes.length >= policy.minObservations && span >= policy.minSpanMs && uptime >= policy.minUptime;
     const precompileOk = latestPrecompile(mine);
     const eligible =

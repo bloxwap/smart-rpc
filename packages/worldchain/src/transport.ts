@@ -1,7 +1,7 @@
 import type { RpcPool } from "@smart-rpc/core";
 import { evmTransport, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
-import { WORLDCHAIN_MAINNET_REGISTRY } from "./registry.js";
+import { WORLDCHAIN_MAINNET_RUNTIME_ENDPOINTS } from "./registry.js";
 
 export const WORLDCHAIN_CHAIN_ID = 480;
 export const WORLDCHAIN_MAINNET_CAIP = "eip155:480";
@@ -18,7 +18,7 @@ export function worldchain(options: WorldchainOptions = {}): RpcPool {
     ...options,
     chainId: WORLDCHAIN_CHAIN_ID,
     chainIds: [WORLDCHAIN_MAINNET_CAIP],
-    endpoints: options.endpoints ?? WORLDCHAIN_MAINNET_REGISTRY,
+    endpoints: options.endpoints ?? WORLDCHAIN_MAINNET_RUNTIME_ENDPOINTS,
     blockTimeMs: options.blockTimeMs ?? WORLDCHAIN_BLOCK_TIME_MS,
   });
 }

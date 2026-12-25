@@ -1,7 +1,7 @@
 import type { RpcPool } from "@smart-rpc/core";
 import { evmTransport, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
-import { LINEA_MAINNET_REGISTRY } from "./registry.js";
+import { LINEA_MAINNET_RUNTIME_ENDPOINTS } from "./registry.js";
 
 export const LINEA_CHAIN_ID = 59144;
 export const LINEA_MAINNET_CAIP = "eip155:59144";
@@ -18,7 +18,7 @@ export function linea(options: LineaOptions = {}): RpcPool {
     ...options,
     chainId: LINEA_CHAIN_ID,
     chainIds: [LINEA_MAINNET_CAIP],
-    endpoints: options.endpoints ?? LINEA_MAINNET_REGISTRY,
+    endpoints: options.endpoints ?? LINEA_MAINNET_RUNTIME_ENDPOINTS,
     blockTimeMs: options.blockTimeMs ?? LINEA_BLOCK_TIME_MS,
   });
 }

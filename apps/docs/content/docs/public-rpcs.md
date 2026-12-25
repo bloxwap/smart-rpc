@@ -15,11 +15,11 @@ Candidates were collected from [Chainlist](https://chainlist.org), official netw
 
 The defaults are general-purpose HTTP endpoints that do not need an account or API key. WebSocket URLs may be retained as documented metadata, but are not added to HTTP pools. Transaction-only relays, free account plans, placeholder URLs, and services that could not be substantiated are not silently added. Low-allowance services such as 1RPC remain opt-in rather than defaults.
 
-`rps` and `burst` are local token-bucket settings, not provider promises. Calls, identity checks, retries, and probes spend the same tokens within a pool. Multiple pools, applications, or machines sharing an IP do not share this budget. Where numeric public limits are undocumented, chain registries leave them unspecified rather than inventing them. Pocket Network's gateway publishes 2,000 requests per IP per minute; registries that set a Pocket budget use `rps: 33` (Ethereum, Arbitrum, Base, OP Mainnet, Ink and Robinhood). NOWNodes publishes 5 RPS (`rps: 5, burst: 5`).
+`rps` and `burst` are local token-bucket settings, not provider promises. Calls, identity checks, retries, and probes spend the same tokens within a pool. Multiple pools, applications, or machines sharing an IP do not share this budget. Where numeric public limits are undocumented, chain registries leave them unspecified rather than inventing them. Pocket Network's gateway publishes 2,000 requests per IP per minute; registries that apply that gateway limit use `rps: 33` (Tron, Scroll, zkSync Era, Metis, and Manta Pacific), while HyperEVM caps Pocket conservatively at `rps: 10, burst: 20`, Solana uses `rps: 3, burst: 3`, and Celo and opBNB leave Pocket unbudgeted.
 
 An HTTP 429 or other rate-limit answer does not eject an endpoint or change its score. The pool skips that endpoint for its `Retry-After` (or a cooldown that starts at 1s), halves its local rate, and lets the rate recover with successful use. An endpoint without a configured budget gets a temporary learned one. See [Defaults](/docs/reference/#defaults).
 
-Batch policy: `batch: true` with a `maxBatchSize` is set only where the provider documents a limit, returns one in an error, or repeated live probes passed that size. That covers every endpoint on Ethereum, Base, Arbitrum, OP Mainnet, Ink, Robinhood and Monad (plus eligible batch-capable endpoints on HyperEVM and Tron). dRPC entries use 3, Sentio entries use 5 (10-item batches return HTTP 429 on Sentio), Monad Foundation's documented 100, and the others 10. Other registries keep `batch: false` until their providers are probed. These flags only cap batching; it applies only when the caller enables it on the transport.
+Batch policy: `batch: true` with a `maxBatchSize` is set only where the provider documents a limit, returns one in an error, or repeated live probes passed that size. That currently covers 45 of the 68 registries (Ethereum, Base, Arbitrum, OP Mainnet, Ink, Robinhood, Monad, HyperEVM, Tron, the 31 EVM chains added in v0.9.0–v0.10.0, and Bitcoin mainnet/testnet3). dRPC entries and Ronin's official RPC use 3, Sentio entries (10-item batches return HTTP 429 on Sentio) and Tenderly on Boba, Sonic, Unichain, and zkSync Era use 5, Monad Foundation uses its documented 100, and the others use 10. The remaining 23 registries keep `batch: false` until their providers are probed. These flags only cap batching; it applies only when the caller enables it on the transport.
 
 ## Registry exports
 
@@ -101,9 +101,9 @@ The corresponding `*_ENDPOINTS` exports retain the existing public APIs. Ethereu
 ## Provider-specific restrictions
 
 - dRPC public endpoints exclude the six stateful filter methods documented in its [public-node rules](https://drpc.org/docs/howitworks/ratelimiting). If enabling EVM batches for a pool containing dRPC, use `batch: { batchSize: 3 }` rather than unrestricted batching. Registries that enable dRPC batches record its documented 3-item batch limit as `maxBatchSize: 3`, and most registries record its observed keyless 100-block log span as `maxLogBlockRange: 100`.
-- Ethereum's Tenderly and NOWNodes endpoints exclude `eth_getLogs`. Tenderly's [public log-result limit](https://docs.tenderly.co/node-rpc/overview#public-endpoint-limits) can make a valid large query look like invalid parameters, and NOWNodes timed out even on single-block log queries. Base's official RPC also excludes `eth_getLogs`, which it answers with 429.
+- Ethereum's Tenderly endpoint excludes `eth_getLogs`: Tenderly's [public log-result limit](https://docs.tenderly.co/node-rpc/overview#public-endpoint-limits) can make a valid large query look like invalid parameters. Base's official RPC also excludes `eth_getLogs`, which it answers with 429.
 - BNB dataseeds retain their shared provider budget, `eth_getLogs` exclusion, and BSC extension-method exclusions. Other chain-specific unsupported methods and conservative capabilities remain in their registries.
-- opBNB and Mantle dRPC endpoints were removed after repeated state-read failures on 2026-11-17. BSC's Pocket endpoint excludes `eth_getLogs`, because its suppliers refuse log filters without an `address`.
+- opBNB and Mantle dRPC endpoints were removed after repeated state-read failures on 2026-11-17.
 - These endpoints were removed on 2026-11-08 after repeated live checks: Celo's dRPC mainnet endpoint (intermittent `-32601` on core reads), Polygon's ZAN endpoint (rejects keyless `eth_getLogs` and throttles at about 2 requests/s), Ink's dRPC endpoint (persistent HTTP 500s), Robinhood's thirdweb endpoint (about 7 blocks stale, with 429s), Etherlink's dRPC endpoint (up to 24 blocks stale), Plasma's and Solana mainnet's Tatum endpoints (5 requests/minute keyless), and Solana testnet's Web3CDN endpoint (unreachable). Polygon QuickNode, Celo thirdweb, Ink Pocket, Robinhood GlobalStake and Plasma Tenderly replaced the first five.
 - Solana's official public clusters retain conservative budgets based on the [published cluster limits](https://solana.com/docs/references/clusters). Pocket excludes `getTokenAccountsByOwner`, which its public gateway documents as unreliable. PublicNode's keyless Solana gateways exclude token-gated indexed methods (`getProgramAccounts`, `getTokenAccounts*`, `getTokenSupply`, `getTokenLargestAccounts`, `getSupply`, `getLargestAccounts`), which return `-32602` without a personal token. Pocket also excludes `getProgramAccounts`. Tatum is excluded from all keyless defaults: its [gateway restrictions](https://docs.tatum.io/docs/gateway-limits) require a paid plan for Solana balances and EVM calls. Web3CDN testnet was removed as unreachable.
 - Some refusals depend on the request rather than the method, so no registry flag can express them: PublicNode answers address-less `eth_getLogs` with `-32701 Please specify an address`, Pocket refuses some log filters without an `address` or over its "deliverable ceiling" (the reason is in the JSON-RPC error `data`), and Sentio endpoints answer log ranges over 1,000 blocks with HTTP 429 and a non-JSON-RPC body. The pool classifies these as provider restrictions: the call fails over with no breaker strike or score change, and that endpoint does not lead the same request shape again for 60 seconds. The `unsupportedMethods` workarounds above remain valid; they save the round trip.
@@ -112,30 +112,39 @@ The corresponding `*_ENDPOINTS` exports retain the existing public APIs. Ethereu
 
 ## Head freshness
 
-Lag tolerance follows each chain's block time. A transport that declares `blockTimeMs` gets a `maxLag` of about one second of blocks (at least 1) and a head-growth ceiling of the block rate plus 25%. Past `maxLag`, an endpoint does not lead, race or hedge reads at the head while a fresh endpoint can serve them. Block times were measured on 2026-11-08 from block timestamps 100 and 1,000 blocks apart, and from `getRecentPerformanceSamples` on Solana.
+Lag tolerance follows each chain's block, slot, or ledger cadence. A transport that declares `blockTimeMs` (or `slotTimeMs`) gets a `maxLag` of about one second of units (at least 1) and a head-growth ceiling of the production rate plus 25%. Past `maxLag`, an endpoint does not lead, race or hedge reads at the head while a fresh endpoint can serve them. Cadences come from measured on-chain block/slot intervals and network specifications across all 57 built-in chains:
 
-| Network | Block time | Default `maxLag` |
+| Network | Block / slot time | Default `maxLag` |
 | --- | ---: | ---: |
-| Robinhood Chain | 100ms | 10 |
+| Robinhood Chain, Somnia | 100ms | 10 |
 | Elysium | 120ms | 8 |
 | Base | 200ms | 5 |
 | Solana (all clusters) | 220ms slots | 5 |
 | Arbitrum One, opBNB | 250ms | 4 |
 | Monad | 300ms | 3 |
+| Eclipse (mainnet & testnet) | 350ms slots | 3 |
+| Plume | 400ms | 3 |
 | BNB Smart Chain | 450ms | 2 |
-| Arc, Tempo | 500ms | 2 |
-| Avalanche C-Chain, Celo, Ink, X Layer, HyperEVM, Flare, Plasma, Unichain, zkSync Era, MegaETH | 1s | 1 |
+| Arc, Cronos, Tempo | 500ms | 2 |
+| Stable | 700ms | 1 |
+| Flow EVM | 800ms | 1 |
+| ApeChain, Avalanche C-Chain, Celo, Flare, HyperEVM, Ink, Katana, MegaETH, Mythos, Plasma, Unichain, X Layer, zkSync Era | 1s | 1 |
 | Etherlink | 1.2s | 1 |
 | Polygon, Sonic | 1.5s | 1 |
-| OP Mainnet, Mantle, World Chain, Linea, Berachain, Scroll | 2s | 1 |
-| Gnosis | 5s slots | 1 |
-| Ethereum | 12s slots | 1 |
+| Morph | 1.8s | 1 |
+| Berachain, BOB, Boba Network, Doma, Gensyn, Linea, Mantle, Mode, OP Mainnet, Ronin, Scroll, Shape, Soneium, World Chain, Zircuit, Zora | 2s | 1 |
+| Tron (all networks) | 3s | 1 |
+| XRP Ledger (mainnet & testnet) | 4s ledgers | 1 |
+| Gnosis (5s slots), TON (mainnet & testnet, 5s masterchain blocks) | 5s | 1 |
+| Manta Pacific | 10s | 1 |
+| Ethereum (12s slots), Metis | 12s | 1 |
+| Bitcoin (mainnet, testnet, testnet4) | 600s | 1 |
 
-Pass `blockTimeMs` (or `slotTimeMs` for Solana) to a factory to change the cadence, or `headLag: { maxLag }` to set the tolerance directly; an explicit `maxLag` always wins.
+Pass `blockTimeMs` (or `slotTimeMs` for Solana and Eclipse) to a factory to change the cadence, or `headLag: { maxLag }` to set the tolerance directly; an explicit `maxLag` always wins.
 
 ## HyperEVM ranking
 
-HyperEVM mainnet keeps its persisted historical ranking. `packages/hyperevm/registry/mainnet.json` contains eligibility, rank, weight, and summary statistics for the six retained sources; `history.json` contains only their retained rolling observations. Only eligible endpoints with positive weights enter the default pool. Fresh HyperEVM default pools use `coldStart: "ordered"` until a request-latency sample or restored score exists, then resume weighted routing. HyperEVM weights are priors (`weighting: "prior"`): each fades to neutral over the endpoint's first five live latency samples. Custom endpoint lists keep weighted startup by default; identity verification, capabilities, health, and budgets apply in both modes. Source URLs, capabilities, unsupported methods, and request budgets remain in `src/registry.ts`, so a ranking refresh cannot rewrite operator-reviewed settings. Testnet retains neutral weight 1. The live probe caps its 999-block log page at each endpoint's declared `maxLogBlockRange`, so a documented provider limit (official RPC: 50 blocks, dRPC free plan: 100) is not counted as downtime.
+HyperEVM mainnet keeps its persisted historical ranking. `packages/hyperevm/registry/mainnet.json` contains eligibility, rank, weight, and summary statistics for the eight retained sources (seven eligible); `history.json` contains only their retained rolling observations. Only eligible endpoints with positive weights enter the default pool. Fresh HyperEVM default pools use `coldStart: "ordered"` until a request-latency sample or restored score exists, then resume weighted routing. HyperEVM weights are priors (`weighting: "prior"`): each fades to neutral over the endpoint's first five live latency samples. Custom endpoint lists keep weighted startup by default; identity verification, capabilities, health, and budgets apply in both modes. Source URLs, capabilities, unsupported methods, and request budgets remain in `src/registry.ts`, so a ranking refresh cannot rewrite operator-reviewed settings. Testnet retains neutral weight 1. The live probe caps its 999-block log page at each endpoint's declared `maxLogBlockRange`, so a documented provider limit (official RPC: 50 blocks, dRPC free plan: 100) is not counted as downtime.
 
 Rankings are refreshed separately by the weekly/manual **Rank HyperEVM registry** workflow, which opens a pull request rather than pushing to `main`. To explicitly rerun the live maintenance probe without writing, use `pnpm rank:hyperevm --dry-run`. `pnpm rank:hyperevm --fixtures <observation.json> --dry-run` replays historical fixtures without network access. Neither command is part of normal CI.
 
@@ -182,6 +191,6 @@ pnpm check:rpcs --protocol solana
 pnpm check:rpcs --help
 ```
 
-The checker sends read-only identity and head requests against the built registries. Add `--state` for balance and EVM call access, and `--samples` for repeated latency measurements. It uses bounded timeouts, paces requests across networks by provider, and emits JSON results. Exit status is 0 when all checks pass, 1 when an endpoint fails, and 2 for invalid arguments or a missing/invalid build. Network, DNS, authentication, rate-limit, malformed-response, and chain-identity failures should be interpreted separately; a blocked local network is not evidence of a permanent provider outage.
+The checker sends read-only identity and head requests against the 53 supported built registries (51 EVM chains, Solana, and Eclipse; Tron, Bitcoin, TON, and XRPL are not included—run `pnpm check:rpcs --help` for the exact list). Add `--state` for balance and EVM call access, and `--samples` for repeated latency measurements. It uses bounded timeouts, paces requests across networks by provider, and emits JSON results. Exit status is 0 when all checks pass, 1 when an endpoint fails, and 2 for invalid arguments or a missing/invalid build. Network, DNS, authentication, rate-limit, malformed-response, and chain-identity failures should be interpreted separately; a blocked local network is not evidence of a permanent provider outage.
 
 Refresh an endpoint by reviewing its operator's current documentation, checking its network identity and head, recording source URLs and review date, and updating budgets or unsupported methods as needed. Keep the five-endpoint cap, and keep keys and transaction-only services out of default pools.

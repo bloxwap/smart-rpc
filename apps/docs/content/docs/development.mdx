@@ -46,10 +46,10 @@ The package publishes only `dist` and its package metadata. `viem` remains an ex
 
 ## Automation
 
-- **CI** installs dependencies, typechecks, tests, and builds library workspaces.
-- **Docs** validates the Fumadocs content and static export on documentation changes.
-- **Bundle** packs the published package, installs it in a clean consumer, and imports root and chain subpaths.
-- **Deploy docs** publishes the static export to GitHub Pages from `main`.
-- **Release** builds the package and uses Changesets for version pull requests and npm publishing.
-- **Public RPC smoke** provides opt-in live endpoint verification without making normal CI depend on public services.
-- **Rank HyperEVM registry** opens a bounded weekly registry-update pull request.
+- **CI** (`ci.yml`) installs workspace dependencies (excluding the docs app), builds `@bloxwap/smart-rpc`, typechecks, runs the full Vitest suite with 100% V8 coverage, runs script tests, runs `npm pack --dry-run` on `packages/smart-rpc`, and checks Changeset status on PRs.
+- **Docs** (`docs.yml`) typechecks and builds the Fumadocs static export on documentation changes (alongside a release security scan on non-PR runs) and deploys `apps/docs/out` to GitHub Pages on `main` or manual dispatch.
+- **Release** (`release.yml`) runs a release security scan, opens or updates the Changesets version PR when changesets are present, or builds, packs, and publishes `@bloxwap/smart-rpc` to npm via OIDC trusted publishing with provenance and creates the GitHub release.
+- **Rank HyperEVM registry** (`rank-registry.yml`) runs a bounded weekly/manual HyperEVM mainnet probe and opens a pull request updating `packages/hyperevm/registry/mainnet.json` and `history.json`.
+- **Security scans** (`security-pr.yml`, `security-nightly.yml`, `security-weekly.yml`) run PR security gates, nightly secrets/dependency/workflow-lint scans, and weekly report-only Semgrep SAST scans.
+
+Live public RPC verification (`pnpm check:rpcs`, `pnpm benchmark:rpcs`) is run locally on demand and is intentionally separate from CI so builds never depend on public endpoint availability.

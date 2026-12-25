@@ -28,7 +28,7 @@ The source links below are operated by the providers themselves. Only one hostna
 
 Known limits should be represented in endpoint configuration when supported. Conservative client token buckets are application defaults, not promises that providers allow that rate. Per-IP/day, byte, method, CU, and aggregate-across-process quotas cannot be fully enforced by a single per-instance RPS bucket. Batch requests should remain off unless the selected providers' individual batch limits are respected.
 
-The implementation includes eleven Ethereum defaults. Most use 2 RPS / burst 3. Web3CDN uses 0.025 RPS / burst 2 so four Web3CDN entries across the supported protocols consume at most about 8,640 requests/day in steady state, plus eight initial burst tokens. This is a per-instance mitigation; restarts, additional instances, and unrelated traffic from the same IP can still exhaust the provider's shared quota. The implementation excludes dRPC filter methods. It conservatively excludes `eth_getLogs` from the default Tenderly entry: its documented result-limit error uses `-32602`, which can otherwise be treated as a caller error rather than a provider capability limit. Other eligible defaults can serve log queries.
+The initial 2026-11-06 implementation included eleven Ethereum defaults (most using 2 RPS / burst 3, and Web3CDN using 0.025 RPS / burst 2). Following the 2026-11-08 and 2026-12-08 performance audits, `ETHEREUM_MAINNET_REGISTRY` now ships five fast, unbudgeted defaults (Sentio, PublicNode, Tenderly, dRPC, and 0xRPC) with Web3CDN removed; it still excludes dRPC filter methods and conservatively gates `eth_getLogs` where needed. See [Public RPCs](/docs/public-rpcs/) for the current active registry.
 
 ## Public endpoints that need deliberate opt-in
 

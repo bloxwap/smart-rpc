@@ -1,7 +1,7 @@
 import type { RpcPool } from "@smart-rpc/core";
 import { evmTransport, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
-import { INK_MAINNET_REGISTRY } from "./registry.js";
+import { INK_MAINNET_RUNTIME_ENDPOINTS } from "./registry.js";
 
 export const INK_CHAIN_ID = 57073;
 export const INK_MAINNET_CAIP = "eip155:57073";
@@ -14,7 +14,7 @@ export interface InkOptions extends Omit<EthereumOptions, "chainId" | "chainIds"
 
 /** Ink mainnet RPC; shared Ethereum/core code owns routing, retries and state. */
 export function ink(options: InkOptions = {}): RpcPool {
-  const endpoints = options.endpoints ?? INK_MAINNET_REGISTRY;
+  const endpoints = options.endpoints ?? INK_MAINNET_RUNTIME_ENDPOINTS;
   for (const endpoint of endpoints) {
     const url = typeof endpoint === "string" ? endpoint : endpoint.url;
     const hostname = new URL(url).hostname.toLowerCase().replace(/\.$/, "");

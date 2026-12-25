@@ -99,7 +99,8 @@ export class Breaker {
     circuit.failures += 1;
     if (!probe) circuit.callFailures += 1;
     const now = this.#now();
-    const askedMs = Math.min(this.#config.maxCooldownMs, Math.max(0, retryAfterMs));
+    const askedMs = retryAfterMs > 0 ? Math.min(this.#config.maxCooldownMs, retryAfterMs) : 0;
+    if (!Number.isFinite(now)) return undefined;
     if (now < circuit.openUntil) {
       circuit.openUntil = Math.max(circuit.openUntil, now + askedMs);
       return undefined;
@@ -126,7 +127,7 @@ export class Breaker {
 }
 
 export function resolveBreaker(value: boolean | BreakerOptions | undefined): BreakerConfig {
-  const options = typeof value === "object" ? value : {};
+  const options = typeof value === "object" && value !== null ? value : {};
   const threshold = options.threshold ?? DEFAULT_BREAKER_THRESHOLD;
   const cooldownMs = options.cooldown ?? DEFAULT_BREAKER_COOLDOWN_MS;
   const maxCooldownMs = options.maxCooldown ?? DEFAULT_BREAKER_MAX_COOLDOWN_MS;
@@ -161,24 +162,35 @@ export function retryAfterMs(error: unknown, now: number = Date.now()): number {
   for (let depth = 0; depth < 4 && typeof current === "object" && current !== null; depth += 1) {
     const value = headerValue(current, "retry-after");
     if (value !== undefined) return parseRetryAfter(value, now);
-    current = "cause" in current ? current.cause : undefined;
+    try {
+      current = "cause" in current ? current.cause : undefined;
+    } catch {
+      return 0;
+    }
   }
   return 0;
 }
 
 function headerValue(error: object, name: string): string | undefined {
-  if (!("headers" in error)) return undefined;
-  const headers = error.headers;
-  if (typeof headers !== "object" || headers === null || !("get" in headers)) return undefined;
-  if (typeof headers.get !== "function") return undefined;
-  const value: unknown = headers.get(name);
-  return typeof value === "string" ? value : undefined;
+  try {
+    if (!("headers" in error)) return undefined;
+    const headers = error.headers;
+    if (typeof headers !== "object" || headers === null || !("get" in headers)) return undefined;
+    if (typeof headers.get !== "function") return undefined;
+    const value: unknown = headers.get(name);
+    return typeof value === "string" ? value : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function parseRetryAfter(value: string, now: number): number {
   const trimmed = value.trim();
-  if (/^\d+(?:\.\d+)?$/.test(trimmed)) return Math.round(Number.parseFloat(trimmed) * 1_000);
+  if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    const ms = Math.round(Number.parseFloat(trimmed) * 1_000);
+    return Number.isFinite(ms) ? ms : Number.MAX_SAFE_INTEGER;
+  }
   const at = Date.parse(trimmed);
-  if (Number.isNaN(at)) return 0;
+  if (Number.isNaN(at) || !Number.isFinite(now)) return 0;
   return Math.max(0, at - now);
 }

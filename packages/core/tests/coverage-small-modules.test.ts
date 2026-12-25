@@ -9,9 +9,9 @@ import { Operation } from "../src/operation.js";
 import { blockNumberFromResult, toHexQuantity } from "../src/quantity.js";
 import { createSmartRpc } from "../src/router.js";
 import {
+  computeEndpointScore,
   defaultScoreConfig,
   emptyStat,
-  endpointScore,
   inflation,
   observe,
   observeLiveness,
@@ -327,12 +327,11 @@ describe("score edges", () => {
 
   test("a lag penalty under 1 and a weight of 0 or less fall back to 1", () => {
     const global = stat({ ewma: 100, tail: 100, error: 0, n: 10 });
-    const base = { global, method: undefined, perMethod: false, inflight: 0 };
-    const neutral = endpointScore({ ...base, lagPenalty: 1, weight: 1 });
+    const neutral = computeEndpointScore(global, undefined, false, 0, 1, 1, defaultScoreConfig);
     expect(neutral).toBeCloseTo(100, 9);
-    expect(endpointScore({ ...base, lagPenalty: 0.2, weight: 1 })).toBe(neutral);
-    expect(endpointScore({ ...base, lagPenalty: 1, weight: 0 })).toBe(neutral);
-    expect(endpointScore({ ...base, lagPenalty: 1, weight: -4 })).toBe(neutral);
-    expect(endpointScore({ ...base, lagPenalty: 3, weight: 2 })).toBeCloseTo(150, 9);
+    expect(computeEndpointScore(global, undefined, false, 0, 0.2, 1, defaultScoreConfig)).toBe(neutral);
+    expect(computeEndpointScore(global, undefined, false, 0, 1, 0, defaultScoreConfig)).toBe(neutral);
+    expect(computeEndpointScore(global, undefined, false, 0, 1, -4, defaultScoreConfig)).toBe(neutral);
+    expect(computeEndpointScore(global, undefined, false, 0, 3, 2, defaultScoreConfig)).toBeCloseTo(150, 9);
   });
 });

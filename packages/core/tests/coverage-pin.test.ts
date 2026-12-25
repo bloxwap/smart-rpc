@@ -7,12 +7,18 @@ import {
   LatestPin,
   pinParams,
   resolvePin,
-  type HeadReading,
   type PinSource,
 } from "../src/pin.js";
 
 const PRECOMPILE = "0x0000000000000000000000000000000000000801";
 const CONTRACT = "0x00000000000000000000000000000000000000aa";
+
+interface HeadReading {
+  readonly id: string;
+  readonly head: number;
+  readonly ageMs: number;
+  readonly trusted: boolean;
+}
 
 function reading(id: string, head: number, ageMs = 0, trusted = true): HeadReading {
   return { id, head, ageMs, trusted };
@@ -20,7 +26,9 @@ function reading(id: string, head: number, ageMs = 0, trusted = true): HeadReadi
 
 function source(readings: readonly HeadReading[], maxLag = 2, unservable: readonly string[] = []): PinSource {
   return {
-    heads: () => readings,
+    forEachHead: (_maxAgeMs, visit) => {
+      for (const r of readings) visit(r.id, r.head, r.ageMs, r.trusted);
+    },
     maxLag,
     servable: (id, method) => !unservable.includes(`${id}:${method}`) && !unservable.includes(id),
   };
@@ -246,9 +254,8 @@ describe("LatestPin", () => {
     test("the heads are read without an age limit", () => {
       const asked: number[] = [];
       const pin = new LatestPin(config, {
-        heads: (maxAgeMs) => {
+        forEachHead: (maxAgeMs) => {
           asked.push(maxAgeMs);
-          return [];
         },
         maxLag: 0,
         servable: () => true,

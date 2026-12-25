@@ -1,6 +1,6 @@
 export type ChainFamily = "evm" | "solana" | "tron" | "bitcoin" | "ton" | "xrpl";
 
-export interface ChainTransportInfo {
+interface ChainTransportInfo {
   readonly name: string;
   readonly slug: string;
   readonly family: ChainFamily;

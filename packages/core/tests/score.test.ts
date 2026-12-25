@@ -1,9 +1,9 @@
 import { describe, expect, test } from "vitest";
 
 import {
+  computeEndpointScore,
   defaultScoreConfig,
   emptyStat,
-  endpointScore,
   inflation,
   observe,
   serviceMs,
@@ -37,32 +37,31 @@ describe("score constants", () => {
   });
 });
 
-describe("endpointScore", () => {
+describe("computeEndpointScore", () => {
   test("a slower sample, an error, lag, in-flight work, and lower weight each worsen the score", () => {
     const fast = emptyStat();
     const slow = emptyStat();
     observe(fast, 40, true);
     observe(slow, 400, true);
-    const base = { perMethod: false, inflight: 0, lagPenalty: 1, weight: 1 };
-    expect(endpointScore({ ...base, global: slow, method: undefined })).toBeGreaterThan(
-      endpointScore({ ...base, global: fast, method: undefined }),
+    expect(computeEndpointScore(slow, undefined, false, 0, 1, 1, defaultScoreConfig)).toBeGreaterThan(
+      computeEndpointScore(fast, undefined, false, 0, 1, 1, defaultScoreConfig),
     );
 
     const failing = emptyStat();
     observe(failing, 40, false);
-    expect(endpointScore({ ...base, global: failing, method: undefined })).toBeGreaterThan(
-      endpointScore({ ...base, global: fast, method: undefined }),
+    expect(computeEndpointScore(failing, undefined, false, 0, 1, 1, defaultScoreConfig)).toBeGreaterThan(
+      computeEndpointScore(fast, undefined, false, 0, 1, 1, defaultScoreConfig),
     );
     expect(1 + defaultScoreConfig.errorWeight * failing.error).toBe(1 + 8);
 
-    expect(endpointScore({ ...base, global: fast, method: undefined, inflight: 3 })).toBeGreaterThan(
-      endpointScore({ ...base, global: fast, method: undefined, inflight: 0 }),
+    expect(computeEndpointScore(fast, undefined, false, 3, 1, 1, defaultScoreConfig)).toBeGreaterThan(
+      computeEndpointScore(fast, undefined, false, 0, 1, 1, defaultScoreConfig),
     );
-    expect(endpointScore({ ...base, global: fast, method: undefined, lagPenalty: 4 })).toBeGreaterThan(
-      endpointScore({ ...base, global: fast, method: undefined, lagPenalty: 1 }),
+    expect(computeEndpointScore(fast, undefined, false, 0, 4, 1, defaultScoreConfig)).toBeGreaterThan(
+      computeEndpointScore(fast, undefined, false, 0, 1, 1, defaultScoreConfig),
     );
-    expect(endpointScore({ ...base, global: fast, method: undefined, weight: 1 })).toBeGreaterThan(
-      endpointScore({ ...base, global: fast, method: undefined, weight: 2 }),
+    expect(computeEndpointScore(fast, undefined, false, 0, 1, 1, defaultScoreConfig)).toBeGreaterThan(
+      computeEndpointScore(fast, undefined, false, 0, 1, 2, defaultScoreConfig),
     );
   });
 
@@ -73,9 +72,8 @@ describe("endpointScore", () => {
     observe(method, 20, true);
     observe(method, 20, true);
     observe(method, 20, true);
-    const shared = { global, perMethod: true, inflight: 0, lagPenalty: 1, weight: 1 };
-    const blended = endpointScore({ ...shared, method });
-    const onlyGlobal = endpointScore({ ...shared, method: undefined, perMethod: false });
+    const blended = computeEndpointScore(global, method, true, 0, 1, 1, defaultScoreConfig);
+    const onlyGlobal = computeEndpointScore(global, undefined, false, 0, 1, 1, defaultScoreConfig);
     expect(blended).toBeLessThan(onlyGlobal);
     expect(serviceMs(method)).toBeLessThan(serviceMs(global));
     expect(defaultScoreConfig.methodBlendSamples).toBe(3);

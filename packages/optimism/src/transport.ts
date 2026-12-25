@@ -1,7 +1,7 @@
 import type { RpcPool } from "@smart-rpc/core";
 import { evmTransport, type EthereumEndpoint, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
-import { OPTIMISM_MAINNET_REGISTRY } from "./registry.js";
+import { OPTIMISM_MAINNET_RUNTIME_ENDPOINTS } from "./registry.js";
 
 export const OPTIMISM_CHAIN_ID = 10;
 export const OPTIMISM_MAINNET_CAIP = "eip155:10";
@@ -14,7 +14,7 @@ export interface OptimismOptions extends Omit<EthereumOptions, "chainId" | "chai
 
 /** OP Mainnet adapter. Core owns retries, health, budgets, caching and routing. */
 export function optimism(options: OptimismOptions = {}): RpcPool {
-  const endpoints = (options.endpoints ?? OPTIMISM_MAINNET_REGISTRY).map(configureEndpoint);
+  const endpoints = (options.endpoints ?? OPTIMISM_MAINNET_RUNTIME_ENDPOINTS).map(configureEndpoint);
   for (const endpoint of endpoints) assertGeneralRpc(endpoint);
   return evmTransport({
     ...options,
@@ -28,7 +28,7 @@ export function optimism(options: OptimismOptions = {}): RpcPool {
 /** Keep conservative default capabilities when the public URL is supplied explicitly. */
 function configureEndpoint(endpoint: EthereumEndpoint): EthereumEndpoint {
   const config = typeof endpoint === "string" ? { url: endpoint } : endpoint;
-  const known = OPTIMISM_MAINNET_REGISTRY.find(({ url }) => new URL(url).href === new URL(config.url).href);
+  const known = OPTIMISM_MAINNET_RUNTIME_ENDPOINTS.find(({ url }) => new URL(url).href === new URL(config.url).href);
   if (!known) return endpoint;
   return { ...known, ...config, capabilities: { ...known.capabilities, ...config.capabilities } };
 }

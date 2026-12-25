@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { build } from "esbuild";
+import { build, type BuildOptions } from "esbuild";
 import { describe, expect, test } from "vitest";
 
 import { createSmartRpc, type RpcPool } from "../src/index.js";
@@ -26,8 +26,25 @@ const chains = [
 const nonEvmChains = ["solana", "tron", "eclipse", "bitcoin", "ton", "xrpl"] as const;
 
 const directory = fileURLToPath(new URL("../", import.meta.url));
+function limiter(max: number): <T>(task: () => Promise<T>) => Promise<T> {
+  let active = 0;
+  const queue: (() => void)[] = [];
+  return async <T>(task: () => Promise<T>): Promise<T> => {
+    if (active >= max) await new Promise<void>((resolve) => queue.push(resolve));
+    active += 1;
+    try {
+      return await task();
+    } finally {
+      active -= 1;
+      queue.shift()?.();
+    }
+  };
+}
+const runImport = limiter(8);
+const runBuild = limiter(4);
+const bundle = (options: BuildOptions & { write: false }) => runBuild(() => build(options));
 const factory = async (name: string): Promise<(options: Record<string, unknown>) => RpcPool> => {
-  const module = await import(new URL(`../dist/${name}.js`, import.meta.url).href);
+  const module = await runImport(() => import(new URL(`../dist/${name}.js`, import.meta.url).href));
   expect(typeof module[name]).toBe("function");
   return module[name];
 };
@@ -96,6 +113,26 @@ const nonEvmCanaries: Readonly<Record<string, string>> = {
 };
 
 const pureConstantCases = [
+  ["ethereum", "ETHEREUM_MAINNET_CAIP"],
+  ["bsc", "BSC_CHAIN_ID"],
+  ["polygon", "POLYGON_CHAIN_ID"],
+  ["base", "BASE_CHAIN_ID"],
+  ["arbitrum", "ARBITRUM_CHAIN_ID"],
+  ["monad", "MONAD_CHAIN_ID"],
+  ["xlayer", "XLAYER_CHAIN_ID"],
+  ["robinhood", "ROBINHOOD_CHAIN_ID"],
+  ["hyperevm", "HYPEREVM_CHAIN_ID"],
+  ["plasma", "PLASMA_CHAIN_ID"],
+  ["ink", "INK_CHAIN_ID"],
+  ["optimism", "OPTIMISM_CHAIN_ID"],
+  ["opbnb", "OPBNB_CHAIN_ID"],
+  ["arc", "ARC_CHAIN_ID"],
+  ["etherlink", "ETHERLINK_CHAIN_ID"],
+  ["avalanche", "AVALANCHE_CHAIN_ID"],
+  ["celo", "CELO_CHAIN_ID"],
+  ["gnosis", "GNOSIS_CHAIN_ID"],
+  ["mantle", "MANTLE_CHAIN_ID"],
+  ["flare", "FLARE_CHAIN_ID"],
   ["unichain", "UNICHAIN_CHAIN_ID"],
   ["worldchain", "WORLDCHAIN_CHAIN_ID"],
   ["linea", "LINEA_CHAIN_ID"],
@@ -127,6 +164,8 @@ const pureConstantCases = [
   ["zora", "ZORA_CHAIN_ID"],
   ["mythos", "MYTHOS_CHAIN_ID"],
   ["zircuit", "ZIRCUIT_CHAIN_ID"],
+  ["solana", "SOLANA_MAINNET_CAIP"],
+  ["tron", "TRON_MAINNET_CHAIN_ID"],
   ["eclipse", "ECLIPSE_MAINNET_CAIP"],
   ["bitcoin", "BITCOIN_MAINNET_CAIP"],
   ["ton", "TON_MAINNET_CAIP"],
@@ -184,7 +223,7 @@ describe("all published transports", () => {
   });
 
   test.concurrent.each(chains)("bundling %s excludes unrelated transport factories, RPC registries, and keyed providers", async (name) => {
-    const result = await build({
+    const result = await bundle({
       stdin: { contents: `export { ${name} } from "./dist/${name}.js";`, resolveDir: directory },
       bundle: true, write: false, format: "esm", platform: "node", external: ["viem"], treeShaking: true, logLevel: "error",
     });
@@ -203,7 +242,7 @@ describe("all published transports", () => {
   });
 
   test.concurrent.each(nonEvmChains)("bundling %s excludes all EVM transports, viem, keyed providers, and sibling non-EVM chains", async (name) => {
-    const result = await build({
+    const result = await bundle({
       stdin: { contents: `export { ${name} } from "./dist/${name}.js";`, resolveDir: directory },
       bundle: true, write: false, format: "esm", platform: "node", external: ["viem"], treeShaking: true, logLevel: "error",
     });
@@ -224,7 +263,7 @@ describe("all published transports", () => {
   });
 
   test.concurrent("bundling a selective multi-chain set includes only imported chains", async () => {
-    const result = await build({
+    const result = await bundle({
       stdin: {
         contents: [
           'export { createSmartRpc } from "./dist/index.js";',
@@ -254,7 +293,7 @@ describe("all published transports", () => {
   });
 
   test.concurrent.each(pureConstantCases)("bundling %s constant %s drops the registry, pool, and viem", async (name, symbol) => {
-    const result = await build({
+    const result = await bundle({
       stdin: { contents: `export { ${symbol} } from "./dist/${name}.js";`, resolveDir: directory },
       bundle: true, write: false, format: "esm", platform: "node", external: ["viem"], treeShaking: true, minify: true, logLevel: "error",
     });
@@ -265,19 +304,52 @@ describe("all published transports", () => {
   });
 
   test.concurrent("bundling only createSmartRpc from root excludes all transports, providers, and viem", async () => {
-    const result = await build({
+    const result = await bundle({
       stdin: { contents: 'export { createSmartRpc } from "./dist/index.js";', resolveDir: directory },
       bundle: true, write: false, format: "esm", platform: "node", external: ["viem"], treeShaking: true, logLevel: "error",
     });
     const output = result.outputFiles[0]!.text;
     expect(output).not.toMatch(/from ["']viem/);
     expect(output).not.toContain("g.alchemy.com/v2");
+    expect(output).not.toContain("v8 ignore");
     for (const nonEvm of nonEvmChains) expect(output).not.toMatch(new RegExp(`function ${nonEvm}\\(`));
     for (const [name] of chains) expect(output).not.toMatch(new RegExp(`function ${name}\\(`));
   });
 
+  test.concurrent("bundling a root scalar constant drops pool, providers, and coverage comments", async () => {
+    const result = await bundle({
+      stdin: { contents: 'export { DEFAULT_IDENTITY_REFRESH_MS } from "./dist/index.js";', resolveDir: directory },
+      bundle: true, write: false, format: "esm", platform: "node", external: ["viem"], treeShaking: true, minify: true, logLevel: "error",
+    });
+    const output = result.outputFiles[0]!.text;
+    expect(output.length).toBeLessThan(200);
+    expect(output).not.toContain("v8 ignore");
+    expect(output).not.toContain("g.alchemy.com");
+  });
+
+  test.concurrent("bundling a transport factory drops unread registry provenance metadata", async () => {
+    const result = await bundle({
+      stdin: {
+        contents: [
+          'export { ethereum } from "./dist/ethereum.js";',
+          'export { base } from "./dist/base.js";',
+          'export { hyperevm } from "./dist/hyperevm.js";',
+          'export { solana } from "./dist/solana.js";',
+          'export { tron } from "./dist/tron.js";',
+        ].join("\n"),
+        resolveDir: directory,
+      },
+      bundle: true, write: false, format: "esm", platform: "node", external: ["viem"], treeShaking: true, minify: true, logLevel: "error",
+    });
+    const output = result.outputFiles[0]!.text;
+    expect(output).not.toContain("sourceUrls");
+    expect(output).not.toContain("reviewedAt");
+    expect(output).not.toContain("chainlist.org");
+    expect(output).not.toContain("v8 ignore");
+  });
+
   test.concurrent("bundling only createProviders from root excludes all transports, public registries, and viem", async () => {
-    const result = await build({
+    const result = await bundle({
       stdin: { contents: 'export { createProviders } from "./dist/index.js";', resolveDir: directory },
       bundle: true, write: false, format: "esm", platform: "node", external: ["viem"], treeShaking: true, logLevel: "error",
     });
@@ -295,7 +367,7 @@ describe("all published transports", () => {
   });
 
   test.concurrent("bundling the core root loads no transport or viem", async () => {
-    const result = await build({
+    const result = await bundle({
       stdin: { contents: 'export * from "./dist/index.js";', resolveDir: directory },
       bundle: true, write: false, format: "esm", platform: "node", external: ["viem"], treeShaking: true, logLevel: "error",
     });

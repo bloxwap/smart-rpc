@@ -279,7 +279,7 @@ function buildPool(
     ? options.headLag
     : options.headLag === undefined
       ? { probeInterval: false }
-      : typeof options.headLag === "object"
+      : typeof options.headLag === "object" && options.headLag !== null
         ? { probeInterval: false, ...options.headLag }
         : options.headLag;
   const headLag = resolveHeadLag(headLagOption, policy.blockTimeMs);
@@ -549,8 +549,6 @@ function buildPool(
     ? pinSupport.createPin(
         policy.pin ?? false,
         {
-          /* v8 ignore next -- @preserve pool always supplies forEachHead; heads remains on PinSource for external callers */
-          heads: (maxAgeMs: number) => board.heads(maxAgeMs),
           forEachHead: (maxAgeMs, visit) => board.forEachHead(maxAgeMs, visit),
           maxLag: headLag.pinMaxLag,
           servable: (id: string, method: string): boolean => {
@@ -595,7 +593,7 @@ function buildPool(
     ? options.cache
     : options.cache === undefined
       ? { refreshInterval: false, hotKeys: 0 }
-      : typeof options.cache === "object"
+      : typeof options.cache === "object" && options.cache !== null
         ? { refreshInterval: false, hotKeys: 0, ...options.cache }
         : options.cache;
   const cacheConfig = resolveCache(cacheOption ?? (policy.cachePolicy ? true : false));
@@ -1714,7 +1712,7 @@ function buildPool(
 
   const observeHead = (head: ObservedHead): void => {
     if (closed) throw new TransportClosedError();
-    if (!Number.isSafeInteger(head.number) || head.number < 0) return;
+    if (typeof head !== "object" || head === null || !Number.isSafeInteger(head.number) || head.number < 0) return;
     const currentTime = now();
     const peerBest = headLag.enabled ? board.newestHead(() => true) : undefined;
     if (peerBest !== undefined && head.number > peerBest.block + peerBest.ageMs * unitsPerMs + headLag.maxAhead) {
@@ -1824,6 +1822,7 @@ function buildPool(
     getBatchOperation?: () => Operation,
   ): Promise<unknown> => {
     try {
+      if (closed) throw new TransportClosedError();
       const method = request.method;
       const idempotent = !isStateful(method) && policy.isSafeMethod(method);
       const rebroadcast = policy.isRebroadcastMethod?.(method) ?? false;
@@ -1871,6 +1870,12 @@ function buildPool(
   const execute = (request: RpcRequest, getBatchOperation?: () => Operation): Promise<unknown> => {
     try {
       if (closed) throw new TransportClosedError();
+      if (typeof request !== "object" || request === null) {
+        throw new Error("smart-rpc request must be an object.");
+      }
+      if (typeof request.method !== "string") {
+        throw new Error("smart-rpc request.method must be a string.");
+      }
       if (request.chainId !== undefined && !policy.chainIds.includes(request.chainId)) {
         throw new UnknownChainError(request.chainId);
       }
@@ -1929,6 +1934,9 @@ function buildPool(
     },
     request: (request: RpcRequest): Promise<unknown> => execute(request),
     async requestBatch(requests: readonly RpcRequest[]): Promise<PromiseSettledResult<unknown>[]> {
+      if (!Array.isArray(requests)) {
+        throw new Error("smart-rpc requestBatch requires an array of requests.");
+      }
       let operation: Operation | undefined;
       const getOperation = (): Operation => (operation ??= new Operation(options.operationBudget, timeout));
       try { return await Promise.allSettled(requests.map((request) => execute(request, getOperation))); }
@@ -1950,7 +1958,7 @@ function resolveHeadLag(value: boolean | HeadLagOptions | undefined, blockTimeMs
       maxAhead: DEFAULT_MAX_AHEAD,
     };
   }
-  const options = value === true || value === undefined ? {} : value;
+  const options = typeof value === "object" && value !== null ? value : {};
   const derived = blockTimeMs === undefined ? undefined : blockCadence(blockTimeMs).maxLag;
   const maxLag = options.maxLag ?? derived ?? DEFAULT_MAX_LAG;
   const pinMaxLag = options.maxLag ?? Math.max(derived ?? DEFAULT_MAX_LAG, DEFAULT_MAX_LAG);
@@ -2073,15 +2081,27 @@ function stableStringify(value: unknown): string {
   return JSON.stringify(sortFingerprint(value));
 }
 
-function sortFingerprint(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(sortFingerprint);
-  if (value && typeof value === "object") {
-    const out: Record<string, unknown> = {};
-    for (const key of Object.keys(value).sort()) out[key] = sortFingerprint((value as Record<string, unknown>)[key]);
-    return out;
-  }
+function sortFingerprint(value: unknown, seen = new WeakSet<object>()): unknown {
+  if (typeof value === "bigint") return `${value}n`;
   if (typeof value === "number" && !Number.isFinite(value)) return String(value);
-  return value ?? null;
+  if (typeof value !== "object" || value === null) return value ?? null;
+  if (seen.has(value)) return "[Circular]";
+  seen.add(value);
+  try {
+    if (Array.isArray(value)) return value.map((item) => sortFingerprint(item, seen));
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(value).sort()) {
+      Object.defineProperty(out, key, {
+        value: sortFingerprint((value as Record<string, unknown>)[key], seen),
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    }
+    return out;
+  } finally {
+    seen.delete(value);
+  }
 }
 
 function buildEndpoints(options: PoolOptions, verifyIdentity: boolean): BuiltEndpoint[] {
@@ -2117,7 +2137,9 @@ function buildEndpoints(options: PoolOptions, verifyIdentity: boolean): BuiltEnd
     const budget =
       fallback === false
         ? undefined
-        : (endpoint.budget ?? resolveEndpointBudget(endpoint, fallback, `smart-rpc endpoints[${index}]`));
+        : endpoint.budget !== undefined
+          ? resolveDefaultBudget(endpoint.budget, `smart-rpc endpoints[${index}].budget`)
+          : resolveEndpointBudget(endpoint, fallback, `smart-rpc endpoints[${index}]`);
     return {
       id,
       snapshotLabel,
@@ -2275,8 +2297,12 @@ function untilAborted<T>(promise: Promise<T>, signal: AbortSignal | undefined): 
   });
 }
 
+function createCallSettledError(): Error {
+  return Object.freeze(Object.assign(new Error("The RPC call already settled."), { name: "AbortError" }));
+}
+
 /** The abort reason a finished call's signal carries: an `AbortError`, built once rather than once per call. */
-const CALL_SETTLED: Error = Object.freeze(Object.assign(new Error("The RPC call already settled."), { name: "AbortError" }));
+const CALL_SETTLED: Error = /* @__PURE__ */ createCallSettledError();
 
 function unrefTimer(timer: ReturnType<typeof setTimeout> | ReturnType<typeof setInterval>): void {
   if (typeof timer === "object" && timer !== null && "unref" in timer && typeof timer.unref === "function") {

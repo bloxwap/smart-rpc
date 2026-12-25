@@ -24,22 +24,10 @@ export interface PolygonPublicEndpoint extends EthereumEndpointConfig {
   readonly websocketUrl?: string;
 }
 
-/**
- * Officially listed public providers. Unverified advanced features are disabled;
- * numeric quotas and batch ceilings are deliberately absent until documented.
- * `archive` is enabled only where repeated live probes (2026-11-08: block 1 plus
- * five spread historical blocks, on separate runs) returned historical state.
- * ZAN (api.zan.top/polygon-mainnet) was removed on 2026-11-08: unregistered
- * callers receive HTTP 429 for every eth_getLogs and for ~25% of calls at 2 rps.
- */
-export const POLYGON_MAINNET_REGISTRY: readonly PolygonPublicEndpoint[] = [
+/** @internal Runtime-only Polygon mainnet defaults without documentation provenance metadata. */
+export const POLYGON_MAINNET_RUNTIME_ENDPOINTS: readonly EthereumEndpointConfig[] = [
   {
-    id: "polygon-drpc",
-    provider: "dRPC",
     url: POLYGON_RPC_URL,
-    websocketUrl: POLYGON_WS_URL,
-    sourceUrls: ["https://drpc.org/chainlist/polygon-mainnet-rpc", "https://chainlist.org/chain/137"],
-    reviewedAt: "2026-12-08",
     supportedMethods: POLYGON_PUBLIC_METHODS,
     unsupportedMethods: ["eth_newFilter", "eth_newBlockFilter", "eth_newPendingTransactionFilter", "eth_getFilterChanges", "eth_getFilterLogs", "eth_uninstallFilter"],
     capabilities: {
@@ -48,11 +36,7 @@ export const POLYGON_MAINNET_REGISTRY: readonly PolygonPublicEndpoint[] = [
     },
   },
   {
-    id: "polygon-sentio",
-    provider: "Sentio",
     url: "https://matic.rpc.sentio.xyz",
-    sourceUrls: ["https://chainlist.org/chain/137", "https://docs.sentio.xyz/docs/supported-network"],
-    reviewedAt: "2026-12-08",
     supportedMethods: POLYGON_PUBLIC_METHODS,
     capabilities: {
       archive: true, debug: false, trace: false, subscriptions: false,
@@ -60,11 +44,7 @@ export const POLYGON_MAINNET_REGISTRY: readonly PolygonPublicEndpoint[] = [
     },
   },
   {
-    id: "polygon-tenderly",
-    provider: "Tenderly",
     url: "https://polygon.gateway.tenderly.co",
-    sourceUrls: ["https://docs.tenderly.co/node-rpc/rpc-reference", "https://chainlist.org/chain/137"],
-    reviewedAt: "2026-12-08",
     supportedMethods: POLYGON_PUBLIC_METHODS,
     capabilities: {
       archive: true, debug: false, trace: false, subscriptions: false,
@@ -72,11 +52,7 @@ export const POLYGON_MAINNET_REGISTRY: readonly PolygonPublicEndpoint[] = [
     },
   },
   {
-    id: "polygon-publicnode",
-    provider: "Allnodes / PublicNode",
     url: "https://polygon-bor-rpc.publicnode.com",
-    sourceUrls: ["https://polygon.publicnode.com/", "https://chainlist.org/chain/137"],
-    reviewedAt: "2026-12-08",
     supportedMethods: POLYGON_PUBLIC_METHODS,
     capabilities: {
       archive: false, debug: false, trace: false, subscriptions: false,
@@ -84,11 +60,7 @@ export const POLYGON_MAINNET_REGISTRY: readonly PolygonPublicEndpoint[] = [
     },
   },
   {
-    id: "polygon-quicknode",
-    provider: "QuickNode",
     url: "https://rpc-mainnet.matic.quiknode.pro",
-    sourceUrls: ["https://docs.polygon.technology/pos/reference/rpc-endpoints/", "https://chainlist.org/chain/137"],
-    reviewedAt: "2026-12-08",
     supportedMethods: POLYGON_PUBLIC_METHODS,
     capabilities: {
       archive: true, debug: false, trace: false, subscriptions: false,
@@ -97,4 +69,59 @@ export const POLYGON_MAINNET_REGISTRY: readonly PolygonPublicEndpoint[] = [
   },
 ];
 
-export const POLYGON_MAINNET_ENDPOINTS: readonly string[] = POLYGON_MAINNET_REGISTRY.map(({ url }) => url);
+const POLYGON_MAINNET_METADATA = [
+  {
+    id: "polygon-drpc",
+    provider: "dRPC",
+    websocketUrl: POLYGON_WS_URL,
+    sourceUrls: ["https://drpc.org/chainlist/polygon-mainnet-rpc", "https://chainlist.org/chain/137"],
+    reviewedAt: "2026-12-08",
+  },
+  {
+    id: "polygon-sentio",
+    provider: "Sentio",
+    sourceUrls: ["https://chainlist.org/chain/137", "https://docs.sentio.xyz/docs/supported-network"],
+    reviewedAt: "2026-12-08",
+  },
+  {
+    id: "polygon-tenderly",
+    provider: "Tenderly",
+    sourceUrls: ["https://docs.tenderly.co/node-rpc/rpc-reference", "https://chainlist.org/chain/137"],
+    reviewedAt: "2026-12-08",
+  },
+  {
+    id: "polygon-publicnode",
+    provider: "Allnodes / PublicNode",
+    sourceUrls: ["https://polygon.publicnode.com/", "https://chainlist.org/chain/137"],
+    reviewedAt: "2026-12-08",
+  },
+  {
+    id: "polygon-quicknode",
+    provider: "QuickNode",
+    sourceUrls: ["https://docs.polygon.technology/pos/reference/rpc-endpoints/", "https://chainlist.org/chain/137"],
+    reviewedAt: "2026-12-08",
+  },
+] as const;
+
+const buildRegistry = (): readonly PolygonPublicEndpoint[] =>
+  POLYGON_MAINNET_RUNTIME_ENDPOINTS.map((endpoint, index) => ({
+    ...POLYGON_MAINNET_METADATA[index]!,
+    ...endpoint,
+  }));
+
+/**
+ * Officially listed public providers. Unverified advanced features are disabled;
+ * numeric quotas and batch ceilings are deliberately absent until documented.
+ * `archive` is enabled only where repeated live probes (2026-11-08: block 1 plus
+ * five spread historical blocks, on separate runs) returned historical state.
+ * ZAN (api.zan.top/polygon-mainnet) was removed on 2026-11-08: unregistered
+ * callers receive HTTP 429 for every eth_getLogs and for ~25% of calls at 2 rps.
+ */
+export const POLYGON_MAINNET_REGISTRY: readonly PolygonPublicEndpoint[] =
+  /* @__PURE__ */ buildRegistry();
+
+const endpointUrls = (entries: readonly { readonly url: string }[]): readonly string[] =>
+  entries.map(({ url }) => url);
+
+export const POLYGON_MAINNET_ENDPOINTS: readonly string[] =
+  /* @__PURE__ */ endpointUrls(POLYGON_MAINNET_RUNTIME_ENDPOINTS);

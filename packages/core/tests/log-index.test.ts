@@ -1,7 +1,6 @@
 import { describe, expect, test } from "vitest";
 
 import {
-  canonicalLogFilterKey,
   LogIndex,
   planLogQuery,
   resolveLogIndexConfig,
@@ -90,15 +89,6 @@ describe("log query planning", () => {
     expect(first.filter).not.toHaveProperty("toBlock");
     expect(second.from).toBe(0);
     expect(second.to).toBe(32);
-    expect(
-      canonicalLogFilterKey({
-        address: ADDRESS,
-        topics: [HASH, null, [ADDRESS]],
-        fromBlock: "0x1",
-        toBlock: "0x2",
-      }),
-    ).toBe(first.key);
-    expect(canonicalLogFilterKey({ blockHash: HASH })).toBeUndefined();
   });
 
   test("block-hash filters are separate and unsupported bounds never enter the rolling index", () => {
@@ -212,7 +202,11 @@ describe("rolling log index", () => {
     seed(index, 90, 100, [log(95, 0)]);
     const pending = miss(index, range(110, 110), 110);
     expect(pending.fetch.fill([log(110, 0)])).toBe(true);
-    expect(index.metadata(rolling(range(90, 100)).key)).toMatchObject({ from: 110, to: 110, logCount: 1 });
+    expect(index.lookup(rolling(range(110, 110)), { head: 110, now: 0 })).toMatchObject({
+      hit: true,
+      result: [log(110, 0)],
+    });
+    expect(index.stats()).toMatchObject({ entries: 1, logs: 1 });
     const gap = miss(index, range(95, 100));
     expect(gap.fetch).toMatchObject({ kind: "range", from: 95, to: 100 });
   });
@@ -220,8 +214,11 @@ describe("rolling log index", () => {
   test("trims logs and coverage to the configured rolling window", () => {
     const index = new LogIndex({ window: 5 });
     seed(index, 90, 100, [log(95, 0), log(96, 0), log(100, 0)]);
-    expect(index.metadata(rolling(range(90, 100)).key)).toMatchObject({ from: 96, to: 100, logCount: 2 });
-    expect(index.lookup(rolling(range(96, 100)), { head: 100, now: 0 })?.hit).toBe(true);
+    expect(index.lookup(rolling(range(96, 100)), { head: 100, now: 0 })).toMatchObject({
+      hit: true,
+      result: [log(96, 0), log(100, 0)],
+    });
+    expect(index.stats()).toMatchObject({ entries: 1, logs: 2 });
     expect(miss(index, range(95, 100)).fetch).toMatchObject({ from: 95, to: 100 });
   });
 
@@ -251,9 +248,16 @@ describe("rolling log index", () => {
     expect(pending.fetch.fill(null)).toBe(false);
     expect(pending.fetch.fill([log(104, 0)])).toBe(false);
     expect(pending.fetch.fill([log(101, 0, { data: "0x01" }), log(101, 0, { data: "0x02" })])).toBe(false);
-    expect(index.metadata(rolling(range(90)).key)).toMatchObject({ from: 90, to: 100, logCount: 1 });
+    expect(index.lookup(rolling(range(90, 100)), { head: 103, now: 0 })).toMatchObject({
+      hit: true,
+      result: [log(100, 0)],
+    });
+    expect(index.lookup(rolling(range(90, 101)), { head: 103, now: 0 })?.hit).toBe(false);
     expect(pending.fetch.fill([log(101, 0)])).toBe(true);
-    expect(index.metadata(rolling(range(90)).key)).toMatchObject({ from: 90, to: 103, logCount: 2 });
+    expect(index.lookup(rolling(range(90, 103)), { head: 103, now: 0 })).toMatchObject({
+      hit: true,
+      result: [log(100, 0), log(101, 0)],
+    });
   });
 
   test("a fill based on a replaced index or an invalidated generation is rejected", () => {
@@ -269,7 +273,7 @@ describe("rolling log index", () => {
     index.invalidate();
     expect(outstanding.fetch.fill([log(101, 0)])).toBe(false);
     expect(index.stats()).toEqual({ entries: 0, logs: 0, bytes: 0 });
-    index.reset();
+    index.invalidate();
     expect(miss(index, range(102, 102), 102).fetch.fill([log(102, 0)])).toBe(true);
   });
 
@@ -277,9 +281,9 @@ describe("rolling log index", () => {
     const index = new LogIndex({ maxEntries: 1 });
     const first = rolling(range(1, 1, { address: "0x01" }));
     seed(index, 1, 1, [log(1, 0, { address: "0x01" })], range(1, 1, { address: "0x01" }));
-    expect(index.metadata(first.key)).toBeDefined();
+    expect(index.lookup(first, { head: 1, now: 0 })?.hit).toBe(true);
     seed(index, 2, 2, [log(2, 0, { address: "0x02" })], range(2, 2, { address: "0x02" }));
-    expect(index.metadata(first.key)).toBeUndefined();
+    expect(index.lookup(first, { head: 2, now: 0 })?.hit).toBe(false);
     expect(index.stats()).toMatchObject({ entries: 1, logs: 1 });
     const bytes = index.stats().bytes;
     index.invalidate();
@@ -311,5 +315,77 @@ describe("rolling log index", () => {
     expect(filtered.fetch.fill([log(1, 0, { topics: [`0x${"ee".repeat(32)}`] })], 0)).toBe(false);
     expect(filtered.fetch.fill([log(1, 0, { topics: [topic] })], 0)).toBe(true);
     expect(index.stats().logs).toBe(1);
+  });
+
+  test("rejects deeply nested logs, conflicting unkeyable duplicate logs, and preserves __proto__ safely", () => {
+    const deepArr = JSON.parse("[".repeat(5_000) + "1" + "]".repeat(5_000)) as unknown;
+    const nestedObj = (leaf: string, depth: number): unknown => {
+      let value: unknown = leaf;
+      for (let i = 0; i < depth; i += 1) value = { n: value };
+      return value;
+    };
+
+    for (const copyResults of [true, false]) {
+      const index = new LogIndex({ copyResults });
+      const pending = miss(index, { fromBlock: "0x1", toBlock: "0x1" }, 1);
+      expect(pending.fetch.fill([{ blockNumber: "0x1", logIndex: "0x0", extra: deepArr }])).toBe(false);
+      expect(pending.fetch.fill([{ blockNumber: "0x1", logIndex: "0x0", extra: nestedObj("a", 70) }])).toBe(false);
+      expect(pending.fetch.fill([{ blockNumber: "0x1", logIndex: "0x0", topics: [deepArr] }])).toBe(false);
+      expect(pending.fetch.fill([{ blockNumber: "0x1", logIndex: "0x0", extra: [deepArr, "tail"] }])).toBe(false);
+      expect(pending.fetch.fill([{ blockNumber: "0x1", logIndex: "0x0", extra: { a: nestedObj("x", 70), b: "tail" } }])).toBe(false);
+      expect(pending.fetch.fill([{ blockNumber: "0x1", logIndex: "0x0", data: nestedObj("A", 70) }, { blockNumber: "0x1", logIndex: "0x0", data: nestedObj("B", 70) }])).toBe(false);
+      expect(index.stats().logs).toBe(0);
+    }
+
+    // Duplicate log whose toJSON makes coalesceKey return undefined is rejected instead of matching undefined === undefined.
+    const unkeyable = (): Record<string, unknown> => {
+      const obj: Record<string, unknown> = { toJSON() { return obj; } };
+      return obj;
+    };
+    const dupIndex = new LogIndex();
+    const dupPending = miss(dupIndex, { fromBlock: "0x1", toBlock: "0x1" }, 1);
+    expect(dupPending.fetch.fill([
+      { blockNumber: "0x1", logIndex: "0x0", meta: unkeyable() },
+      { blockNumber: "0x1", logIndex: "0x0", meta: unkeyable() },
+    ])).toBe(false);
+
+    // __proto__ stays an own property in copyWithSize, copyLogValue (flatTopics true/false), and copy.
+    const protoIndex = new LogIndex();
+    const protoPending = miss(protoIndex, { fromBlock: "0x1", toBlock: "0x1" }, 1);
+    const protoLog = JSON.parse('{"blockNumber":"0x1","logIndex":"0x0","__proto__":{"polluted":true},"nested":{"__proto__":{"inner":true}}}') as LogValue;
+    expect(protoPending.fetch.fill([protoLog])).toBe(true);
+    const hit = protoIndex.lookup(rolling({ fromBlock: "0x1", toBlock: "0x1" }), { head: 1, now: 0 });
+    expect(hit?.hit).toBe(true);
+    if (hit?.hit) {
+      const out = hit.result[0]!;
+      expect((out as { polluted?: unknown }).polluted).toBeUndefined();
+      expect(Object.hasOwn(out, "__proto__")).toBe(true);
+      const inner = out.nested as Record<string, unknown>;
+      expect(inner.inner).toBeUndefined();
+      expect(Object.hasOwn(inner, "__proto__")).toBe(true);
+    }
+  });
+
+  test("handles toJSON+cycle, stateful deep toJSON, and __proto__ in planLogQuery filters", () => {
+    const tricky: Record<string, unknown> = { toJSON() { return "0xAB"; } };
+    tricky.self = tricky;
+    const plan = planLogQuery([{ fromBlock: "0x1", toBlock: "0x2", extra: tricky }]);
+    expect(plan?.kind).toBe("rolling");
+    expect(plan?.filter).toEqual({ extra: "0xab" });
+
+    let count = 0;
+    const stateful: Record<string, unknown> = {
+      toJSON() {
+        count += 1;
+        return count === 1 ? "0x1" : stateful;
+      },
+    };
+    const statefulPlan = planLogQuery([{ fromBlock: "0x1", toBlock: "0x2", extra: stateful }]);
+    expect(statefulPlan?.filter).toEqual({ extra: undefined });
+
+    const protoFilter = JSON.parse('{"fromBlock":"0x1","toBlock":"0x2","__proto__":{"a":"0xAB"}}') as LogFilter;
+    const protoPlan = planLogQuery([protoFilter]);
+    expect(Object.hasOwn(protoPlan!.filter, "__proto__")).toBe(true);
+    expect((protoPlan!.filter as { a?: unknown }).a).toBeUndefined();
   });
 });

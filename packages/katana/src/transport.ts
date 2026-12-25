@@ -1,7 +1,7 @@
 import type { RpcPool } from "@smart-rpc/core";
 import { evmTransport, type EthereumOptions } from "@smart-rpc/ethereum/evm";
 
-import { KATANA_MAINNET_REGISTRY } from "./registry.js";
+import { KATANA_MAINNET_RUNTIME_ENDPOINTS } from "./registry.js";
 
 export const KATANA_CHAIN_ID = 747474;
 export const KATANA_MAINNET_CAIP = "eip155:747474";
@@ -18,7 +18,7 @@ export function katana(options: KatanaOptions = {}): RpcPool {
     ...options,
     chainId: KATANA_CHAIN_ID,
     chainIds: [KATANA_MAINNET_CAIP],
-    endpoints: options.endpoints ?? KATANA_MAINNET_REGISTRY,
+    endpoints: options.endpoints ?? KATANA_MAINNET_RUNTIME_ENDPOINTS,
     blockTimeMs: options.blockTimeMs ?? KATANA_BLOCK_TIME_MS,
   });
 }

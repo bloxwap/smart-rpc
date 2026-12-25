@@ -3,12 +3,16 @@ import { describe, expect, test } from "vitest";
 import { retryAfterMs } from "@smart-rpc/core";
 import { jsonRpcCaller, parseSlot, solana } from "../src/index.js";
 
-async function until(condition: () => boolean): Promise<void> {
-  const deadline = Date.now() + 1_000;
-  while (!condition()) {
-    if (Date.now() > deadline) throw new Error("Condition not met in time.");
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
+function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+  let resolve: (value: T) => void = () => undefined;
+  const promise = new Promise<T>((settle) => {
+    resolve = settle;
+  });
+  return { promise, resolve };
+}
+
+async function settle(): Promise<void> {
+  for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
 }
 
 describe("Solana method safety and slots", () => {
@@ -195,6 +199,7 @@ describe("Solana HTTP responses", () => {
       race: false,
       cache: { refreshInterval: false },
       headLag: { probeInterval: false },
+      now: () => 0,
       fetchFn: async (_input, init) => {
         const body = JSON.parse(String(init?.body)) as { id: number; method: string };
         const result = body.method === "getSlot" ? 100 : body.method === "getBalance" ? ++balances : "ok";
@@ -215,12 +220,19 @@ describe("Solana HTTP responses", () => {
   test("snapshots generic hot-plan params before caller mutation", async () => {
     let slot = 100;
     const balanceParams: unknown[] = [];
+    const refreshed = deferred<void>();
     const client = solana({
       endpoints: ["https://rpc.example"],
       verifyIdentity: false,
       race: false,
       cache: { refreshInterval: false, immutableParams: false, hotMinReads: 1 },
       headLag: { probeInterval: false },
+      now: () => 0,
+      onEvent: (event) => {
+        if (event.type === "success" && event.method === "getBalance" && balanceParams.length === 2) {
+          refreshed.resolve();
+        }
+      },
       fetchFn: async (_input, init) => {
         const body = JSON.parse(String(init?.body)) as { id: number; method: string; params?: unknown };
         if (body.method === "getBalance") balanceParams.push(body.params);
@@ -236,7 +248,8 @@ describe("Solana HTTP responses", () => {
       params[0]!.nested.value = "changed";
       slot = 101;
       await client.probe();
-      await until(() => balanceParams.length === 2);
+      await refreshed.promise;
+      await settle();
       expect(balanceParams[1]).toEqual([{ account: "original", nested: { value: "original" } }]);
       expect(client.cacheStats().hotKeys).toBe(1);
       await expect(client.request({

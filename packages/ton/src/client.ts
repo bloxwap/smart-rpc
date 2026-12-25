@@ -1,4 +1,5 @@
 import {
+  assertHttpUrl,
   defaultPublicUrl,
   readResponseText,
   redactToError,
@@ -19,9 +20,10 @@ export interface TonCallerOptions {
 
 let nextId = 1;
 
-function tonError(message: string, status: number, code?: number): Error {
+function tonError(message: string, response: Response, code?: number): Error {
   const err = new Error(message);
-  Object.defineProperty(err, "status", { value: status });
+  Object.defineProperty(err, "status", { value: response.status });
+  Object.defineProperty(err, "headers", { value: response.headers });
   if (code !== undefined) Object.defineProperty(err, "code", { value: code });
   return err;
 }
@@ -36,6 +38,7 @@ function normalizeTonParams(params: unknown): Record<string, unknown> {
 
 /** TON HTTP API v2 JSON-RPC caller handling Toncenter `{ ok, result, error, code }` envelopes. */
 export function tonCaller(options: TonCallerOptions): EndpointCall {
+  assertHttpUrl(options.url, "ton() endpoint url");
   const fetchFn = options.fetchFn ?? fetch;
   const maxBytes = resolveMaxResponseBytes(options.maxResponseBytes, "ton() maxResponseBytes");
   const effectivePublicUrl = options.publicUrl ?? defaultPublicUrl(options.url);
@@ -83,10 +86,10 @@ export function tonCaller(options: TonCallerOptions): EndpointCall {
           : typeof parsed?.code === "number"
             ? parsed.code
             : undefined;
-        throw tonError(msg, response.status, code);
+        throw tonError(msg, response, code);
       }
       if (!parsed || !Object.hasOwn(parsed, "result")) {
-        throw tonError("TON JSON-RPC returned an invalid response.", response.status);
+        throw tonError("TON JSON-RPC returned an invalid response.", response);
       }
       return parsed.result;
     } catch (error) {

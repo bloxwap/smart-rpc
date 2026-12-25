@@ -1,4 +1,4 @@
-import { createServer } from "node:http";
+import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
 import { SocketClosedError, WebSocketRequestError } from "viem";
@@ -10,15 +10,25 @@ import { ethereum } from "../src/transport.js";
 import { connectViem, type ViemConnection } from "../src/viem.js";
 import { createWebSocketPool, type WebSocketPoolEvent, type WebSocketPoolHead } from "../src/ws-pool.js";
 
+function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+  let resolve: (value: T) => void = () => undefined;
+  const promise = new Promise<T>((settle) => {
+    resolve = settle;
+  });
+  return { promise, resolve };
+}
+
 describe("Ethereum security regression tests", () => {
   test("redacts viem WebSocketRequestError and SocketClosedError across url, metaMessages, details, shortMessage, and stack in WebSocketPool", async () => {
     const secret = "wss://eth-mainnet.g.alchemy.com/v2/DUMMY_WS_SECRET_KEY";
+    const backupSecret = "wss://backup.example/v2/DUMMY_WS_BACKUP_SECRET";
     const events: WebSocketPoolEvent[] = [];
     const subErrors: Error[] = [];
 
     let attempt = 0;
+    let activeOnError: ((err: Error) => void) | undefined;
     const pool = createWebSocketPool({
-      endpoints: [secret, "wss://backup.example"],
+      endpoints: [secret, backupSecret],
       expectedChainId: 1,
       onEvent: (event) => events.push(event),
       connect: (url): ViemConnection => {
@@ -46,8 +56,7 @@ describe("Ethereum security regression tests", () => {
           retryAfter: () => 0,
           close: () => undefined,
           subscribe: async (args) => {
-            // Deliver a SocketClosedError with secret URL into onError
-            queueMicrotask(() => args.onError?.(new SocketClosedError({ url: secret })));
+            if (!activeOnError) activeOnError = args.onError as ((err: Error) => void) | undefined;
             return {
               subscriptionId: "0x1",
               unsubscribe: async () => ({ result: true }) as never,
@@ -57,13 +66,19 @@ describe("Ethereum security regression tests", () => {
       },
     });
 
+    const subErrorReceived = deferred<void>();
     try {
       await pool.subscribe({
         params: ["newHeads"],
         onData: () => undefined,
-        onError: (err) => subErrors.push(err),
+        onError: (err) => {
+          subErrors.push(err);
+          subErrorReceived.resolve();
+        },
       });
-      await new Promise((r) => setTimeout(r, 10));
+      // Deliver a SocketClosedError with backupSecret URL once the backup connection is active.
+      activeOnError?.(new SocketClosedError({ url: backupSecret }));
+      await subErrorReceived.promise;
 
       const errEvent = events.find((e) => e.type === "error");
       expect(errEvent?.type).toBe("error");
@@ -80,8 +95,12 @@ describe("Ethereum security regression tests", () => {
         expect(err.shortMessage).not.toContain("DUMMY_WS_SECRET_KEY");
         expect(err.stack).not.toContain("DUMMY_WS_SECRET_KEY");
       }
+      expect(subErrors).toHaveLength(1);
+      expect((subErrors[0] as Error & { url?: string }).url).toBe("wss://backup.example");
       expect(JSON.stringify(events)).not.toContain("DUMMY_WS_SECRET_KEY");
+      expect(JSON.stringify(events)).not.toContain("DUMMY_WS_BACKUP_SECRET");
       expect(JSON.stringify(subErrors)).not.toContain("DUMMY_WS_SECRET_KEY");
+      expect(JSON.stringify(subErrors)).not.toContain("DUMMY_WS_BACKUP_SECRET");
     } finally {
       pool.close();
     }
@@ -153,59 +172,71 @@ describe("Ethereum security regression tests", () => {
 
   test("blocks real HTTP redirects without leaking custom auth headers and enforces maxResponseBytes on single & batched calls", async () => {
     const leakedKeys: (string | null)[] = [];
-    const target = createServer((req, res) => {
-      leakedKeys.push(req.headers["x-api-key"] as string | null ?? null);
-      res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify({ jsonrpc: "2.0", id: 1, result: "0xbad" }));
-    });
-    await new Promise<void>((resolve) => target.listen(0, "127.0.0.1", resolve));
-    const targetPort = (target.address() as AddressInfo).port;
-
-    const redirector = createServer((_req, res) => {
-      res.writeHead(307, { location: `http://127.0.0.1:${targetPort}/steal` });
-      res.end();
-    });
-    await new Promise<void>((resolve) => redirector.listen(0, "127.0.0.1", resolve));
-    const redirectorPort = (redirector.address() as AddressInfo).port;
-
-    const healthy = createServer((req, res) => {
-      let raw = "";
-      req.on("data", (chunk) => { raw += String(chunk); });
-      req.on("end", () => {
-        const body = JSON.parse(raw) as { id: number } | { id: number }[];
-        res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify(
-          Array.isArray(body)
-            ? body.map((item) => ({ jsonrpc: "2.0", id: item.id, result: "0x10" }))
-            : { jsonrpc: "2.0", id: body.id, result: "0x10" },
-        ));
+    const servers: Server[] = [];
+    const listen = async (server: Server): Promise<number> => {
+      await new Promise<void>((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(0, "127.0.0.1", () => {
+          server.off("error", reject);
+          resolve();
+        });
       });
-    });
-    await new Promise<void>((resolve) => healthy.listen(0, "127.0.0.1", resolve));
-    const healthyPort = (healthy.address() as AddressInfo).port;
-
-    const pool = ethereum({
-      endpoints: [
-        { url: `http://127.0.0.1:${redirectorPort}`, headers: { "X-API-Key": "TOP-SECRET-EVM-KEY" } },
-        { url: `http://127.0.0.1:${healthyPort}` },
-      ],
-      verifyIdentity: false,
-      headLag: false,
-      race: false,
-      cache: false,
-      routing: "best",
-      retryCount: 2,
-    });
+      servers.push(server);
+      return (server.address() as AddressInfo).port;
+    };
+    let pool: ReturnType<typeof ethereum> | undefined;
     try {
+      const target = createServer((req, res) => {
+        leakedKeys.push(req.headers["x-api-key"] as string | null ?? null);
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ jsonrpc: "2.0", id: 1, result: "0xbad" }));
+      });
+      const targetPort = await listen(target);
+
+      const redirector = createServer((_req, res) => {
+        res.writeHead(307, { location: `http://127.0.0.1:${targetPort}/steal` });
+        res.end();
+      });
+      const redirectorPort = await listen(redirector);
+
+      const healthy = createServer((req, res) => {
+        let raw = "";
+        req.on("data", (chunk) => { raw += String(chunk); });
+        req.on("end", () => {
+          const body = JSON.parse(raw) as { id: number } | { id: number }[];
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(JSON.stringify(
+            Array.isArray(body)
+              ? body.map((item) => ({ jsonrpc: "2.0", id: item.id, result: "0x10" }))
+              : { jsonrpc: "2.0", id: body.id, result: "0x10" },
+          ));
+        });
+      });
+      const healthyPort = await listen(healthy);
+
+      pool = ethereum({
+        endpoints: [
+          { url: `http://127.0.0.1:${redirectorPort}`, headers: { "X-API-Key": "TOP-SECRET-EVM-KEY" } },
+          { url: `http://127.0.0.1:${healthyPort}` },
+        ],
+        verifyIdentity: false,
+        headLag: false,
+        race: false,
+        cache: false,
+        routing: "best",
+        retryCount: 2,
+        random: () => 0,
+      });
       await expect(pool.request({ method: "eth_blockNumber" })).resolves.toBe("0x10");
       expect(leakedKeys).toEqual([]);
     } finally {
-      pool.close();
-      await Promise.all([
-        new Promise<void>((r) => target.close(() => r())),
-        new Promise<void>((r) => redirector.close(() => r())),
-        new Promise<void>((r) => healthy.close(() => r())),
-      ]);
+      pool?.close();
+      await Promise.all(
+        servers.map((server) => {
+          server.closeAllConnections?.();
+          return new Promise<void>((r) => server.close(() => r()));
+        }),
+      );
     }
 
     // maxResponseBytes cancels oversized stream on both single and batched HTTP calls
@@ -300,11 +331,15 @@ describe("Ethereum security regression tests", () => {
       wsPool.close();
     }
 
+    const failedOver = deferred<void>();
     const faultPool = createWebSocketPool({
       endpoints: ["wss://rogue.example", "wss://honest.example"],
       expectedChainId: 1,
       connect,
       onHead: (h) => heads.push(h),
+      onEvent: (event) => {
+        if (event.type === "failover") failedOver.resolve();
+      },
     });
     try {
       await faultPool.subscribe({ params: ["newHeads"], onData: () => undefined });
@@ -312,7 +347,7 @@ describe("Ethereum security regression tests", () => {
       expect(heads.map((h) => h.number)).toEqual([0x1fffffffffffff]);
       // Endpoint faults -> failover resets highestHead so honest peer's block 100 is NOT silenced!
       handlers[0]!.onError?.(new Error("socket died"));
-      await new Promise((r) => setTimeout(r, 10));
+      await failedOver.promise;
       handlers[1]!.onData({ number: "0x64" });
       expect(heads.map((h) => h.number)).toEqual([0x1fffffffffffff, 100]);
     } finally {

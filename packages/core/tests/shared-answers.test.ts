@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { ReadCache, resolveCache } from "../src/cache.js";
 import { Coalescer } from "../src/coalesce.js";
@@ -11,6 +11,8 @@ import { blockNumberFromResult, parseQuantity } from "../src/quantity.js";
 
 const ADDRESS = `0x${"ab".repeat(20)}`;
 const hex = (value: number): string => `0x${value.toString(16)}`;
+
+afterEach(() => vi.useRealTimers());
 
 /** A log whose `data` reads are counted, to tell one parse from many. */
 function countedLogs(count: number, reads: { n: number }): Record<string, unknown>[] {
@@ -106,8 +108,15 @@ describe("LogIndex shared answers", () => {
     const once = reads.n;
     expect(others.map((fetch, at) => fetch.fill(raw, at))).toEqual([true, true, true]);
     expect(reads.n - once).toBe(once * 3);
-    expect(shared.metadata(query.key)).toEqual(separate.metadata(query.key));
-    expect(shared.metadata(query.key)?.updatedAt).toBe(2);
+    const latestQuery = planLogQuery([{ address: ADDRESS, fromBlock: "0x0", toBlock: "latest" }]);
+    if (latestQuery?.kind !== "rolling") throw new Error("expected a rolling plan");
+    // Both indexes record updatedAt = 2 from the final fill: fresh at now = 12 (age 10 <= 10), stale at now = 13.
+    expect(shared.lookup(latestQuery, { head: 9, now: 12, maxAgeMs: 10 })).toEqual(
+      separate.lookup(latestQuery, { head: 9, now: 12, maxAgeMs: 10 }),
+    );
+    expect(shared.lookup(latestQuery, { head: 9, now: 12, maxAgeMs: 10 })?.hit).toBe(true);
+    expect(shared.lookup(latestQuery, { head: 9, now: 13, maxAgeMs: 10 })?.hit).toBe(false);
+    expect(separate.lookup(latestQuery, { head: 9, now: 13, maxAgeMs: 10 })?.hit).toBe(false);
     expect(shared.stats()).toEqual(separate.stats());
     expect(shared.lookup(query, { head: 100 })).toEqual(separate.lookup(query, { head: 100 }));
   });
@@ -131,7 +140,10 @@ describe("LogIndex shared answers", () => {
     expect(replaced[2]!.fill([])).toBe(true);
     expect(replaced[1]!.fill(raw)).toBe(true);
     expect(reads.n - before).toBe(once);
-    expect(index.metadata(query.key)).toMatchObject({ from: 0, to: 12, logCount: 10 });
+    const combined = index.lookup(plan(0, 12), { head: 100, now: 0 });
+    expect(combined?.hit).toBe(true);
+    if (combined?.hit) expect(combined.result).toHaveLength(10);
+    expect(index.stats()).toMatchObject({ entries: 1, logs: 10 });
   });
 
   test("a different range, filter, or later answer is parsed again", () => {
@@ -177,6 +189,7 @@ describe("ReadCache shared answers", () => {
   });
 
   test("an answer is forgotten once its burst of fills is over, even while a caller keeps it", async () => {
+    vi.useFakeTimers();
     const cache = new ReadCache(resolveCache({ refreshInterval: false }), evmCachePolicy());
     const reads = { n: 0 };
     const block = { number: "0x1", get hash(): string { reads.n += 1; return "0xaa"; } };
@@ -196,7 +209,7 @@ describe("ReadCache shared answers", () => {
     cache.answered(logs);
     expect(fill()).toBe(separately);
     expect(fill()).toBe(0);
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await vi.advanceTimersByTimeAsync(0);
     expect(fill()).toBe(separately);
   });
 
