@@ -24,6 +24,10 @@ const HASH_A = `0x${"aa".repeat(32)}`;
 const HASH_B = `0x${"bb".repeat(32)}`;
 const PARENT = `0x${"cc".repeat(32)}`;
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe("sharing fingerprints", () => {
   test("a repeated sharing key with a different endpoint url is rejected", () => {
     const scope = createPoolScope();
@@ -287,6 +291,7 @@ describe("fuzz regression: timer caps, callbacks, null configs, and finite math"
       emit: () => undefined,
     })).toThrow(/saveInterval/);
 
+    vi.useFakeTimers();
     let nowCalls = 0;
     const coalescer = new Coalescer(3_000_000_000, () => {
       nowCalls += 1;
@@ -295,7 +300,7 @@ describe("fuzz regression: timer caps, callbacks, null configs, and finite math"
     let release!: (value: unknown) => void;
     const first = coalescer.request("k", undefined, () => new Promise((resolve) => { release = resolve; }), () => undefined);
     const second = coalescer.request("k", undefined, () => Promise.resolve("second"), () => undefined);
-    await new Promise((resolve) => setTimeout(resolve, 25));
+    await vi.advanceTimersByTimeAsync(25);
     release("ok");
     await expect(Promise.all([first, second])).resolves.toEqual(["ok", "ok"]);
     expect(nowCalls).toBeLessThanOrEqual(3);
