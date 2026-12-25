@@ -1,4 +1,4 @@
-import type { EthereumEndpointConfig } from "@smart-rpc/ethereum";
+import type { EthereumEndpointCapabilities, EthereumEndpointConfig } from "@smart-rpc/ethereum";
 
 export const INK_RPC_URL = "https://rpc-gel.inkonchain.com";
 export const INK_SECONDARY_RPC_URL = "https://rpc-qnd.inkonchain.com";
@@ -12,6 +12,7 @@ export interface InkPublicEndpoint extends EthereumEndpointConfig {
   readonly reviewedAt: string;
   /** Documented WebSocket URLs; empty when the operator documents none. */
   readonly websocketUrls: readonly string[];
+  readonly capabilities: EthereumEndpointCapabilities;
 }
 
 const sources = [
@@ -142,7 +143,7 @@ function buildInkRegistry() {
  * and safe/finalized tags stay disabled: providers disagreed on the finalized head.
  * Only Pocket publishes a numeric keyless allowance; no other request quota is asserted.
  */
-export const INK_MAINNET_REGISTRY = /* @__PURE__ */ buildInkRegistry();
+export const INK_MAINNET_REGISTRY: readonly InkPublicEndpoint[] = /* @__PURE__ */ buildInkRegistry();
 
 const endpointUrls = (entries: readonly { readonly url: string }[]): readonly string[] =>
   entries.map(({ url }) => url);

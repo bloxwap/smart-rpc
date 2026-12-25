@@ -219,7 +219,7 @@ describe("XRPL JSON-RPC transport", () => {
       url: "https://xrpl.example",
       fetchFn: async () => new Response("slowDown", { status: 429, headers: { "retry-after": "11" } }),
     });
-    const err = await caller({ method: "server_info" }).catch((e: unknown) => e as Error & { headers?: Headers });
+    const err = await caller({ method: "server_info" }).catch((e: unknown) => e) as Error & { headers?: Headers };
     expect(err.headers?.get("retry-after")).toBe("11");
   });
 });

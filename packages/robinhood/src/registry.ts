@@ -1,4 +1,4 @@
-import type { EthereumEndpointConfig } from "@smart-rpc/ethereum";
+import type { EthereumEndpointCapabilities, EthereumEndpointConfig } from "@smart-rpc/ethereum";
 
 export const ROBINHOOD_CHAIN_ID = 4663;
 export const ROBINHOOD_MAINNET_CAIP = "eip155:4663";
@@ -17,6 +17,7 @@ export interface RobinhoodRpcEndpoint extends EthereumEndpointConfig {
   readonly provider: string;
   readonly sourceUrls: readonly string[];
   readonly reviewedAt: string;
+  readonly capabilities: EthereumEndpointCapabilities;
 }
 
 /** @internal Runtime-only Robinhood defaults without documentation provenance metadata. */
@@ -168,7 +169,7 @@ function buildRobinhoodRegistry() {
  * safe/finalized stay disabled: Pocket's `safe` head trailed its `finalized` head during review.
  * False capabilities are conservative client restrictions, not claims about the whole chain.
  */
-export const ROBINHOOD_MAINNET_REGISTRY = /* @__PURE__ */ buildRobinhoodRegistry();
+export const ROBINHOOD_MAINNET_REGISTRY: readonly RobinhoodRpcEndpoint[] = /* @__PURE__ */ buildRobinhoodRegistry();
 
 const endpointUrls = (entries: readonly { readonly url: string }[]): readonly string[] =>
   entries.map(({ url }) => url);

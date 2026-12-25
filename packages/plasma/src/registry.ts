@@ -1,4 +1,4 @@
-import type { EthereumEndpointConfig } from "@smart-rpc/ethereum";
+import type { EthereumEndpointCapabilities, EthereumEndpointConfig } from "@smart-rpc/ethereum";
 
 export const PLASMA_RPC_URL = "https://rpc.plasma.to";
 
@@ -16,6 +16,7 @@ export interface PlasmaRpcEndpoint extends EthereumEndpointConfig {
   readonly provider: string;
   readonly sourceUrls: readonly string[];
   readonly reviewedAt: string;
+  readonly capabilities: EthereumEndpointCapabilities;
 }
 
 /** @internal Runtime-only Plasma defaults without documentation provenance metadata. */
@@ -107,7 +108,7 @@ function buildPlasmaRegistry() {
  * not available on free plan"), OnFinality (1 rps / 2 per minute) and PublicNode (404)
  * were probed as replacements and rejected.
  */
-export const PLASMA_MAINNET_REGISTRY = /* @__PURE__ */ buildPlasmaRegistry();
+export const PLASMA_MAINNET_REGISTRY: readonly PlasmaRpcEndpoint[] = /* @__PURE__ */ buildPlasmaRegistry();
 
 const endpointUrls = (entries: readonly { readonly url: string }[]): readonly string[] =>
   entries.map(({ url }) => url);

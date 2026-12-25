@@ -1,3 +1,15 @@
+import type { EthereumEndpointCapabilities, EthereumEndpointConfig } from "@smart-rpc/ethereum";
+
+/** Documentation-backed Arbitrum One endpoint configuration. */
+export interface ArbitrumRpcEndpoint extends EthereumEndpointConfig {
+  readonly id: string;
+  readonly provider: string;
+  readonly sourceUrls: readonly string[];
+  readonly reviewedAt: string;
+  readonly ipv6: boolean;
+  readonly capabilities: EthereumEndpointCapabilities;
+}
+
 /** Arbitrum One execution RPC, separate from the sequencer and its feed. */
 export const ARBITRUM_RPC_URL = "https://arb1.arbitrum.io/rpc";
 /** Write-only endpoint; it cannot verify chain identity or serve pool health probes. */
@@ -165,7 +177,7 @@ function buildArbitrumRegistry() {
  * answered. Pre-Nitro (classic) state is unavailable from every public endpoint here.
  * safe/finalized stay disabled: providers disagreed on the `safe` head during review.
  */
-export const ARBITRUM_MAINNET_REGISTRY = /* @__PURE__ */ buildArbitrumRegistry();
+export const ARBITRUM_MAINNET_REGISTRY: readonly ArbitrumRpcEndpoint[] = /* @__PURE__ */ buildArbitrumRegistry();
 
 const frozenUrls = (entries: readonly { readonly url: string }[]): readonly string[] =>
   Object.freeze(entries.map(({ url }) => url));

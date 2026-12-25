@@ -282,7 +282,7 @@ describe("Bitcoin hybrid transport", () => {
     });
     await expect(caller({ method: "/fee-estimates" })).rejects.toThrow(/HTML error page/);
     await expect(caller({ method: "/mempool" })).rejects.toThrow(/malformed JSON/);
-    const err = await caller({ method: "/blocks/tip/height" }).catch((e: unknown) => e as Error & { headers?: Headers });
+    const err = await caller({ method: "/blocks/tip/height" }).catch((e: unknown) => e) as Error & { headers?: Headers };
     expect(err.headers?.get("retry-after")).toBe("7");
 
     const esploraPool = bitcoin({
