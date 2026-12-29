@@ -1,5 +1,15 @@
 # @bloxwap/smart-rpc
 
+## 0.10.4
+
+### Patch Changes
+
+- f295850: Eliminate redundant main-thread work in warm-start score persistence:
+
+  - Skip periodic `WarmStart` snapshot creation and `persistence.save()` calls when no score mutations occurred since the previous save (tracking a monotonic `Scoreboard.scoreRevision()` counter alongside dirty flags for `restore()` and failed writes).
+  - Defer `localStoragePersistence.save()` serialization (`JSON.stringify`) and `localStorage.setItem` via `requestIdleCallback` (falling back to `setTimeout(..., 0)`), coalescing pending snapshots before flush.
+  - Flush deferred `localStoragePersistence` writes synchronously via `flush()` on pool `close()`, `document` `visibilitychange` (`hidden`), and `window` `pagehide` (writing immediately when already hidden).
+
 ## 0.10.3
 
 ### Patch Changes
