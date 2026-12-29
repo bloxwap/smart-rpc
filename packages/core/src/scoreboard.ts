@@ -103,6 +103,7 @@ export class Scoreboard {
   readonly #priorityTable: ResolvedPriorityMultipliers;
   #priority: RpcPriority;
   #headRevision = 0;
+  #scoreRevision = 0;
   #hasSamples = false;
   #headView: { revision: number; from: number; until: number; value: HeadView } | undefined;
   /** Books seeded from a stored snapshot, with when they were measured. The first live sample replaces one. */
@@ -231,6 +232,7 @@ export class Scoreboard {
   success(id: string, method: string, latencyMs: number, sampleLatency: boolean): void {
     const endpoint = this.#require(id);
     const config = this.#config();
+    this.#scoreRevision += 1;
     if (!sampleLatency) {
       observeLiveness(endpoint.global, true, 0, config);
       return;
@@ -243,6 +245,7 @@ export class Scoreboard {
   failure(id: string, method: string, latencyMs: number, sampleLatency: boolean, penaltyMs: number): void {
     const endpoint = this.#require(id);
     const config = this.#config();
+    this.#scoreRevision += 1;
     if (!sampleLatency) {
       observeLiveness(endpoint.global, false, penaltyMs, config);
       observeLiveness(this.#method(endpoint, method), false, penaltyMs, config);
@@ -251,6 +254,11 @@ export class Scoreboard {
     this.#hasSamples = true;
     observe(this.#live(endpoint.global), latencyMs, false, config);
     observe(this.#live(this.#method(endpoint, method)), latencyMs, false, config);
+  }
+
+  /** Monotonic counter incremented whenever live samples or liveness updates mutate any score book. */
+  scoreRevision(): number {
+    return this.#scoreRevision;
   }
 
   /**

@@ -58,6 +58,8 @@ export interface ScorePersistence {
   load(): unknown | Promise<unknown>;
   /** Store `snapshot`. Called at most every `saveInterval`, and on `close()`. */
   save(snapshot: ScoreSnapshot): void | Promise<void>;
+  /** Flush any deferred save synchronously. Called on `close()`. */
+  flush?: (() => void) | undefined;
   /** Ignore snapshots and books older than this many milliseconds, by `now`. Default: 3600000. */
   maxAge?: number | undefined;
   /** Milliseconds between saves, at least. Default: 10000. */
@@ -106,6 +108,10 @@ export class WarmStart {
   #writing = false;
   /** Only the newest requested save waits behind an in-flight write. */
   #queued: ScoreSnapshot | undefined;
+  /** Scoreboard mutation revision persisted by the most recent save. */
+  #savedRevision = 0;
+  /** Explicit dirty bit for explicit `restore()` calls or failed saves that should retry. */
+  #dirty = false;
   #closed = false;
 
   constructor(board: Scoreboard, options: WarmStartOptions) {
@@ -141,7 +147,9 @@ export class WarmStart {
 
   /** True when the snapshot seeded at least one book. */
   restore(input: unknown): boolean {
-    return this.#apply(input) === true;
+    const seeded = this.#apply(input) === true;
+    if (seeded) this.#dirty = true;
+    return seeded;
   }
 
   /**
@@ -186,7 +194,8 @@ export class WarmStart {
     if (this.#closed) return;
     if (this.#timer !== undefined) clearTimeout(this.#timer);
     this.#timer = undefined;
-    this.#save();
+    this.#save(true);
+    this.#options.persistence?.flush?.();
     this.#closed = true;
   }
 
@@ -262,20 +271,27 @@ export class WarmStart {
     this.#dueAt = now + wait;
     this.#timer = setTimeout(() => {
       this.#timer = undefined;
-      this.#save();
+      this.#save(false);
     }, wait);
     // Saving is not the call's work. It should not keep a short-lived process alive.
     unrefTimer(this.#timer);
   }
 
-  #save(): void {
+  #isDirty(): boolean {
+    return this.#dirty || this.#board.scoreRevision() !== this.#savedRevision;
+  }
+
+  #save(force: boolean): void {
     if (this.#load === "loading" && this.#clock() - this.#loadStartedAt >= this.#options.loadTimeoutMs) {
       this.#load = "ready";
       this.#report("load", new Error(`The score load did not settle within ${this.#options.loadTimeoutMs}ms.`));
     }
     // Until the load settles, a save would overwrite stored books this instance has not read. The next request retries.
     if (!this.#options.persistence || this.#load !== "ready") return;
+    if (!force && !this.#isDirty()) return;
     this.#lastSaveAt = this.#clock();
+    this.#savedRevision = this.#board.scoreRevision();
+    this.#dirty = false;
     const snapshot = this.scores();
     if (this.#writing) {
       this.#queued = snapshot;
@@ -307,7 +323,10 @@ export class WarmStart {
 
   #written(failure?: { error: unknown }): void {
     this.#writing = false;
-    if (failure) this.#report("save", toError(failure.error));
+    if (failure) {
+      this.#dirty = true;
+      this.#report("save", toError(failure.error));
+    }
     const queued = this.#queued;
     this.#queued = undefined;
     if (queued) this.#write(queued);
@@ -322,8 +341,62 @@ export class WarmStart {
  * A {@link ScorePersistence} that keeps the snapshot in `globalThis.localStorage` under `key`.
  * Where storage is missing or blocked (Workers, Node, React Native, some private modes) it loads and saves nothing.
  * It never throws, so a full or blocked storage fires no `persist` event.
+ *
+ * Periodic writes defer `JSON.stringify` and `setItem` via `requestIdleCallback` (falling back to `setTimeout(..., 0)`)
+ * to avoid main-thread hitches during active frames, and flush synchronously on `visibilitychange` (`hidden`),
+ * `pagehide`, or `flush()` (invoked on pool `close()`).
  */
 export function localStoragePersistence(key: string): ScorePersistence {
+  let pending: ScoreSnapshot | undefined;
+  let cancelScheduled: (() => void) | undefined;
+  let detachLifecycle: (() => void) | undefined;
+
+  const clearDeferred = (): void => {
+    cancelScheduled?.();
+    cancelScheduled = undefined;
+    detachLifecycle?.();
+    detachLifecycle = undefined;
+  };
+
+  const writeNow = (snapshot: ScoreSnapshot): void => {
+    try {
+      localStorageOf()?.setItem(key, JSON.stringify(snapshot));
+    } catch (error) {
+      // Quota exceeded or storage blocked. The next session starts cold.
+      void error;
+    }
+  };
+
+  const flush = (): void => {
+    clearDeferred();
+    const snapshot = pending;
+    if (!snapshot) return;
+    pending = undefined;
+    writeNow(snapshot);
+  };
+
+  const attachLifecycle = (): void => {
+    const removers: (() => void)[] = [];
+    const doc = eventTargetOf("document");
+    if (doc) {
+      const onVisibility = (): void => {
+        if (doc.visibilityState === "hidden") flush();
+      };
+      doc.addEventListener("visibilitychange", onVisibility);
+      removers.push(() => doc.removeEventListener("visibilitychange", onVisibility));
+    }
+    const win = eventTargetOf("window");
+    if (win) {
+      win.addEventListener("pagehide", flush);
+      removers.push(() => win.removeEventListener("pagehide", flush));
+    }
+    if (removers.length > 0) {
+      detachLifecycle = () => {
+        for (const remove of removers) remove();
+      };
+    }
+  };
+
   return {
     load(): unknown {
       try {
@@ -334,12 +407,55 @@ export function localStoragePersistence(key: string): ScorePersistence {
     },
     save(snapshot: ScoreSnapshot): void {
       try {
-        localStorageOf()?.setItem(key, JSON.stringify(snapshot));
-      } catch (error) {
-        // Quota exceeded or storage blocked. The next session starts cold.
-        void error;
+        if (!localStorageOf()) return;
+      } catch {
+        return;
+      }
+      pending = snapshot;
+      // Hidden tabs throttle idle callbacks indefinitely, so write synchronously.
+      if (eventTargetOf("document")?.visibilityState === "hidden") {
+        flush();
+        return;
+      }
+      if (cancelScheduled) return;
+      attachLifecycle();
+      const idle = idleScheduler();
+      if (idle) {
+        const handle = idle.request(() => flush(), { timeout: 2_000 });
+        cancelScheduled = () => idle.cancel?.(handle);
+      } else {
+        const handle = setTimeout(() => flush(), 0);
+        unrefTimer(handle);
+        cancelScheduled = () => clearTimeout(handle);
       }
     },
+    flush,
+  };
+}
+
+interface LifecycleTarget {
+  addEventListener(type: string, listener: () => void): void;
+  removeEventListener(type: string, listener: () => void): void;
+  visibilityState?: string | undefined;
+}
+
+function eventTargetOf(name: "document" | "window"): LifecycleTarget | undefined {
+  const target: unknown = Reflect.get(globalThis, name);
+  if (typeof target !== "object" || target === null) return undefined;
+  if (!("addEventListener" in target) || typeof target.addEventListener !== "function") return undefined;
+  if (!("removeEventListener" in target) || typeof target.removeEventListener !== "function") return undefined;
+  return target as LifecycleTarget;
+}
+
+function idleScheduler():
+  | { request: (cb: () => void, options?: { timeout: number }) => number; cancel: ((id: number) => void) | undefined }
+  | undefined {
+  const request: unknown = Reflect.get(globalThis, "requestIdleCallback");
+  if (typeof request !== "function") return undefined;
+  const cancel: unknown = Reflect.get(globalThis, "cancelIdleCallback");
+  return {
+    request: (cb, options) => (request as (fn: () => void, opts?: { timeout: number }) => number).call(globalThis, cb, options),
+    cancel: typeof cancel === "function" ? (id) => (cancel as (handle: number) => void).call(globalThis, id) : undefined,
   };
 }
 

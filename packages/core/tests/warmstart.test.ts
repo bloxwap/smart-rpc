@@ -558,6 +558,46 @@ describe("persist", () => {
     expect(writes).toHaveLength(2);
   });
 
+  test("skips periodic saves when no new samples or mutations occurred since the last save", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(START);
+    const time = clock();
+    let saves = 0;
+    const node0 = mockEndpoint("a", time, 5);
+    const node1 = mockEndpoint("b", time, 5);
+    const transport = open(time, [node0, node1], {
+      cache: true,
+      persist: {
+        load: () => undefined,
+        save: (): void => {
+          saves += 1;
+        },
+        saveInterval: 50,
+      },
+    });
+    // First call records a live sample and triggers one periodic save.
+    await call(transport, "eth_chainId");
+    expect(node0.calls).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(saves).toBe(1);
+
+    // Subsequent cache hits touch the pool without mutating scores: periodic saves are skipped.
+    await call(transport, "eth_chainId");
+    await vi.advanceTimersByTimeAsync(50);
+    await call(transport, "eth_chainId");
+    await vi.advanceTimersByTimeAsync(50);
+    expect(node0.calls).toHaveLength(1);
+    expect(saves).toBe(1);
+
+    // Explicit restoreScores() that seeds a book marks scores dirty and triggers the next periodic save.
+    expect(transport.restoreScores(learned(time))).toBe(true);
+    await call(transport, "eth_chainId");
+    await vi.advanceTimersByTimeAsync(50);
+    expect(saves).toBe(2);
+
+    transport.close();
+  });
+
   test("defaults to one save per 10 seconds", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(START);
@@ -773,7 +813,10 @@ describe("localStoragePersistence", () => {
     stubStorage({ getItem: fail, setItem: fail });
     const full = localStoragePersistence("scores");
     expect(full.load()).toBeUndefined();
-    expect(() => full.save(learned(time))).not.toThrow();
+    expect(() => {
+      full.save(learned(time));
+      full.flush?.();
+    }).not.toThrow();
 
     stubStorage({});
     expect(localStoragePersistence("scores").load()).toBeUndefined();

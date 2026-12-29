@@ -109,6 +109,7 @@ describe("warm start edges", () => {
 
 describe("localStoragePersistence edges", () => {
   test("storage that can be read but not written is not used at all", () => {
+    vi.useFakeTimers();
     const getItem = vi.fn(() => "stored");
     vi.stubGlobal("localStorage", { getItem });
     const persistence = localStoragePersistence("scores");
@@ -120,6 +121,164 @@ describe("localStoragePersistence edges", () => {
     vi.stubGlobal("localStorage", { getItem, setItem });
     expect(persistence.load()).toBe("stored");
     persistence.save({ version: 1, savedAt: NOW, endpoints: {} });
+    expect(setItem).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(0);
     expect(setItem).toHaveBeenCalledWith("scores", JSON.stringify({ version: 1, savedAt: NOW, endpoints: {} }));
+    // Flushing when nothing is pending is a no-op.
+    persistence.flush?.();
+    expect(setItem).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
+  test("ignores non-EventTarget document/window globals and tolerates missing cancelIdleCallback", () => {
+    const setItem = vi.fn();
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem });
+    vi.stubGlobal("document", { addEventListener: "nope" });
+    vi.stubGlobal("window", null);
+    const idleCallbacks: (() => void)[] = [];
+    vi.stubGlobal("requestIdleCallback", (cb: () => void) => {
+      idleCallbacks.push(cb);
+      return idleCallbacks.length;
+    });
+    vi.stubGlobal("cancelIdleCallback", undefined);
+
+    const persistence = localStoragePersistence("scores");
+    const first: ScoreSnapshot = { version: 1, savedAt: NOW, endpoints: {} };
+    const second: ScoreSnapshot = { version: 1, savedAt: NOW + 1, endpoints: {} };
+    persistence.save(first);
+    // Coalesces multiple writes before the idle callback fires.
+    persistence.save(second);
+    expect(idleCallbacks).toHaveLength(1);
+    expect(setItem).not.toHaveBeenCalled();
+
+    // Flushing early runs synchronously without cancelIdleCallback, and a later stale callback is a no-op.
+    persistence.flush?.();
+    expect(setItem).toHaveBeenCalledTimes(1);
+    expect(setItem).toHaveBeenCalledWith("scores", JSON.stringify(second));
+    idleCallbacks[0]?.();
+    expect(setItem).toHaveBeenCalledTimes(1);
+  });
+
+  test("writes synchronously when document is already hidden, and ignores storage removal before flush", () => {
+    const setItem = vi.fn();
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem });
+    vi.stubGlobal("document", {
+      visibilityState: "hidden",
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+    const persistence = localStoragePersistence("scores");
+    persistence.save({ version: 1, savedAt: NOW, endpoints: {} });
+    expect(setItem).toHaveBeenCalledTimes(1);
+
+    // If localStorage vanishes after scheduling, flush exits cleanly without throwing.
+    vi.useFakeTimers();
+    vi.stubGlobal("document", {
+      visibilityState: "visible",
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+    persistence.save({ version: 1, savedAt: NOW + 2, endpoints: {} });
+    vi.stubGlobal("localStorage", undefined);
+    vi.advanceTimersByTime(0);
+    expect(setItem).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
+  test("defers via requestIdleCallback and flushes synchronously on visibilitychange (hidden) and pagehide", () => {
+    const setItem = vi.fn();
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem });
+
+    const docListeners = new Map<string, Set<() => void>>();
+    const doc = {
+      visibilityState: "visible",
+      addEventListener: (type: string, fn: () => void) => {
+        const set = docListeners.get(type) ?? new Set();
+        set.add(fn);
+        docListeners.set(type, set);
+      },
+      removeEventListener: (type: string, fn: () => void) => {
+        docListeners.get(type)?.delete(fn);
+      },
+    };
+    const winListeners = new Map<string, Set<() => void>>();
+    const win = {
+      addEventListener: (type: string, fn: () => void) => {
+        const set = winListeners.get(type) ?? new Set();
+        set.add(fn);
+        winListeners.set(type, set);
+      },
+      removeEventListener: (type: string, fn: () => void) => {
+        winListeners.get(type)?.delete(fn);
+      },
+    };
+    const idleCallbacks = new Map<number, () => void>();
+    const cancelled: number[] = [];
+    let nextHandle = 1;
+    vi.stubGlobal("document", doc);
+    vi.stubGlobal("window", win);
+    vi.stubGlobal("requestIdleCallback", (cb: () => void) => {
+      const id = nextHandle++;
+      idleCallbacks.set(id, cb);
+      return id;
+    });
+    vi.stubGlobal("cancelIdleCallback", (id: number) => {
+      cancelled.push(id);
+      idleCallbacks.delete(id);
+    });
+
+    const persistence = localStoragePersistence("scores");
+    const snap1: ScoreSnapshot = { version: 1, savedAt: NOW, endpoints: {} };
+    persistence.save(snap1);
+    expect(setItem).not.toHaveBeenCalled();
+    expect(docListeners.get("visibilitychange")?.size).toBe(1);
+    expect(winListeners.get("pagehide")?.size).toBe(1);
+
+    // visibilitychange while still visible does not flush.
+    for (const fn of [...(docListeners.get("visibilitychange") ?? [])]) fn();
+    expect(setItem).not.toHaveBeenCalled();
+
+    // visibilitychange -> hidden flushes synchronously, cancels idle callback, and detaches listeners.
+    doc.visibilityState = "hidden";
+    for (const fn of [...(docListeners.get("visibilitychange") ?? [])]) fn();
+    expect(setItem).toHaveBeenCalledTimes(1);
+    expect(setItem).toHaveBeenLastCalledWith("scores", JSON.stringify(snap1));
+    expect(cancelled).toEqual([1]);
+    expect(docListeners.get("visibilitychange")?.size).toBe(0);
+    expect(winListeners.get("pagehide")?.size).toBe(0);
+
+    // pagehide flushes synchronously too.
+    doc.visibilityState = "visible";
+    const snap2: ScoreSnapshot = { version: 1, savedAt: NOW + 10, endpoints: {} };
+    persistence.save(snap2);
+    expect(setItem).toHaveBeenCalledTimes(1);
+    for (const fn of [...(winListeners.get("pagehide") ?? [])]) fn();
+    expect(setItem).toHaveBeenCalledTimes(2);
+    expect(setItem).toHaveBeenLastCalledWith("scores", JSON.stringify(snap2));
+    expect(cancelled).toEqual([1, 2]);
+    expect(docListeners.get("visibilitychange")?.size).toBe(0);
+    expect(winListeners.get("pagehide")?.size).toBe(0);
+
+    // Normal idle callback runs the write and detaches listeners.
+    const snap3: ScoreSnapshot = { version: 1, savedAt: NOW + 20, endpoints: {} };
+    persistence.save(snap3);
+    idleCallbacks.get(3)?.();
+    expect(setItem).toHaveBeenCalledTimes(3);
+    expect(setItem).toHaveBeenLastCalledWith("scores", JSON.stringify(snap3));
+    expect(docListeners.get("visibilitychange")?.size).toBe(0);
+    expect(winListeners.get("pagehide")?.size).toBe(0);
+  });
+
+  test("ignores invalid eventTarget removeEventListener", () => {
+    const setItem = vi.fn();
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem });
+    vi.stubGlobal("document", { addEventListener: vi.fn() });
+    vi.stubGlobal("window", { addEventListener: vi.fn(), removeEventListener: "nope" });
+    vi.useFakeTimers();
+    const persistence = localStoragePersistence("scores");
+    persistence.save({ version: 1, savedAt: NOW, endpoints: {} });
+    vi.advanceTimersByTime(0);
+    expect(setItem).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
   });
 });
