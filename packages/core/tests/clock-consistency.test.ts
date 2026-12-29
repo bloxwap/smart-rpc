@@ -142,7 +142,7 @@ describe("WarmStart clock consistency", () => {
 
     let time = 10_000;
     const saves: ScoreSnapshot[] = [];
-    const { warm, events } = makeWarmStart(
+    const { warm, board, events } = makeWarmStart(
       () => time,
       {
         load: () => new Promise(() => {}),
@@ -152,6 +152,7 @@ describe("WarmStart clock consistency", () => {
       40,
     );
 
+    board.success("a", "eth_call", 10, true);
     warm.touch();
     expect(timers).toHaveLength(1);
 
@@ -184,12 +185,13 @@ describe("WarmStart clock consistency", () => {
 
     let time = 20_000;
     const saves: ScoreSnapshot[] = [];
-    const { warm } = makeWarmStart(() => time, {
+    const { warm, board } = makeWarmStart(() => time, {
       load: () => undefined,
       save: (snapshot) => void saves.push(snapshot),
       saveInterval: 100,
     });
 
+    board.success("a", "eth_call", 10, true);
     warm.touch();
     expect(timers.map((t) => t.wait)).toEqual([100]);
 
@@ -228,7 +230,7 @@ describe("WarmStart clock consistency", () => {
 
     let time = 100_000;
     const saves: ScoreSnapshot[] = [];
-    const { warm } = makeWarmStart(
+    const { warm, board } = makeWarmStart(
       () => time,
       {
         load: () => new Promise(() => {}),
@@ -238,6 +240,7 @@ describe("WarmStart clock consistency", () => {
       50,
     );
 
+    board.success("a", "eth_call", 10, true);
     warm.touch();
     expect(timers.map((t) => t.wait)).toEqual([50]);
 
